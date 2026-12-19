@@ -139,30 +139,55 @@ describe('console view rules', () => {
   });
 });
 
-describe('console view switch', () => {
-  it('shows both Sandbox and Live options with the active one pressed', () => {
+describe('console env picker', () => {
+  it('shows the current view on the picker button with a matching swatch', () => {
     const sandbox = renderToStaticMarkup(
       <ConsoleViewSwitch view="sandbox" onChange={noop} />,
     );
     expect(sandbox).toContain('data-console-view-switch');
-    expect(sandbox).toContain('aria-label="Console view"');
-    expect(sandbox).toContain('>View<');
     expect(sandbox).toContain('data-console-view="sandbox"');
+    expect(sandbox).toContain('aria-haspopup="menu"');
+    expect(sandbox).toContain('aria-expanded="false"');
     expect(sandbox).toMatch(
-      /aria-pressed="true"[^>]*data-view-option="sandbox"[^>]*data-active="true"/,
+      /class="env-button"[^>]*>.*?class="env-swatch sandbox".*?<\/span>Sandbox<i class="env-caret"/,
     );
-    expect(sandbox).toContain('data-view-option="live"');
-    expect(sandbox).toContain('data-active="false"');
-    expect(sandbox).toContain('Sandbox');
-    expect(sandbox).toContain('Live');
+    expect(sandbox).not.toContain('>View<');
 
     const live = renderToStaticMarkup(
       <ConsoleViewSwitch view="live" onChange={noop} />,
     );
     expect(live).toContain('data-console-view="live"');
     expect(live).toMatch(
-      /aria-pressed="true"[^>]*data-view-option="live"[^>]*data-active="true"/,
+      /class="env-button"[^>]*>.*?class="env-swatch live".*?<\/span>Live<i class="env-caret"/,
     );
+  });
+
+  it('lists both rows with descriptions, checked state and a Current mark on the active view', () => {
+    const sandbox = renderToStaticMarkup(
+      <ConsoleViewSwitch view="sandbox" onChange={noop} />,
+    );
+    expect(sandbox).toContain('role="menu"');
+    expect(sandbox).toContain('hidden=""');
+    expect(sandbox).toMatch(
+      /aria-checked="true"[^>]*data-view-option="sandbox"[^>]*data-active="true"/,
+    );
+    expect(sandbox).toMatch(
+      /aria-checked="false"[^>]*data-view-option="live"[^>]*data-active="false"/,
+    );
+    expect(sandbox).toContain(
+      'Draft and test projects. New projects start here.',
+    );
+    expect(sandbox).toContain('Projects and orders that are on sale.');
+    expect(sandbox.match(/class="env-current"/g)).toHaveLength(1);
+
+    const live = renderToStaticMarkup(
+      <ConsoleViewSwitch view="live" onChange={noop} />,
+    );
+    expect(live).toMatch(
+      /aria-checked="true"[^>]*data-view-option="live"[^>]*data-active="true"/,
+    );
+    const currentMarkup = live.slice(live.indexOf('data-view-option="live"'));
+    expect(currentMarkup).toContain('Current');
   });
 });
 

@@ -754,10 +754,10 @@ export function Console({
             <div className="f-top">
               <div className="f-brand">
                 <b>Hummingbird</b>
-                <span>Creator console · v3.1</span>
+                <span>Creator console</span>
               </div>
-              <div className="sp" />
               <ConsoleViewSwitch view={view} onChange={changeView} />
+              <div className="sp" />
               <a className="f-guide" href="/guide">
                 Guide
               </a>
@@ -872,13 +872,10 @@ export function Console({
           <div className="f-top">
             <div className="f-brand">
               <b>Hummingbird</b>
-              <span>Creator console · v3.1</span>
+              <span>Creator console</span>
             </div>
-            <div className="sp" />
             <ConsoleViewSwitch view={view} onChange={changeView} />
-            <a className="f-guide" href="/guide">
-              Guide
-            </a>
+            <div className="sp" />
             <div
               className={project ? 'f-chip' : 'f-chip mut'}
               role="button"
@@ -893,6 +890,9 @@ export function Console({
             >
               {project ? project.name : 'No project'} <i>▾</i>
             </div>
+            <a className="f-guide" href="/guide">
+              Guide
+            </a>
             <div
               className="f-who"
               role="button"

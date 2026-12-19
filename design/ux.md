@@ -1,4 +1,4 @@
-<!-- design:locked:5c46dc2 2026-12-19 -->
+<!-- design:locked:2c71377 2026-12-19 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -188,8 +188,14 @@ A new creator sees:
 
 ## Header and sheets
 
-- One header on every page: the project chip and the account chip.
-- The project chip opens the project switch sheet. It lists the creator's projects and offers
+- One header on every page: the static orange square brand with `Creator console` under the
+  wordmark, the Sandbox / Live env picker directly beside the brand, and the project name,
+  `Guide` and account chip on the right.
+- The env picker button shows the current view with a colour swatch and opens a menu with the
+  Sandbox and Live rows, each with a short description and `Current` on the active row.
+  Choosing the other row switches the view; choosing the current row only closes the menu,
+  as do Escape and an outside click.
+- The project name opens the project switch sheet. It lists the creator's projects and offers
   `New project`. It does not rename or archive; those live in Setup > Project.
 - The account chip opens the account sheet: the notification email (one address for the whole
   account, where platform alerts go) and `Sign out`.
@@ -198,8 +204,8 @@ A new creator sees:
 
 ## Navigation
 
-- Three words, always in the same place: `Sales`, `Offers`, `Setup`. A project chip and an
-  account chip sit in the header.
+- Three words, always in the same place: `Sales`, `Offers`, `Setup`. The env picker sits
+  beside the brand, and the project name and account chip sit in the header.
 - Each word carries one icon, always beside the word, never instead of it.
 - No submenus, no settings sections.
 - Desktop: a 184 px left rail, the current page an orange block. At 760 and below the same
@@ -322,6 +328,9 @@ A new creator sees:
 - Re-locked again on 2026-12-19 to move the console's Back control from the rail into the
   offer page's title-band trail, ahead of `Offers / <slug>`
   (`<!-- design:locked:5c46dc2 2026-12-19 -->`).
+- Re-locked again on 2026-12-19 to put a static orange square brand with the `Creator console`
+  subline beside the Sandbox / Live env picker menu, with plain project name and `Guide`
+  controls (`<!-- design:locked:2c71377 2026-12-19 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
