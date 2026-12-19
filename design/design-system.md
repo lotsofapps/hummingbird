@@ -1,4 +1,4 @@
-<!-- design:locked:9c29668 2026-12-19 -->
+<!-- design:locked:f55c687 2026-12-19 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -281,5 +281,5 @@ used for type.
   plain mono controls and no version suffix (`<!-- design:locked:2c71377 2026-12-19 -->`).
 - Quiet console explanations were approved on 2026-12-19: a small orange `?`
   hides each explanatory sentence. See [`explanations.md`](explanations.md)
-  (`<!-- design:locked:9c29668 2026-12-19 -->`).
+  (`<!-- design:locked:f55c687 2026-12-19 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

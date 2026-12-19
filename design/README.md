@@ -1,4 +1,4 @@
-<!-- design:locked:9c29668 2026-12-19 -->
+<!-- design:locked:f55c687 2026-12-19 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -87,7 +87,7 @@ Open `index.html` in a browser to see the pack.
   `explanations.md`, with reference images in
   `docs/evidence/console-quiet-explanations/`. This record does not redraw the
   kit HTML pages and does not change dashboard code
-  (`<!-- design:locked:9c29668 2026-12-19 -->`).
+  (`<!-- design:locked:f55c687 2026-12-19 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).
