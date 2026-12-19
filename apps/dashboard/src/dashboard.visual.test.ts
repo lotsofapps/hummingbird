@@ -8407,43 +8407,79 @@ describe('dashboard visual', () => {
           }),
           'plans quiet help',
         );
-        expect(
-          await plansPage.page
-            .getByText('Each plan has one active version.', { exact: false })
-            .isVisible(),
-        ).toBe(false);
+        const hiddenPlansCopy = plansPage.page.getByText(
+          'Each plan has one active version.',
+          { exact: false },
+        );
+        expect(await hiddenPlansCopy.count()).toBe(1);
+        expect(await hiddenPlansCopy.first().isVisible()).toBe(false);
         const placement = await plansPage.page.evaluate(() => {
-          const button = document.querySelector('button.quiet-help');
-          const version = document.querySelector('.planshead .r');
-          const hint = document.querySelector('.planhint');
-          const line = document.querySelector('.planhint-line');
-          const buttonBox = button?.getBoundingClientRect();
-          const versionBox = version?.getBoundingClientRect();
-          const hintBox = hint?.getBoundingClientRect();
-          const lineBox = line?.getBoundingClientRect();
+          const button =
+            document.querySelector<HTMLButtonElement>('button.quiet-help')!;
+          const hint = button.closest<HTMLElement>('.planhint')!;
+          const ghost = hint.querySelector<HTMLElement>('.planhint-line')!;
+          const versionLabel =
+            document.querySelector<HTMLElement>('.planshead .r')!;
+          const versionRange = document.createRange();
+          versionRange.selectNodeContents(versionLabel);
+          const versionLabelRect = versionRange.getBoundingClientRect();
+          const versionPill = document
+            .querySelector<HTMLElement>('.orow .s')!
+            .getBoundingClientRect();
+          const hintRect = hint.getBoundingClientRect();
+          const buttonRect = button.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(ghost);
+          const lines = Array.from(range.getClientRects());
+          const lastLine = lines[lines.length - 1];
+          const after = getComputedStyle(button, '::after');
           return {
-            inHint: Boolean(button?.closest('.planhint')),
-            inHead: Boolean(button?.closest('.planshead')),
-            inRow: Boolean(button?.closest('.orow')),
-            afterSentence:
-              Boolean(buttonBox && lineBox) &&
-              buttonBox!.left >= lineBox!.right - 1,
-            clearOfVersionColumn:
-              Boolean(buttonBox && versionBox) &&
-              buttonBox!.right < versionBox!.right - 24,
-            notRightAligned:
-              Boolean(buttonBox && hintBox) &&
-              buttonBox!.right < hintBox!.right - 24,
+            inHint: Boolean(button.closest('.planhint')),
+            inHead: Boolean(button.closest('.planshead')),
+            inRow: Boolean(button.closest('.orow')),
+            textAlign: getComputedStyle(hint).textAlign,
+            ghostVisibility: getComputedStyle(ghost).visibility,
+            lastLineRight: lastLine.right,
+            lastLineTop: lastLine.top,
+            hintLeft: hintRect.left,
+            buttonLeft: buttonRect.left,
+            buttonRight: buttonRect.right,
+            buttonTop: buttonRect.top,
+            buttonHeight: buttonRect.height,
+            versionContentLeft: Math.min(
+              versionLabelRect.left,
+              versionPill.left,
+            ),
+            hitTop: parseFloat(after.top),
+            hitWidth: parseFloat(after.width),
+            hitHeight: parseFloat(after.height),
           };
         });
-        expect(placement).toEqual({
-          inHint: true,
-          inHead: false,
-          inRow: false,
-          afterSentence: true,
-          clearOfVersionColumn: true,
-          notRightAligned: true,
-        });
+        expect(placement.inHint).toBe(true);
+        expect(placement.inHead).toBe(false);
+        expect(placement.inRow).toBe(false);
+        expect(placement.textAlign).not.toBe('right');
+        expect(placement.ghostVisibility).toBe('hidden');
+        expect(placement.buttonLeft).toBeGreaterThan(placement.hintLeft);
+        expect(placement.buttonLeft).toBeGreaterThanOrEqual(
+          placement.lastLineRight - 1,
+        );
+        expect(placement.buttonLeft).toBeLessThanOrEqual(
+          placement.lastLineRight + 14,
+        );
+        expect(
+          Math.abs(placement.buttonTop - placement.lastLineTop),
+        ).toBeLessThan(4);
+        expect(placement.buttonRight).toBeLessThan(
+          placement.versionContentLeft,
+        );
+        expect(placement.buttonLeft + placement.hitWidth).toBeLessThan(
+          placement.versionContentLeft,
+        );
+        expect(placement.hitTop).toBe(0);
+        expect(placement.hitHeight).toBeLessThanOrEqual(
+          placement.buttonHeight + 0.5,
+        );
         const plansHelp = plansPage.page.getByRole('button', {
           name: 'About Plans',
           exact: true,
