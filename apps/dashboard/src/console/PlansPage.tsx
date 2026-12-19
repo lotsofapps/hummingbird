@@ -61,6 +61,11 @@ function planOffers(items: ItemView[], versions: PlanView[]): string[] {
     .map((item) => item.slug);
 }
 
+function offerNames(offers: string[]): string {
+  const shown = offers.slice(0, 5).join(', ');
+  return offers.length > 5 ? `${shown} +${offers.length - 5} more` : shown;
+}
+
 function NewPlanSheet({
   project,
   options,
@@ -411,13 +416,28 @@ function PlanSheet({
         <div className="confirm">
           <div className="clab">Confirm rollback</div>
           <p className="cline">
-            Roll back to v{rollback.version}:{' '}
-            <b>{offers.length > 0 ? offers.join(' and ') : selected}</b>{' '}
-            {offers.length === 1 ? 'moves' : 'move'} to{' '}
-            <b>{formatMoney(rollback.price_minor, rollback.currency)}</b>.
+            {offers.length > 0
+              ? `Roll back to v${rollback.version}: ${offers.length} ${pluralize(
+                  offers.length,
+                  'offer',
+                )} ${
+                  offers.length === 1 ? 'moves' : 'move'
+                } to ${formatMoney(rollback.price_minor, rollback.currency)}.`
+              : `Roll back to v${rollback.version}? No offer uses this plan yet.`}
           </p>
           <p className="csub">
-            The change applies to every offer using the plan.
+            {offers.length > 0 ? (
+              <>
+                Affected offers: <b>{offerNames(offers)}</b>. Every offer on the
+                plan moves to v{rollback.version}.{' '}
+              </>
+            ) : (
+              <>
+                The plan&apos;s current version moves to v{rollback.version}
+                .{' '}
+              </>
+            )}
+            Existing orders keep the version they bought.
           </p>
           <div className="acts">
             <button
@@ -490,13 +510,31 @@ function PlanSheet({
                 <div className="confirm">
                   <div className="clab">Confirm version</div>
                   <p className="cline">
-                    Add v{nextVersion}:{' '}
-                    <b>{offers.length > 0 ? offers.join(' and ') : selected}</b>{' '}
-                    {offers.length === 1 ? 'moves' : 'move'} to{' '}
-                    <b>{formatMoney(nextPrice, current.currency)}</b>.
+                    {offers.length > 0
+                      ? `Add v${nextVersion}: ${offers.length} ${pluralize(
+                          offers.length,
+                          'offer',
+                        )} ${
+                          offers.length === 1 ? 'moves' : 'move'
+                        } to ${formatMoney(nextPrice, current.currency)}.`
+                      : `Add v${nextVersion} at ${formatMoney(
+                          nextPrice,
+                          current.currency,
+                        )}? No offer uses this plan yet.`}
                   </p>
                   <p className="csub">
-                    The change applies to every offer using the plan.
+                    {offers.length > 0 ? (
+                      <>
+                        Affected offers: <b>{offerNames(offers)}</b>. Every
+                        offer on the plan moves to v{nextVersion}.{' '}
+                      </>
+                    ) : (
+                      <>
+                        The plan&apos;s current version becomes v{nextVersion}
+                        .{' '}
+                      </>
+                    )}
+                    Existing orders keep the version they bought.
                   </p>
                   <div className="acts">
                     <button
@@ -560,8 +598,9 @@ function PlanSheet({
                 <>
                   <b>{offers.join(' · ')}</b>{' '}
                   <span className="mut">
-                    {offers.length} {pluralize(offers.length, 'offer')} follow
-                    the live version
+                    {offers.length} {pluralize(offers.length, 'offer')} on this
+                    plan; adding a version or rolling back moves every one to
+                    the new current version
                   </span>
                 </>
               ) : (
@@ -654,10 +693,13 @@ function PlanSheet({
                   ? `This plan is used by ${offers.length} ${pluralize(
                       offers.length,
                       'offer',
-                    )}. Adding v${nextVersion} moves ${offers.join(
-                      ' and ',
-                    )} to ${formatMoney(nextPrice, current.currency)}.`
-                  : 'No offer uses this plan yet.'}
+                    )}: ${offerNames(offers)}. Adding v${nextVersion} moves ${
+                      offers.length === 1 ? 'it' : 'them'
+                    } to ${formatMoney(nextPrice, current.currency)}.`
+                  : `No offer uses this plan yet. Adding v${nextVersion} makes ${formatMoney(
+                      nextPrice,
+                      current.currency,
+                    )} current.`}
               </div>
             </div>
           </div>

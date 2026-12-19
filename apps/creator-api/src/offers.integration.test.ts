@@ -827,7 +827,7 @@ suite('creator-api combined offer integration', () => {
     expect(items.body).toEqual([
       expect.objectContaining({
         id: offer.item.id,
-        plan_version_id: offer.plan.id,
+        plan_version_id: (second.body as { id: string }).id,
       }),
     ]);
     const audits = await pool.query<{ action: string }>(
@@ -848,6 +848,16 @@ suite('creator-api combined offer integration', () => {
       version: 1,
       current: true,
     });
+    const itemsAfterRollback = await request(
+      'GET',
+      `/v1/items?project_id=${projectId}`,
+    );
+    expect(itemsAfterRollback.body).toEqual([
+      expect.objectContaining({
+        id: offer.item.id,
+        plan_version_id: offer.plan.id,
+      }),
+    ]);
   });
 
   it('refuses invalid, colliding, missing or foreign renames', async () => {

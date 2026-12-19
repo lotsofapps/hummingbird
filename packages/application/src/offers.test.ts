@@ -456,9 +456,88 @@ describe('offer use cases', () => {
         projectId: 'project-1',
         name: 'starter',
         plan: expect.objectContaining({ priceMinor: 900, quota: 200 }),
-        audit: expect.objectContaining({ action: 'plan_version_created' }),
+        audit: expect.objectContaining({
+          action: 'plan_version_created',
+          entityType: 'plan_version',
+          before: { version: 1, plan_version_id: 'plan-1' },
+          after: {
+            name: 'starter',
+            version: 2,
+            superseded_version: 1,
+            superseded_plan_version_id: 'plan-1',
+          },
+        }),
       }),
     );
+  });
+
+  it('rolls a plan back to an older version with an audit row naming both versions', async () => {
+    const { useCases, store } = fixture();
+    const current = { ...plan, id: 'plan-2', version: 2, current: true };
+    const older = { ...plan, id: 'plan-1', version: 1, current: false };
+    vi.mocked(store.listPlans).mockResolvedValue([current, older]);
+    vi.mocked(store.rollbackPlan).mockResolvedValue({
+      ...older,
+      current: true,
+    });
+    const view = await useCases.rollbackPlan(
+      'creator-1',
+      'project-1',
+      'starter',
+      1,
+    );
+    expect(view).toMatchObject({ id: 'plan-1', version: 1, current: true });
+    expect(store.rollbackPlan).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId: 'project-1',
+      name: 'starter',
+      version: 1,
+      now: expect.any(Date),
+      audit: {
+        actorType: 'creator_service',
+        actorId: 'creator-1',
+        entityType: 'plan_version',
+        entityId: 'plan-1',
+        action: 'plan_rolled_back',
+        before: { version: 2, plan_version_id: 'plan-2' },
+        after: {
+          name: 'starter',
+          version: 1,
+          plan_version_id: 'plan-1',
+          replaced_version: 2,
+          replaced_plan_version_id: 'plan-2',
+        },
+        occurredAt: expect.any(Date),
+        projectId: 'project-1',
+      },
+    });
+  });
+
+  it('refuses a missing, unknown or already current plan rollback', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.listPlans).mockResolvedValue([
+      { ...plan, id: 'plan-2', version: 2, current: true },
+    ]);
+    await expect(
+      useCases.rollbackPlan('creator-1', 'project-1', 'starter', 2),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'version is already current',
+    });
+    await expect(
+      useCases.rollbackPlan('creator-1', 'project-1', 'starter', 1),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'plan version not found',
+    });
+    vi.mocked(store.listPlans).mockResolvedValue([]);
+    await expect(
+      useCases.rollbackPlan('creator-1', 'project-1', 'missing', 1),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'plan not found',
+    });
+    expect(store.rollbackPlan).not.toHaveBeenCalled();
   });
 
   it('renames a plan across its versions, trims the name and writes an audit row', async () => {

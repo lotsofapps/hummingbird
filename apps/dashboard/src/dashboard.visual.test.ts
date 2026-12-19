@@ -2695,6 +2695,226 @@ describe('dashboard visual', () => {
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toMatchObject({ service_id: service.id });
+        expect(written.at(-1)?.body).not.toHaveProperty('plan_version_id');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'repoints an item from the editor through a confirmed plan version change',
+    { timeout: 120_000 },
+    async () => {
+      const starterOlder = {
+        ...plan,
+        id: 'plan_version_1',
+        version: 1,
+        price_minor: 2000,
+        quota: 100,
+        current: false,
+      };
+      const starterCurrent = {
+        ...plan,
+        id: 'plan_version_2',
+        version: 2,
+        price_minor: 3500,
+        quota: 250,
+        current: true,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          written,
+          overrides: { '/v1/plans': [starterCurrent, starterOlder] },
+          replies: {
+            '/v1/items/item_1': {
+              status: 200,
+              body: { ...item, plan_version_id: starterCurrent.id },
+            },
+          },
+        },
+      );
+      try {
+        await page.getByRole('link', { name: 'Edit' }).click();
+        const sheet = page.locator('.sheet.wide');
+        await visible(sheet, 'edit sheet');
+        await sheet
+          .getByLabel('Service', { exact: true })
+          .selectOption(service.id);
+        const planSelect = sheet.getByLabel('Plan', { exact: true });
+        expect(await planSelect.inputValue()).toBe('plan_version_1');
+        expect(
+          await planSelect
+            .locator('optgroup')
+            .evaluateAll((groups) =>
+              groups.map((group) => group.getAttribute('label')),
+            ),
+        ).toEqual(['Starter']);
+        expect(await planSelect.locator('option').allTextContents()).toEqual([
+          'v2 · 35.00 USD · 250 requests · current',
+          'v1 · 20.00 USD · 100 requests',
+        ]);
+        const planHelp = sheet.getByRole('button', { name: 'About Plan' });
+        expect(await planHelp.getAttribute('aria-expanded')).toBe('false');
+        await planHelp.click();
+        expect(await planHelp.getAttribute('aria-expanded')).toBe('true');
+        const help = (
+          await sheet.locator('.help-text').innerText()
+        ).toLowerCase();
+        expect(help).toContain('price and quota for new buyers');
+        expect(help).toContain(
+          'open checkouts and existing orders keep what they bought',
+        );
+        await planSelect.selectOption('plan_version_2');
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        const confirm = sheet.locator('.confirm');
+        await visible(confirm, 'plan change confirm');
+        const confirmText = (await confirm.innerText()).toLowerCase();
+        expect(confirmText).toContain('confirm plan change');
+        expect(confirmText).toContain('20.00 usd -> 35.00 usd');
+        expect(confirmText).toContain('100 -> 250');
+        expect(confirmText).toContain('open checkouts keep their price');
+        expect(written).toEqual([]);
+        await confirm.getByRole('button', { name: 'Cancel' }).click();
+        await confirm.waitFor({ state: 'detached' });
+        expect(await planSelect.inputValue()).toBe('plan_version_2');
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        await visible(sheet.locator('.confirm'), 'plan change confirm again');
+        await sheet
+          .getByRole('button', { name: 'Confirm plan change' })
+          .click();
+        await expect.poll(() => written.length, { timeout: 15_000 }).toBe(1);
+        expect(written[0]).toMatchObject({
+          path: '/v1/items/item_1',
+          method: 'PATCH',
+          body: {
+            project_id: project.id,
+            plan_version_id: 'plan_version_2',
+          },
+        });
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'lists another plan in the item editor and saves the switch',
+    { timeout: 120_000 },
+    async () => {
+      const starterV1 = {
+        ...plan,
+        id: 'plan_version_1',
+        version: 1,
+        price_minor: 2000,
+        quota: 100,
+        current: false,
+      };
+      const starterV2 = {
+        ...plan,
+        id: 'plan_version_2',
+        version: 2,
+        price_minor: 3000,
+        quota: 200,
+        current: false,
+      };
+      const starterV3 = {
+        ...plan,
+        id: 'plan_version_3',
+        version: 3,
+        price_minor: 3500,
+        quota: 250,
+        current: true,
+      };
+      const growthV1 = {
+        ...plan,
+        id: 'growth_version_1',
+        name: 'Growth',
+        version: 1,
+        price_minor: 4000,
+        quota: 400,
+        current: false,
+      };
+      const growthV2 = {
+        ...plan,
+        id: 'growth_version_2',
+        name: 'Growth',
+        version: 2,
+        price_minor: 5000,
+        quota: 500,
+        current: true,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          written,
+          overrides: {
+            '/v1/plans': [starterV1, growthV1, starterV3, growthV2, starterV2],
+          },
+          replies: {
+            '/v1/items/item_1': {
+              status: 200,
+              body: { ...item, plan_version_id: growthV1.id },
+            },
+          },
+        },
+      );
+      try {
+        await page.getByRole('link', { name: 'Edit' }).click();
+        const sheet = page.locator('.sheet.wide');
+        await visible(sheet, 'edit sheet');
+        await sheet
+          .getByLabel('Service', { exact: true })
+          .selectOption(service.id);
+        const planSelect = sheet.getByLabel('Plan', { exact: true });
+        expect(await planSelect.inputValue()).toBe('plan_version_1');
+        expect(
+          await planSelect
+            .locator('optgroup')
+            .evaluateAll((groups) =>
+              groups.map((group) => group.getAttribute('label')),
+            ),
+        ).toEqual(['Growth', 'Starter']);
+        expect(await planSelect.locator('option').allTextContents()).toEqual([
+          'v2 · 50.00 USD · 500 requests · current',
+          'v1 · 40.00 USD · 400 requests',
+          'v3 · 35.00 USD · 250 requests · current',
+          'v2 · 30.00 USD · 200 requests',
+          'v1 · 20.00 USD · 100 requests',
+        ]);
+        await planSelect.selectOption('growth_version_1');
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        const confirm = sheet.locator('.confirm');
+        await visible(confirm, 'plan switch confirm');
+        const confirmText = (await confirm.innerText()).toLowerCase();
+        expect(confirmText).toContain('change to growth v1');
+        expect(confirmText).toContain('20.00 usd -> 40.00 usd');
+        expect(confirmText).toContain('100 -> 400');
+        await sheet
+          .getByRole('button', { name: 'Confirm plan change' })
+          .click();
+        await expect
+          .poll(() => written.at(-1), { timeout: 15_000 })
+          .toMatchObject({
+            path: '/v1/items/item_1',
+            method: 'PATCH',
+            body: {
+              project_id: project.id,
+              plan_version_id: 'growth_version_1',
+            },
+          });
+        expect(written).toHaveLength(1);
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -2946,7 +3166,10 @@ describe('dashboard visual', () => {
         '/offers/plans',
         {
           written,
-          overrides: { '/v1/plans': [current, older] },
+          overrides: {
+            '/v1/plans': [current, older],
+            '/v1/items': [item, { ...item, id: 'item_2', slug: 'second-item' }],
+          },
           replies: {
             '/v1/plans/Starter/rollback': {
               status: 200,
@@ -2975,7 +3198,15 @@ describe('dashboard visual', () => {
 
         const confirm = page.locator('.confirm');
         await visible(confirm, 'rollback confirm');
-        expect(await confirm.innerText()).toContain('Roll back to v0');
+        const confirmText = (await confirm.innerText()).toLowerCase();
+        expect(confirmText).toContain('Roll back to v0'.toLowerCase());
+        expect(confirmText).toContain('2 offers move');
+        expect(confirmText).toContain('affected offers');
+        expect(confirmText).toContain('demo-item');
+        expect(confirmText).toContain('second-item');
+        expect(confirmText).toContain(
+          'existing orders keep the version they bought',
+        );
         await page
           .getByRole('button', { name: 'Confirm rollback to v0' })
           .click();
@@ -2983,6 +3214,95 @@ describe('dashboard visual', () => {
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({ project_id: project.id, version: 0 });
         expect(written.at(-1)?.path).toBe('/v1/plans/Starter/rollback');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'adds a plan version after a confirm naming the offers that move',
+    { timeout: 120_000 },
+    async () => {
+      const offers = Array.from({ length: 7 }, (_entry, index) => ({
+        ...item,
+        id: `item_${index + 1}`,
+        slug: `offer-${index + 1}`,
+      }));
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/plans',
+        {
+          written,
+          overrides: { '/v1/items': offers },
+          replies: {
+            '/v1/plans/Starter/versions': {
+              status: 201,
+              body: {
+                ...plan,
+                id: 'plan_version_2',
+                version: 2,
+                price_minor: 3500,
+                quota: 250,
+                current: true,
+                items: 7,
+              },
+            },
+          },
+        },
+      );
+      try {
+        const rows = page.locator('.olist .orow');
+        await visible(rows.first(), 'plan rows');
+        await rows.first().click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Starter' }),
+          'plan sheet',
+        );
+        const note = (
+          await page.locator('.sheet .note').innerText()
+        ).toLowerCase();
+        expect(note).toContain('this plan is used by 7 offers');
+        expect(note).toContain('offer-1');
+        expect(note).toContain('offer-5');
+        expect(note).toContain('+2 more');
+        await page.getByRole('button', { name: 'Add version' }).click();
+        const form = page.locator('.sheet .sect.first');
+        await visible(form, 'add version form');
+        await form.getByLabel('Price').fill('35');
+        await form.getByLabel('Quota').fill('250');
+        await form.getByRole('button', { name: 'Review change' }).click();
+        const confirm = form.locator('.confirm');
+        await visible(confirm, 'add version confirm');
+        const confirmText = (await confirm.innerText()).toLowerCase();
+        expect(confirmText).toContain('confirm version');
+        expect(confirmText).toContain('add v2');
+        expect(confirmText).toContain('7 offers move');
+        expect(confirmText).toContain('affected offers');
+        expect(confirmText).toContain('offer-1');
+        expect(confirmText).toContain('offer-5');
+        expect(confirmText).toContain('+2 more');
+        expect(confirmText).toContain(
+          'existing orders keep the version they bought',
+        );
+        expect(written).toEqual([]);
+        await confirm.getByRole('button', { name: 'Confirm v2' }).click();
+        await expect
+          .poll(() => written.at(-1), { timeout: 15_000 })
+          .toMatchObject({
+            method: 'POST',
+            path: '/v1/plans/Starter/versions',
+            body: {
+              project_id: project.id,
+              price_minor: 3500,
+              currency: 'USD',
+              quota: 250,
+            },
+          });
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
