@@ -1485,7 +1485,8 @@ body:has(.hb) { padding-bottom: 0; }
 }
 .hb .deck .service-url-note { margin: 12px 0 0; }
 .hb .service-url-note b { color: var(--hb-ink); font-weight: 600; }
-.hb .planhint { margin: 0; padding: 14px 32px; border-bottom: 1px solid var(--hb-rule-soft); font-size: 15px; color: var(--hb-ink-2); max-width: none; text-align: right; }
+.hb .planhint { margin: 0; padding: 14px 32px; border-bottom: 1px solid var(--hb-rule-soft); font-size: 15px; color: var(--hb-ink-2); max-width: none; }
+.hb .planhint-line { visibility: hidden; }
 .hb .deckctl .quiet { font-family: var(--hb-ui); font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--hb-on-char-2); }
 .hb .deck .decksum { margin-left: auto; }
 .hb .deckctl .sp { flex: 1; }

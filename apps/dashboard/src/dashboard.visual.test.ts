@@ -8410,20 +8410,39 @@ describe('dashboard visual', () => {
         expect(
           await plansPage.page
             .getByText('Each plan has one active version.', { exact: false })
-            .count(),
-        ).toBe(0);
+            .isVisible(),
+        ).toBe(false);
         const placement = await plansPage.page.evaluate(() => {
           const button = document.querySelector('button.quiet-help');
+          const version = document.querySelector('.planshead .r');
+          const hint = document.querySelector('.planhint');
+          const line = document.querySelector('.planhint-line');
+          const buttonBox = button?.getBoundingClientRect();
+          const versionBox = version?.getBoundingClientRect();
+          const hintBox = hint?.getBoundingClientRect();
+          const lineBox = line?.getBoundingClientRect();
           return {
             inHint: Boolean(button?.closest('.planhint')),
             inHead: Boolean(button?.closest('.planshead')),
             inRow: Boolean(button?.closest('.orow')),
+            afterSentence:
+              Boolean(buttonBox && lineBox) &&
+              buttonBox!.left >= lineBox!.right - 1,
+            clearOfVersionColumn:
+              Boolean(buttonBox && versionBox) &&
+              buttonBox!.right < versionBox!.right - 24,
+            notRightAligned:
+              Boolean(buttonBox && hintBox) &&
+              buttonBox!.right < hintBox!.right - 24,
           };
         });
         expect(placement).toEqual({
           inHint: true,
           inHead: false,
           inRow: false,
+          afterSentence: true,
+          clearOfVersionColumn: true,
+          notRightAligned: true,
         });
         const plansHelp = plansPage.page.getByRole('button', {
           name: 'About Plans',

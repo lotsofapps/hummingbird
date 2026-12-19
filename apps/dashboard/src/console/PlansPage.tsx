@@ -24,6 +24,9 @@ import {
   Sheet,
 } from './ui';
 
+const PLAN_VERSION_NOTE =
+  'Each plan has one active version. Adding a version or rolling back moves every offer using the plan. No offer pins its own version.';
+
 type PlansData = {
   plans: PlanView[];
   items: ItemView[];
@@ -840,9 +843,11 @@ export function PlansPage({
         ) : null}
       </div>
       <p className="planhint">
+        <span className="planhint-line" aria-hidden="true">
+          {PLAN_VERSION_NOTE}
+        </span>
         <QuietHelp label="Plans" title="Plans">
-          Each plan has one active version. Adding a version or rolling back
-          moves every offer using the plan. No offer pins its own version.
+          {PLAN_VERSION_NOTE}
         </QuietHelp>
       </p>
 
