@@ -10,8 +10,9 @@ asks for them.
 The approved closed and open mocks are in
 [`docs/evidence/console-quiet-explanations/`](../docs/evidence/console-quiet-explanations/).
 The open mocks were redrawn so the Services popover does not cover
-`Removal is blocked while offers use a service.` When a kit HTML page still
-draws an always-visible note, this document and those images win.
+`Removal is blocked while offers use a service.` The desktop open mock places
+that popover below the warning, with the arrow under the `?`. When a kit HTML
+page still draws an always-visible note, this document and those images win.
 
 ## Problem
 
@@ -281,7 +282,7 @@ recorded above.
 | File | What it shows |
 | --- | --- |
 | `01-your-service-quiet-closed-1440.png` | Your service, desktop, closed |
-| `02-your-service-quiet-open-services-1440.png` | Your service, desktop, Services popover open and shifted so the removal warning stays fully visible |
+| `02-your-service-quiet-open-services-1440.png` | Your service, desktop, Services popover open below the warning, arrow under the `?` |
 | `03-project-quiet-closed-1440.png` | Setup / Project, desktop, closed |
 | `04-record-sale-quiet-closed-1440.png` | Record a sale, desktop, closed |
 | `01-your-service-quiet-closed-390.png` | Your service, phone, closed |
