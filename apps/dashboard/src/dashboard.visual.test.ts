@@ -1223,12 +1223,12 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'draws the static orange square brand and Creator console subline at 390 and 1280 px',
+    'draws the header bird-and-word lockup with the Creator console subline at 390 and 1280 px',
     { timeout: 180_000 },
     async () => {
       const expected = {
-        1280: { font: 24, box: 30, gap: 9, trim: -3 },
-        390: { font: 20, box: 26, gap: 6, trim: -2 },
+        1280: { font: 26, box: 50, optical: 18, gap: 9 },
+        390: { font: 20, box: 40, optical: 14, gap: 6 },
       } as const;
       const readMetrics = (page: Page) =>
         page.evaluate(() => {
@@ -1241,23 +1241,25 @@ describe('dashboard visual', () => {
           const wordStyle = getComputedStyle(word);
           const boxWidth = parseFloat(before.width);
           const boxHeight = parseFloat(before.height);
+          const marginLeft = parseFloat(before.marginLeft);
+          const marginRight = parseFloat(before.marginRight);
+          const marginTop = parseFloat(before.marginTop);
+          const opticalWidth = boxWidth + marginLeft + marginRight;
           const brandBox = brand.getBoundingClientRect();
           const wordBox = word.getBoundingClientRect();
           const tagBox = tagline.getBoundingClientRect();
           return {
             topBeforeContent: topBefore.content,
             brandBeforeContent: before.content,
-            backgroundImage: before.backgroundImage,
-            background: before.backgroundColor,
-            borderColor: before.borderTopColor,
-            borderWidth: before.borderTopWidth,
-            borderRadius: before.borderRadius,
+            background: before.backgroundImage,
             fontSize: parseFloat(wordStyle.fontSize),
             fontFamily: wordStyle.fontFamily,
+            maskImage: wordStyle.maskImage,
             boxWidth,
             boxHeight,
-            gap: wordBox.left - (brandBox.left + boxWidth),
-            trim: parseFloat(before.marginTop),
+            opticalWidth,
+            gap: wordBox.left - (brandBox.left + opticalWidth),
+            marginTop,
             tagline: tagline.textContent ?? '',
             tagDeltaLeft: tagBox.left - wordBox.left,
             tagDeltaTop: tagBox.top - wordBox.bottom,
@@ -1279,25 +1281,21 @@ describe('dashboard visual', () => {
           mark.brandBeforeContent,
           `${label}: mark lives in .f-brand`,
         ).toBe('""');
-        expect(
-          mark.backgroundImage,
-          `${label}: mark is a solid square, not the bird image`,
-        ).toBe('none');
-        expect(mark.background, `${label}: mark is orange`).toBe(
-          'rgb(242, 107, 33)',
-        );
-        expect(mark.borderColor, `${label}: mark border is ink`).toBe(
-          'rgb(25, 26, 27)',
-        );
-        expect(mark.borderWidth, `${label}: mark border width`).toBe('2px');
-        expect(mark.borderRadius, `${label}: mark corner shape`).toBe(
-          '4px 4px 10px',
+        expect(mark.background, `${label}: mark uses app-icon.svg`).toContain(
+          'app-icon',
         );
         expect(mark.fontSize, `${label}: wordmark size`).toBe(want.font);
         expect(mark.fontFamily, `${label}: wordmark face`).toContain('Anton');
+        expect(mark.maskImage, `${label}: H notch`).toContain(
+          'linear-gradient',
+        );
         expect(mark.boxWidth, `${label}: mark box width`).toBe(want.box);
         expect(mark.boxHeight, `${label}: mark box height`).toBe(want.box);
-        expect(mark.trim, `${label}: mark vertical trim`).toBe(want.trim);
+        expect(mark.marginTop, `${label}: mark vertical trim`).toBeLessThan(0);
+        expect(
+          mark.opticalWidth,
+          `${label}: bird optical width, canvas cancelled`,
+        ).toBeCloseTo(want.optical, 0);
         expect(mark.gap, `${label}: gap to the wordmark`).toBeCloseTo(
           want.gap,
           0,
@@ -4152,7 +4150,7 @@ describe('dashboard visual', () => {
           page.locator('.f-top .f-brand').evaluate((brand) => {
             const style = getComputedStyle(brand, '::before');
             return {
-              background: style.backgroundColor,
+              background: style.backgroundImage,
               width: style.width,
               height: style.height,
             };

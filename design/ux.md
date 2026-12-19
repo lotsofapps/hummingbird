@@ -1,4 +1,4 @@
-<!-- design:locked:2c71377 2026-12-19 -->
+<!-- design:locked:lockup 2026-12-19 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -188,7 +188,7 @@ A new creator sees:
 
 ## Header and sheets
 
-- One header on every page: the static orange square brand with `Creator console` under the
+- One header on every page: the bird-and-word lockup with `Creator console` under the
   wordmark, the Sandbox / Live env picker directly beside the brand, and the project name,
   `Guide` and account chip on the right.
 - The env picker button shows the current view with a colour swatch and opens a menu with the
@@ -328,9 +328,12 @@ A new creator sees:
 - Re-locked again on 2026-12-19 to move the console's Back control from the rail into the
   offer page's title-band trail, ahead of `Offers / <slug>`
   (`<!-- design:locked:5c46dc2 2026-12-19 -->`).
-- Re-locked again on 2026-12-19 to put a static orange square brand with the `Creator console`
-  subline beside the Sandbox / Live env picker menu, with plain project name and `Guide`
-  controls (`<!-- design:locked:2c71377 2026-12-19 -->`).
+- Re-locked again on 2026-12-19 to put the `Creator console` subline beside the Sandbox / Live
+  env picker menu, with plain project name and `Guide` controls
+  (`<!-- design:locked:2c71377 2026-12-19 -->`).
+- Re-locked again on 2026-12-19 to restore the header bird-and-word lockup from `app-icon.svg`
+  with the `Creator console` subline, Sandbox / Live env picker, plain project name and
+  `Guide` (`<!-- design:locked:lockup 2026-12-19 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
