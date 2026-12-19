@@ -4325,6 +4325,70 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'keeps the env picker menu inside the narrow viewport in Live and Sandbox views',
+    { timeout: 180_000 },
+    async () => {
+      for (const width of [760, 390]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+        );
+        try {
+          await visible(page.locator('.sale').first(), `${width}px live sale`);
+          const switcher = page.locator('[data-console-view-switch]');
+          const button = switcher.locator('.env-button');
+          const menu = switcher.locator('.env-menu');
+          const checkMenuInside = async (view: 'live' | 'sandbox') => {
+            await button.click();
+            await visible(menu, `${width}px ${view} env menu`);
+            const box = await menu.boundingBox();
+            expect(box, `${width}px ${view} menu box`).not.toBeNull();
+            expect(
+              box!.x,
+              `${width}px ${view} menu left edge`,
+            ).toBeGreaterThanOrEqual(16);
+            expect(
+              box!.x + box!.width,
+              `${width}px ${view} menu right edge`,
+            ).toBeLessThanOrEqual(width - 16 + 0.01);
+            const current = menu.locator('.env-option.on');
+            const rowBox = await current.boundingBox();
+            expect(rowBox, `${width}px ${view} current row box`).not.toBeNull();
+            expect(
+              rowBox!.x,
+              `${width}px ${view} current row left edge`,
+            ).toBeGreaterThanOrEqual(16);
+            expect(
+              await current.evaluate(
+                (element) => getComputedStyle(element).borderLeftColor,
+              ),
+              `${width}px ${view} current row orange edge`,
+            ).toBe('rgb(242, 107, 33)');
+            await button.click();
+            expect(await menu.isVisible()).toBe(false);
+          };
+
+          await checkMenuInside('live');
+          await button.click();
+          await visible(menu, `${width}px env menu before sandbox`);
+          await switcher.locator('[data-view-option="sandbox"]').click();
+          await expect
+            .poll(() => switcher.getAttribute('data-console-view'), {
+              timeout: 15_000,
+            })
+            .toBe('sandbox');
+          await checkMenuInside('sandbox');
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
     'reconciles the selected project on view switch and shows the empty view',
     { timeout: 120_000 },
     async () => {

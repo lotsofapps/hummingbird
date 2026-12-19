@@ -1,5 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ProjectMode } from '@hummingbird/contracts';
+
+const useIsomorphicLayoutEffect =
+  typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 const options: {
   mode: ProjectMode;
@@ -32,14 +35,33 @@ export function ConsoleViewSwitch({
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const menuId = useId();
   const current = options.find((option) => option.mode === view) ?? options[0]!;
   const currentIndex = options.findIndex((option) => option.mode === view);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!open) return;
+    const place = () => {
+      const node = menu.current;
+      const picker = root.current;
+      const trigger = button.current;
+      if (!node || !picker || !trigger) return;
+      const margin = 16;
+      const width = node.getBoundingClientRect().width;
+      const viewport = document.documentElement.clientWidth;
+      const maxLeft = Math.max(margin, viewport - margin - width);
+      const left = Math.min(
+        Math.max(margin, trigger.getBoundingClientRect().left),
+        maxLeft,
+      );
+      node.style.left = `${left - picker.getBoundingClientRect().left}px`;
+      node.style.right = 'auto';
+    };
+    place();
     items.current[currentIndex]?.focus();
+    window.addEventListener('resize', place);
     const onPointerDown = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -51,6 +73,7 @@ export function ConsoleViewSwitch({
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('resize', place);
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
@@ -107,6 +130,7 @@ export function ConsoleViewSwitch({
         role="menu"
         aria-label="Console view"
         data-env-menu
+        ref={menu}
         hidden={!open}
       >
         {options.map((option, index) => {
