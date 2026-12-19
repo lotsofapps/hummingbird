@@ -22,14 +22,21 @@
 // stg-fixture-. It never touches Default, test or any other project.
 //
 // The supplied key is the only creator input the rehearsal needs. It is the
-// connection bearer, created in the dashboard and never printed, and the run
-// calls no /v1/operator route. It registers the endpoint through
+// creator's server key, created in the dashboard and never printed, and the
+// run calls no /v1/operator route. It registers the endpoint through
 // POST /v1/connections, the same route the dashboard uses for Add endpoint.
+// The platform generates the endpoint secret itself and returns it once when
+// it creates the connection; the run prints it so the fake's
+// HUMMINGBIRD_ENDPOINT_SECRET can be set to it. Updating an existing
+// connection keeps the stored secret, so a reuse run does not print it.
 //
-// Without HUMMINGBIRD_SERVER_KEY the run needs OPERATOR_TOKEN and provisions
-// or reuses a creator, issuing a fresh key. It then prints a note that the
-// fake's HUMMINGBIRD_SERVER_KEY must be set to that key or its endpoint check
-// answers 401. The key is never printed.
+// Without HUMMINGBIRD_SERVER_KEY the run needs OPERATOR_TOKEN and
+// HUMMINGBIRD_ENDPOINT_SECRET, the bearer the fake's creator face requires,
+// and provisions or reuses a creator, issuing a fresh key. It attaches the
+// endpoint through POST /v1/operator/creators/:id/endpoint with that endpoint
+// secret as the bearer. It then prints a note that the fake's
+// HUMMINGBIRD_SERVER_KEY must be set to the issued key or its outbound calls
+// answer 401. The key is never printed.
 //
 // The project named stg-fixture is reused when it exists, so reruns update
 // its configs, endpoint, service, plan and item in place instead of creating
@@ -44,6 +51,7 @@
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
 //   HUMMINGBIRD_SERVER_KEY=<the creator's server key>
+//   HUMMINGBIRD_ENDPOINT_SECRET=<the endpoint secret the platform generated>
 //
 // The fake names its platform with HUMMINGBIRD_PLATFORM (unset means
 // development); staging's deploy sets it to production. The fake ignores
@@ -59,8 +67,9 @@
 //
 // It prints the creator id on the operator path, the project id, the
 // connection id, the item slug and, under --verify, the order id, the claim id
-// and the entitlement id. It never prints a secret, a creator key or a claim
-// code.
+// and the entitlement id. It never prints a creator key or a claim code. It
+// prints a generated endpoint secret once, when the run creates the
+// connection, because the platform never shows that secret again.
 //
 // Staging only. scripts/smoke-local.sh already covers the same path locally.
 
@@ -70,6 +79,10 @@ const fakeCheckoutUrl = process.env.FAKE_CHECKOUT_URL?.trim() || null;
 // The creator's existing server key, created in the dashboard. When set, the
 // key names the creator, so no creator id or operator token is needed.
 const providedServerKey = process.env.HUMMINGBIRD_SERVER_KEY?.trim() || null;
+// The bearer the fake's creator face requires. The operator path supplies it
+// to the attach route; the supplied-key path gets a generated value instead.
+const providedEndpointSecret =
+  process.env.HUMMINGBIRD_ENDPOINT_SECRET?.trim() || null;
 const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
   /\/$/,
   '',
@@ -99,7 +112,10 @@ Environment: DATABASE_URL, BASE_URL (default http://127.0.0.1:3000).
 A normal run also needs CREATOR_ENDPOINT, FAKE_CHECKOUT_URL, PRODUCT_REF, and
 either HUMMINGBIRD_SERVER_KEY (the creator's server key, created in the
 dashboard; the only creator input the rehearsal needs; never printed) or
-OPERATOR_TOKEN. --reset needs DATABASE_URL and HUMMINGBIRD_SERVER_KEY.`;
+OPERATOR_TOKEN and HUMMINGBIRD_ENDPOINT_SECRET (the fake's endpoint secret,
+sent to the operator attach route). After a supplied-key run creates the
+connection it prints the generated endpoint secret once for the fake's env.
+--reset needs DATABASE_URL and HUMMINGBIRD_SERVER_KEY.`;
 
 let verify = false;
 let reset = false;
@@ -142,7 +158,9 @@ const required = reset
       'DATABASE_URL',
       'CREATOR_ENDPOINT',
       'FAKE_CHECKOUT_URL',
-      ...(providedServerKey ? [] : ['OPERATOR_TOKEN']),
+      ...(providedServerKey
+        ? []
+        : ['OPERATOR_TOKEN', 'HUMMINGBIRD_ENDPOINT_SECRET']),
     ];
 const missing = required.filter((name) => !process.env[name]);
 if (missing.length > 0) {
@@ -497,12 +515,18 @@ try {
       );
     }
 
-    const endpointBody = {
+    const creatorEndpointBody = {
+      project_id: project.id,
+      endpoint_url: creatorEndpoint,
+    };
+    const operatorEndpointBody = {
       project_id: project.id,
       url: creatorEndpoint,
-      bearer_token: creatorKey,
+      bearer_token: providedEndpointSecret,
     };
     let creatorConnectionId;
+    let createdEndpointSecret = null;
+    let endpointReused = false;
     if (providedServerKey) {
       // The supplied key reaches the same save route the dashboard uses for
       // Add endpoint. Reuse the project's endpoint in place when one exists,
@@ -530,21 +554,39 @@ try {
         ? await call(
             'PUT',
             `/v1/connections/${existing.id}`,
-            endpointBody,
+            creatorEndpointBody,
             creatorAuth,
           )
-        : await call('POST', '/v1/connections', endpointBody, creatorAuth);
+        : await call(
+            'POST',
+            '/v1/connections',
+            creatorEndpointBody,
+            creatorAuth,
+          );
       if (typeof saved.payload?.connection_id !== 'string')
         throw new Error('the creator endpoint route returned no connection id');
       creatorConnectionId = saved.payload.connection_id;
+      endpointReused = existing !== null;
+      if (!endpointReused) {
+        // A new connection gets a platform-generated endpoint secret shown
+        // once. The fake must be set to this value to answer the probe.
+        if (
+          typeof saved.payload?.endpoint_secret !== 'string' ||
+          saved.payload.endpoint_secret.length === 0
+        )
+          throw new Error(
+            'the creator endpoint route returned no endpoint secret',
+          );
+        createdEndpointSecret = saved.payload.endpoint_secret;
+      }
     } else {
-      // The operator path issues a fresh key each run. Keep its old reuse
-      // behavior: a same-URL connection comes back as a 409 with its id, and
-      // no request probes the endpoint with the new key.
+      // The operator path attaches with the endpoint secret the fake already
+      // holds. A same-URL connection comes back as a 409 with its id, and no
+      // request probes the endpoint with the key.
       const savedEndpoint = await send(
         'POST',
         `/v1/operator/creators/${creatorId}/endpoint`,
-        { body: endpointBody, headers: operatorAuth },
+        { body: operatorEndpointBody, headers: operatorAuth },
       );
       if (savedEndpoint.status === 201) {
         creatorConnectionId = savedEndpoint.payload.connection_id;
@@ -725,14 +767,30 @@ try {
     console.log(`item       ${published.slug}`);
     console.log(`configs    sandbox, live -> ${fakeCheckoutUrl}`);
     console.log(
-      'fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_SERVER_KEY',
+      'fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_SERVER_KEY, HUMMINGBIRD_ENDPOINT_SECRET',
     );
+    if (createdEndpointSecret) {
+      console.log(`endpoint   ${createdEndpointSecret}`);
+      console.log(
+        "note       set the fake's HUMMINGBIRD_ENDPOINT_SECRET to this generated secret;",
+      );
+      console.log(
+        '           the platform shows it once, when it first creates the connection',
+      );
+    } else if (providedServerKey && endpointReused) {
+      console.log(
+        'note       the existing connection keeps its stored endpoint secret;',
+      );
+      console.log(
+        "           the fake's HUMMINGBIRD_ENDPOINT_SECRET must be that stored secret",
+      );
+    }
     if (issued) {
       console.log(
         "note       set the fake's HUMMINGBIRD_SERVER_KEY to the key this run issued;",
       );
       console.log(
-        '           the endpoint check answers 401 without it (the key is not printed)',
+        '           its outbound paid notice and metering calls answer 401 without it (the key is not printed)',
       );
     }
 

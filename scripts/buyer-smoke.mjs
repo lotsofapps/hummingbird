@@ -33,7 +33,11 @@ const usageBaseUrl = (
 ).replace(/\/$/, '');
 const operatorToken = process.env.OPERATOR_TOKEN;
 const fakePort = Number(process.env.FAKE_PORT ?? 4100);
+// The server key guards the fault face and signs outbound platform calls.
 const fakeToken = 'dev-server-key';
+// The creator face requires the connection's endpoint secret, separate from
+// the server key.
+const fakeEndpointSecret = 'dev-endpoint-secret';
 const fakeCheckoutUrl = `https://127.0.0.1:${fakePort}/checkout`;
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const quota = 100;
@@ -155,6 +159,7 @@ function startFake() {
         ...process.env,
         PORT: String(fakePort),
         HUMMINGBIRD_SERVER_KEY: fakeToken,
+        HUMMINGBIRD_ENDPOINT_SECRET: fakeEndpointSecret,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -264,7 +269,7 @@ try {
 
   const creatorConnectionId = provision(
     ['creator', creator.creator_id, 'smoke', project.id, creatorEndpoint],
-    { CREATOR_BEARER_TOKEN: fakeToken },
+    { CREATOR_BEARER_TOKEN: fakeEndpointSecret },
   );
   pass('creator connection', creatorConnectionId);
 

@@ -66,6 +66,8 @@ export type {
   CouponQuoteResponse,
   CreateCouponRequest,
   CreatedIntegrationLink,
+  CreatorEndpointSavedView,
+  CreatorEndpointSecretView,
   IntegrationClaimCodeRequest,
   IntegrationLinkView,
   IntegrationLinksView,

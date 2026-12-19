@@ -140,6 +140,7 @@ SQL
 
 echo "smoke: starting the fake creator, the Creator API and the Usage API"
 PORT="$fake_port" HUMMINGBIRD_SERVER_KEY=dev-server-key \
+  HUMMINGBIRD_ENDPOINT_SECRET=dev-endpoint-secret \
   USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
   node apps/fake-creator/dist/index.js >"$work/fake-creator.log" 2>&1 &
 children+=($!)
@@ -172,7 +173,7 @@ if [[ "$mode" == demo ]]; then
     USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
     OPERATOR_TOKEN="$operator_token" \
     CREATOR_ENDPOINT="http://127.0.0.1:${fake_port}" \
-    CREATOR_BEARER_TOKEN=dev-server-key \
+    CREATOR_BEARER_TOKEN=dev-endpoint-secret \
     JOURNAL_DIR="$repo_root/var/runs" \
     node apps/fake-buyer/dist/index.js || demo_status=$?
 

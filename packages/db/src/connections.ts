@@ -19,8 +19,9 @@ export type CreatorConnectionInput = {
 
 /**
  * A creator saving their own endpoint. `connectionId` names the row to replace;
- * absent means attach a new one. `bearerToken` is write-only and absent keeps
- * the stored one, so a creator can move the host without retyping the token.
+ * absent means attach a new one. `endpointSecret` is present only on create:
+ * the platform generates it and a replace keeps the stored one, so the
+ * creator never types or retypes the secret.
  */
 export type CreatorEndpointSaveInput = {
   creatorId: string;
@@ -29,7 +30,7 @@ export type CreatorEndpointSaveInput = {
   actorId: string;
   connectionId?: string | undefined;
   endpointUrl: string;
-  bearerToken?: string | undefined;
+  endpointSecret?: string | undefined;
 };
 
 export type CreatorEndpointRemoval =
@@ -43,8 +44,15 @@ export type ConnectionStore = CreatorConnectionReader & {
     creatorId: string,
     projectId: string,
     connectionId: string,
-  ): Promise<{ endpointUrl: string; bearerToken: string } | null>;
+  ): Promise<{ endpointUrl: string; endpointSecret: string } | null>;
   saveCreatorEndpoint(input: CreatorEndpointSaveInput): Promise<string | null>;
+  regenerateCreatorEndpointSecret(input: {
+    creatorId: string;
+    projectId: string;
+    connectionId: string;
+    actorId: string;
+    endpointSecret: string;
+  }): Promise<string | null>;
   setDisplayName(input: {
     creatorId: string;
     displayName: string | null;
@@ -164,11 +172,13 @@ export class PostgresConnectionStore implements ConnectionStore {
       throw new ConnectionInputError(
         'creator endpoint must be HTTPS without credentials',
       );
-    if (!input.connectionId && !input.bearerToken)
-      throw new ConnectionInputError('creator endpoint needs a bearer token');
+    if (!input.connectionId && !input.endpointSecret)
+      throw new ConnectionInputError(
+        'creator endpoint needs an endpoint secret',
+      );
     const storedEndpoint = normalizeCreatorEndpoint(endpoint);
-    const token = input.bearerToken
-      ? this.encryption.encrypt(input.bearerToken)
+    const secret = input.endpointSecret
+      ? this.encryption.encrypt(input.endpointSecret)
       : null;
     return transaction(this.pool, async (client) => {
       const duplicate = await client.query<{ id: string }>(
@@ -202,7 +212,7 @@ export class PostgresConnectionStore implements ConnectionStore {
             input.projectId,
             input.connectionId,
             storedEndpoint,
-            token,
+            secret,
           ],
         );
         if (!updated.rows[0]) return null;
@@ -212,10 +222,46 @@ export class PostgresConnectionStore implements ConnectionStore {
           `INSERT INTO creator_connection
             (creator_id, project_id, endpoint_url, bearer_token_ciphertext)
            VALUES ($1, $2, $3, $4) RETURNING id`,
-          [input.creatorId, input.projectId, storedEndpoint, token],
+          [input.creatorId, input.projectId, storedEndpoint, secret],
         );
         id = inserted.rows[0]!.id;
       }
+      await auditConnection(client, input.creatorId, 'creator', id, {
+        id: input.actorId,
+        kind: 'creator',
+      });
+      return id;
+    });
+  }
+
+  /**
+   * Replace the stored endpoint secret in place and write its audit row. The
+   * old secret stops being sent at once; no probe runs because the endpoint is
+   * already stored. Returns null when the row is unknown to this tenant.
+   */
+  async regenerateCreatorEndpointSecret(input: {
+    creatorId: string;
+    projectId: string;
+    connectionId: string;
+    actorId: string;
+    endpointSecret: string;
+  }): Promise<string | null> {
+    return transaction(this.pool, async (client) => {
+      const updated = await client.query<{ id: string }>(
+        `UPDATE creator_connection
+            SET bearer_token_ciphertext = $4,
+                updated_at = now()
+          WHERE creator_id = $1 AND project_id = $2 AND id = $3
+          RETURNING id`,
+        [
+          input.creatorId,
+          input.projectId,
+          input.connectionId,
+          this.encryption.encrypt(input.endpointSecret),
+        ],
+      );
+      const id = updated.rows[0]?.id;
+      if (!id) return null;
       await auditConnection(client, input.creatorId, 'creator', id, {
         id: input.actorId,
         kind: 'creator',
@@ -301,7 +347,7 @@ export class PostgresConnectionStore implements ConnectionStore {
     );
   }
 
-  /** The tenant's own row, for a save that may keep the stored token. */
+  /** The tenant's own row, for a save that keeps the stored endpoint secret. */
   async forCreatorEndpoint(
     creatorId: string,
     projectId: string,
@@ -319,7 +365,7 @@ export class PostgresConnectionStore implements ConnectionStore {
     if (!row) return null;
     return {
       endpointUrl: row.endpoint_url,
-      bearerToken: this.encryption.decrypt(row.bearer_token_ciphertext),
+      endpointSecret: this.encryption.decrypt(row.bearer_token_ciphertext),
     };
   }
 

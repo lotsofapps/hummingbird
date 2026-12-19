@@ -240,12 +240,11 @@ export const saveProfileRequest = z.object({
   display_name: z.string().trim().max(120).nullable(),
 });
 
-// The creator's own save may leave the token out: it is write-only, so a
-// creator moving the host keeps the stored one rather than retyping a secret.
+// The platform generates the endpoint secret for a creator endpoint; a save
+// carries only the URL. A replace keeps the stored endpoint secret.
 export const saveCreatorEndpointRequest = z.object({
   project_id: projectId,
-  url: z.string().url().max(2000),
-  bearer_token: providerSecret.optional(),
+  endpoint_url: z.string().url().max(2000),
 });
 
 export type CreateProjectRequest = z.infer<typeof createProjectRequest>;

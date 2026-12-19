@@ -1537,7 +1537,6 @@ function YourServiceSection({
         <EndpointSheet
           projectId={project.id}
           connection={connection}
-          navigate={navigate}
           onClose={() => setReplace(false)}
           onSaved={remote.reload}
         />
@@ -1739,8 +1738,8 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
           <div className="guide-row">
             <code>HUMMINGBIRD_SERVER_KEY</code>
             <span className="mut">
-              set it in your service; the same key is the bearer the platform
-              sends
+              set it in your service; your service sends it to the platform. It
+              is not the endpoint secret.
             </span>
           </div>
           <div className="acts">
@@ -1858,7 +1857,8 @@ function IssueKeySheet({
                 </div>
                 <div className="pnote">
                   Set it as <code>HUMMINGBIRD_SERVER_KEY</code> in your service.
-                  The platform also sends it as the bearer.
+                  Your service sends it as <code>Authorization: Bearer</code> on
+                  calls into Hummingbird. It is not the endpoint secret.
                 </div>
                 <div className="pacts">
                   <button

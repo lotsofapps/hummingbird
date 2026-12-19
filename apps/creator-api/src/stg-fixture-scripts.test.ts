@@ -157,6 +157,179 @@ describe('stg-fixture-seed', () => {
   });
 });
 
+type FixtureMockOptions = {
+  connections?: {
+    id: string;
+    project_id: string;
+    endpoint_url: string;
+  }[];
+};
+
+async function startFixtureMock(options: FixtureMockOptions = {}) {
+  const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const connectionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const serviceId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const oldPlanId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const newVersionId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const itemId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  const linkId = 'link-fixture';
+  const generatedEndpointSecret = 'generated-endpoint-secret';
+  const project = {
+    id: projectId,
+    name: 'stg-fixture',
+    status: 'sandbox',
+  };
+  let connections = options.connections ?? [];
+  let services = [
+    {
+      id: serviceId,
+      project_id: projectId,
+      name: 'Use',
+      path: '/use',
+      normalized_path: '/use',
+    },
+  ];
+  let plans = [
+    {
+      id: oldPlanId,
+      project_id: projectId,
+      name: 'stg-fixture',
+      version: 1,
+      price_minor: 900,
+      currency: 'USD',
+      quota: 100,
+      quota_unit: 'credits',
+      validity_seconds: 86_400,
+      operations: { answer: 1, maximum: 100, over_budget: 101 },
+      current: true,
+    },
+  ];
+  let items: {
+    id: string;
+    project_id: string;
+    slug: string;
+    link_id: string;
+    stage: string;
+    published_at: string | null;
+  }[] = [
+    {
+      id: itemId,
+      project_id: projectId,
+      slug: 'stg-fixture',
+      link_id: linkId,
+      stage: 'archived',
+      published_at: null,
+    },
+  ];
+  const mock = await startMock((request) => {
+    const url = new URL(request.path, 'http://mock');
+    const path = url.pathname;
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    if (request.method === 'GET' && path === '/v1/projects')
+      return { body: [project] };
+    if (request.method === 'PUT' && path.startsWith('/v1/projects/'))
+      return { body: { id: projectId } };
+    if (request.method === 'GET' && path === '/v1/connections') {
+      return {
+        body: {
+          display_name: null,
+          creator_connections: connections,
+        },
+      };
+    }
+    if (request.method === 'POST' && path === '/v1/connections') {
+      connections = [
+        {
+          id: connectionId,
+          project_id: projectId,
+          endpoint_url: String(body.endpoint_url),
+        },
+      ];
+      return {
+        status: 201,
+        body: {
+          connection_id: connectionId,
+          endpoint_secret: generatedEndpointSecret,
+        },
+      };
+    }
+    if (request.method === 'PUT' && path === `/v1/connections/${connectionId}`)
+      return { body: { connection_id: connectionId } };
+    if (
+      request.method === 'POST' &&
+      /^\/v1\/operator\/creators\/[^/]+\/keys$/.test(path)
+    )
+      return { status: 201, body: { key_id: 'key-id', api_key: 'issued-key' } };
+    if (
+      request.method === 'POST' &&
+      /^\/v1\/operator\/creators\/[^/]+\/endpoint$/.test(path)
+    )
+      return { status: 201, body: { connection_id: connectionId } };
+    if (request.method === 'GET' && path === '/v1/services')
+      return { body: services };
+    if (request.method === 'PUT' && path === `/v1/services/${serviceId}`) {
+      services = [{ ...services[0]!, ...body }];
+      return { body: services[0] };
+    }
+    if (request.method === 'GET' && path === '/v1/plans')
+      return { body: plans };
+    if (
+      request.method === 'POST' &&
+      path === '/v1/plans/stg-fixture/versions'
+    ) {
+      const next = {
+        ...body,
+        id: newVersionId,
+        project_id: projectId,
+        name: 'stg-fixture',
+        version: 2,
+        current: true,
+      };
+      plans = plans.map((entry) => ({ ...entry, current: false }));
+      plans.push(next as (typeof plans)[number]);
+      return { status: 201, body: next };
+    }
+    if (request.method === 'GET' && path === '/v1/items')
+      return { body: items };
+    if (request.method === 'POST' && path === `/v1/items/${itemId}/unarchive`) {
+      items = items.map((entry) => ({ ...entry, stage: 'draft' }));
+      return { body: items[0] };
+    }
+    if (request.method === 'PATCH' && path === `/v1/items/${itemId}`) {
+      items = items.map((entry) => ({ ...entry, ...body }));
+      return { body: items[0] };
+    }
+    if (
+      request.method === 'PUT' &&
+      path === `/v1/items/${itemId}/provider-price`
+    )
+      return { body: { provider_price_id: body.provider_price_id } };
+    if (request.method === 'POST' && path === `/v1/items/${itemId}/publish`) {
+      items = items.map((entry) => ({
+        ...entry,
+        stage: 'published',
+        published_at: '2026-01-01T00:00:00.000Z',
+      }));
+      return { body: items[0] };
+    }
+    if (
+      request.method === 'POST' &&
+      path === `/v1/projects/${projectId}/promote`
+    )
+      return { body: { ...project, status: 'live' } };
+    return { status: 404, body: { message: `unexpected ${path}` } };
+  });
+  return {
+    mock,
+    projectId,
+    connectionId,
+    serviceId,
+    newVersionId,
+    itemId,
+    generatedEndpointSecret,
+  };
+}
+
 describe('stg-fixtures', () => {
   it('--reset archives only stg-fixture-* projects and refuses other names', async () => {
     const ids = {
@@ -229,143 +402,16 @@ describe('stg-fixtures', () => {
   });
 
   it('reuses the stg-fixture project and updates its endpoint, service, plan and item', async () => {
-    const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-    const connectionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-    const serviceId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-    const oldPlanId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-    const newVersionId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-    const itemId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
-    const linkId = 'link-fixture';
-    const project = {
-      id: projectId,
-      name: 'stg-fixture',
-      status: 'sandbox',
-    };
-    let services = [
-      {
-        id: serviceId,
-        project_id: projectId,
-        name: 'Use',
-        path: '/use',
-        normalized_path: '/use',
-      },
-    ];
-    let plans = [
-      {
-        id: oldPlanId,
-        project_id: projectId,
-        name: 'stg-fixture',
-        version: 1,
-        price_minor: 900,
-        currency: 'USD',
-        quota: 100,
-        quota_unit: 'credits',
-        validity_seconds: 86_400,
-        operations: { answer: 1, maximum: 100, over_budget: 101 },
-        current: true,
-      },
-    ];
-    let items: {
-      id: string;
-      project_id: string;
-      slug: string;
-      link_id: string;
-      stage: string;
-      published_at: string | null;
-    }[] = [
-      {
-        id: itemId,
-        project_id: projectId,
-        slug: 'stg-fixture',
-        link_id: linkId,
-        stage: 'archived',
-        published_at: null,
-      },
-    ];
-    const mock = await startMock((request) => {
-      const url = new URL(request.path, 'http://mock');
-      const path = url.pathname;
-      const body = (request.body ?? {}) as Record<string, unknown>;
-      if (request.method === 'GET' && path === '/v1/projects')
-        return { body: [project] };
-      if (request.method === 'PUT' && path.startsWith('/v1/projects/'))
-        return { body: { id: projectId } };
-      if (request.method === 'GET' && path === '/v1/connections') {
-        return {
-          body: {
-            display_name: null,
-            creator_connections: [
-              {
-                id: connectionId,
-                project_id: projectId,
-                endpoint_url: 'https://creator.example/api',
-              },
-            ],
+    const { mock, projectId, connectionId, serviceId, newVersionId, itemId } =
+      await startFixtureMock({
+        connections: [
+          {
+            id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            project_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            endpoint_url: 'https://creator.example/api',
           },
-        };
-      }
-      if (
-        request.method === 'PUT' &&
-        path === `/v1/connections/${connectionId}`
-      )
-        return { body: { connection_id: connectionId } };
-      if (request.method === 'GET' && path === '/v1/services')
-        return { body: services };
-      if (request.method === 'PUT' && path === `/v1/services/${serviceId}`) {
-        services = [{ ...services[0]!, ...body }];
-        return { body: services[0] };
-      }
-      if (request.method === 'GET' && path === '/v1/plans')
-        return { body: plans };
-      if (
-        request.method === 'POST' &&
-        path === '/v1/plans/stg-fixture/versions'
-      ) {
-        const next = {
-          ...body,
-          id: newVersionId,
-          project_id: projectId,
-          name: 'stg-fixture',
-          version: 2,
-          current: true,
-        };
-        plans = plans.map((entry) => ({ ...entry, current: false }));
-        plans.push(next as (typeof plans)[number]);
-        return { status: 201, body: next };
-      }
-      if (request.method === 'GET' && path === '/v1/items')
-        return { body: items };
-      if (
-        request.method === 'POST' &&
-        path === `/v1/items/${itemId}/unarchive`
-      ) {
-        items = items.map((entry) => ({ ...entry, stage: 'draft' }));
-        return { body: items[0] };
-      }
-      if (request.method === 'PATCH' && path === `/v1/items/${itemId}`) {
-        items = items.map((entry) => ({ ...entry, ...body }));
-        return { body: items[0] };
-      }
-      if (
-        request.method === 'PUT' &&
-        path === `/v1/items/${itemId}/provider-price`
-      )
-        return { body: { provider_price_id: body.provider_price_id } };
-      if (request.method === 'POST' && path === `/v1/items/${itemId}/publish`) {
-        items = items.map((entry) => ({
-          ...entry,
-          stage: 'published',
-          published_at: '2026-01-01T00:00:00.000Z',
-        }));
-        return { body: items[0] };
-      }
-      if (
-        request.method === 'POST' &&
-        path === `/v1/projects/${projectId}/promote`
-      )
-        return { body: { ...project, status: 'live' } };
-      return { status: 404, body: { message: `unexpected ${path}` } };
-    });
+        ],
+      });
     try {
       const result = await runScript('stg-fixtures.mjs', [], {
         DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
@@ -406,8 +452,7 @@ describe('stg-fixtures', () => {
       const connectionPut = mock.requests[4]!;
       expect(connectionPut.body).toEqual({
         project_id: projectId,
-        url: 'https://creator.example/api',
-        bearer_token: 'server-key',
+        endpoint_url: 'https://creator.example/api',
       });
       expect(mock.requests[6]!.body).toEqual({
         project_id: projectId,
@@ -441,8 +486,116 @@ describe('stg-fixtures', () => {
             request.method === 'POST' && pathOf(request) === '/v1/projects',
         ),
       ).toBe(false);
+      expect(result.stdout).toContain(
+        'the existing connection keeps its stored endpoint secret',
+      );
+      expect(result.stdout).not.toContain('generated-endpoint-secret');
+      expect(result.stdout).not.toContain('endpoint   ');
     } finally {
       await mock.close();
     }
+  });
+
+  it('prints the generated endpoint secret once when creating the connection', async () => {
+    const { mock, projectId, connectionId, generatedEndpointSecret } =
+      await startFixtureMock();
+    try {
+      const result = await runScript('stg-fixtures.mjs', [], {
+        DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
+        CREATOR_ENDPOINT: 'https://creator.example/api',
+        FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
+        HUMMINGBIRD_SERVER_KEY: 'server-key',
+        BASE_URL: mock.url,
+        OPERATOR_TOKEN: undefined,
+        HUMMINGBIRD_ENDPOINT_SECRET: undefined,
+        PRODUCT_REF: 'stg-fixture',
+      });
+      expect(result.stderr).toBe('');
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain(`connection ${connectionId}`);
+      const connectionPost = mock.requests.find(
+        (request) =>
+          request.method === 'POST' && pathOf(request) === '/v1/connections',
+      );
+      expect(connectionPost?.body).toEqual({
+        project_id: projectId,
+        endpoint_url: 'https://creator.example/api',
+      });
+      expect(
+        mock.requests.some(
+          (request) =>
+            request.method === 'PUT' &&
+            pathOf(request).startsWith('/v1/connections/'),
+        ),
+      ).toBe(false);
+      expect(
+        result.stdout
+          .split('\n')
+          .filter((line) => line.includes(generatedEndpointSecret)),
+      ).toEqual([`endpoint   ${generatedEndpointSecret}`]);
+      expect(result.stdout).toContain(
+        "set the fake's HUMMINGBIRD_ENDPOINT_SECRET to this generated secret",
+      );
+      expect(result.stdout).toContain('HUMMINGBIRD_ENDPOINT_SECRET');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it('sends HUMMINGBIRD_ENDPOINT_SECRET as the operator attach bearer', async () => {
+    const creatorId = '11111111-1111-4111-8111-111111111111';
+    const { mock, projectId, connectionId } = await startFixtureMock();
+    try {
+      const result = await runScript(
+        'stg-fixtures.mjs',
+        ['--creator', creatorId],
+        {
+          DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
+          CREATOR_ENDPOINT: 'https://creator.example/api',
+          FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
+          HUMMINGBIRD_SERVER_KEY: undefined,
+          OPERATOR_TOKEN: 'operator-token',
+          HUMMINGBIRD_ENDPOINT_SECRET: 'fake-endpoint-secret',
+          BASE_URL: mock.url,
+          PRODUCT_REF: 'stg-fixture',
+        },
+      );
+      expect(result.stderr).toBe('');
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain(`connection ${connectionId}`);
+      const attach = mock.requests.find(
+        (request) =>
+          request.method === 'POST' &&
+          pathOf(request) === `/v1/operator/creators/${creatorId}/endpoint`,
+      );
+      expect(attach?.body).toEqual({
+        project_id: projectId,
+        url: 'https://creator.example/api',
+        bearer_token: 'fake-endpoint-secret',
+      });
+      expect(
+        mock.requests.some((request) => pathOf(request) === '/v1/connections'),
+      ).toBe(false);
+      expect(result.stdout).not.toContain('fake-endpoint-secret');
+      expect(result.stdout).not.toContain('issued-key');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it('requires HUMMINGBIRD_ENDPOINT_SECRET on the operator path', async () => {
+    const result = await runScript('stg-fixtures.mjs', [], {
+      DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
+      CREATOR_ENDPOINT: 'https://creator.example/api',
+      FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
+      HUMMINGBIRD_SERVER_KEY: undefined,
+      OPERATOR_TOKEN: 'operator-token',
+      HUMMINGBIRD_ENDPOINT_SECRET: undefined,
+      BASE_URL: 'http://127.0.0.1:1',
+      PRODUCT_REF: 'stg-fixture',
+    });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('missing HUMMINGBIRD_ENDPOINT_SECRET');
+    expect(result.stdout).toBe('');
   });
 });

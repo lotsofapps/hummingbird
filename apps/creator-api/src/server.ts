@@ -2120,10 +2120,12 @@ export function createServer({
         creatorId,
         projectId: parsed.data.project_id,
         actorId: creatorId,
-        endpointUrl: parsed.data.url,
-        bearerToken: parsed.data.bearer_token,
+        endpointUrl: parsed.data.endpoint_url,
       });
-      return reply.code(201).send({ connection_id: saved.id });
+      return reply.code(201).send({
+        connection_id: saved.id,
+        endpoint_secret: saved.endpointSecret,
+      });
     } catch (error) {
       return sendError(reply, error);
     }
@@ -2149,8 +2151,7 @@ export function createServer({
           projectId: parsed.data.project_id,
           actorId: creatorId,
           connectionId: request.params.id,
-          endpointUrl: parsed.data.url,
-          bearerToken: parsed.data.bearer_token,
+          endpointUrl: parsed.data.endpoint_url,
         });
         return { connection_id: saved.id };
       } catch (error) {
@@ -2206,6 +2207,37 @@ export function createServer({
           projectId: parsed.data.project_id,
           connectionId: request.params.id,
         });
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string }; Querystring: { project_id?: string } }>(
+    '/v1/connections/:id/secret',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'creator key');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'creator endpoint');
+      const parsed = projectQuery.safeParse(request.query);
+      if (!parsed.success) return invalid(reply);
+      if (!(await projectExists(creatorId, parsed.data.project_id)))
+        return notFound(reply, 'project');
+      try {
+        const rotated = await creatorEndpointUseCases.regenerateSecret({
+          creatorId,
+          projectId: parsed.data.project_id,
+          connectionId: request.params.id,
+          actorId: creatorId,
+        });
+        return {
+          connection_id: rotated.id,
+          endpoint_secret: rotated.endpointSecret,
+        };
       } catch (error) {
         return sendError(reply, error);
       }

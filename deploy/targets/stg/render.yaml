@@ -274,8 +274,9 @@ services:
       # engine-strict is set in .npmrc and every package asks for Node 24.
       - key: NODE_VERSION
         value: '24'
-      # Production keeps the production rules on: an unset server key fails
-      # closed. It no longer chooses the checkout platform.
+      # Production keeps the production rules on: an unset server key or
+      # endpoint secret fails closed. It no longer chooses the checkout
+      # platform.
       - key: NODE_ENV
         value: production
       # The platform whose checkout links this fake completes: development,
@@ -294,11 +295,18 @@ services:
       # platform's router reaches nothing.
       - key: HOST
         value: 0.0.0.0
-      # The creator's one key: the bearer this fake requires on every route, and
-      # the key it presents to the platform. A secret, never a value here. Where:
-      # the creator created it; paste it here and use the same value as the
-      # bearer when you attach the creator's endpoint.
+      # The creator's server key: the bearer the fault and report face requires,
+      # and the key the checkout and use faces present to the platform. Separate
+      # from HUMMINGBIRD_ENDPOINT_SECRET. A secret, never a value here. Where:
+      # created in the dashboard as the creator's server key.
       - key: HUMMINGBIRD_SERVER_KEY
+        sync: false
+      # The bearer the fake's creator face requires, sent by the platform on
+      # POST /v1/availability. It is the connection's endpoint secret, not the
+      # server key: the platform generates it when the connection is created or
+      # regenerated and shows it once. A secret, never a value here. Where: set
+      # it to the secret shown for the creator's connection. Unset fails closed.
+      - key: HUMMINGBIRD_ENDPOINT_SECRET
         sync: false
       # Use face: the fake reads a buyer's use-link hb_use query code and
       # verifies it with the Usage API at this public origin, presenting

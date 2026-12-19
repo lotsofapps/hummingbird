@@ -148,117 +148,195 @@ export function ServiceSheet({
 export function EndpointSheet({
   projectId,
   connection,
-  navigate,
   onClose,
   onSaved,
 }: {
   projectId: string;
   connection: CreatorConnectionView | undefined;
-  navigate?: (next: string) => void;
   onClose: () => void;
   onSaved: (saved: { id: string; endpoint_url: string }) => void;
 }) {
-  const [url, setUrl] = useState(connection?.endpoint_url ?? '');
-  const [serverKey, setServerKey] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [existing] = useState(connection);
+  const [url, setUrl] = useState(existing?.endpoint_url ?? '');
+  const [secret, setSecret] = useState<string | null>(null);
+  const [pending, setPending] = useState<{
+    id: string;
+    endpoint_url: string;
+  } | null>(null);
+  const [busy, setBusy] = useState<'save' | 'regenerate' | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const key = serverKey.trim();
-  const canSave = Boolean(url.trim() && (connection || key));
+  const canSave = Boolean(url.trim());
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
+    if (!canSave) return;
+    setBusy('save');
     setError(null);
     try {
-      const response = await api.saveCreatorEndpoint({
-        ...(connection ? { id: connection.id } : {}),
+      const saved = await api.saveCreatorEndpoint({
+        ...(existing ? { id: existing.id } : {}),
         projectId,
-        url: url.trim(),
-        ...(key ? { bearerToken: key } : {}),
+        endpointUrl: url.trim(),
       });
-      onSaved({ id: response.connection_id, endpoint_url: url.trim() });
-      onClose();
+      const info = { id: saved.connection_id, endpoint_url: url.trim() };
+      if ('endpoint_secret' in saved) {
+        setSecret(saved.endpoint_secret);
+        setPending(info);
+      } else {
+        onSaved(info);
+        onClose();
+      }
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
+  }
+
+  async function regenerate() {
+    if (!existing) return;
+    setBusy('regenerate');
+    setError(null);
+    try {
+      const rotated = await api.regenerateCreatorEndpointSecret(
+        projectId,
+        existing.id,
+      );
+      setSecret(rotated.endpoint_secret);
+      onSaved({
+        id: rotated.connection_id,
+        endpoint_url: existing.endpoint_url,
+      });
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function closeAfterSecret() {
+    if (pending) onSaved(pending);
+    onClose();
   }
 
   return (
     <Sheet
       label="Your service"
-      name={connection ? 'Replace endpoint' : 'Add endpoint'}
+      name={existing ? 'Replace endpoint' : 'Add endpoint'}
       meta="one endpoint per project"
-      onClose={onClose}
+      onClose={secret ? closeAfterSecret : onClose}
     >
-      <form className="sect first" onSubmit={save}>
-        <div className="k">Endpoint</div>
-        <div className="v">
-          <Field
-            label="URL"
-            hint="the creator service endpoint URL the platform calls"
-          >
-            <input
-              type="url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://northline.dev/meta"
-            />
-          </Field>
-          <Field
-            label="Server key"
-            hint={
-              connection
-                ? 'leave blank to keep the stored key'
-                : 'the key set as HUMMINGBIRD_SERVER_KEY in your service'
-            }
-          >
-            <input
-              type="password"
-              value={serverKey}
-              onChange={(event) => setServerKey(event.target.value)}
-              placeholder={
-                connection ? 'keep the stored key' : 'your server key'
-              }
-              autoComplete="off"
-            />
-          </Field>
-          <div className="note">
-            {connection
-              ? 'The stored server key stays as the bearer when this is blank. A new key replaces it and is stored write-only.'
-              : 'The platform sends this server key as the bearer when it calls your service. It is stored write-only.'}
+      {secret ? (
+        <>
+          <div className="sect first">
+            <div className="k">Secret</div>
+            <div className="v">
+              <div className="pane">
+                <div className="plabel">Endpoint secret</div>
+                <div className="pkey">{secret}</div>
+                <div className="pnote">
+                  Secret stored — write-only. Copy it now — it will not be shown
+                  again.
+                </div>
+                <div className="pnote">
+                  Hummingbird sends this secret as{' '}
+                  <code>Authorization: Bearer</code> when it calls your service.
+                  Your service checks it. It is not your server key.
+                </div>
+                <div className="pacts">
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(secret);
+                    }}
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
-          {connection || !navigate ? null : (
+          <div className="sect">
+            <div className="k" />
+            <div className="v">
+              <div className="acts">
+                <button
+                  type="button"
+                  className="lnk"
+                  onClick={closeAfterSecret}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <form className="sect first" onSubmit={save}>
+          <div className="k">Endpoint</div>
+          <div className="v">
+            <Field
+              label="URL"
+              hint="the creator service endpoint URL the platform calls"
+            >
+              <input
+                type="url"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder="https://northline.dev/meta"
+                required
+              />
+            </Field>
+            <Field
+              label="Endpoint secret"
+              hint={
+                <>
+                  Hummingbird sends this secret as{' '}
+                  <code>Authorization: Bearer</code> when it calls your service.
+                  Your service checks it. It is not your server key.
+                </>
+              }
+            >
+              <div className="ep-secret mut">
+                {existing
+                  ? 'Secret stored — write-only'
+                  : 'Generated by Hummingbird · stored write-only'}
+              </div>
+            </Field>
+            <div className="note">
+              {existing
+                ? 'Saving a new URL keeps the stored endpoint secret. Regenerate replaces it in place; the old secret stops working at once.'
+                : 'Generate creates the endpoint and its endpoint secret. The secret is shown once. Copy it now — it will not be shown again.'}
+            </div>
             <div className="acts">
               <button
-                type="button"
-                className="lnk"
-                onClick={() => {
-                  onClose();
-                  navigate('/setup/server-keys');
-                }}
+                type="submit"
+                className="btn"
+                disabled={busy !== null || !canSave}
+                aria-busy={busy !== null || undefined}
               >
-                Go to Server keys
+                {existing ? 'Save endpoint' : 'Generate'}
+              </button>
+              {existing ? (
+                <button
+                  type="button"
+                  className="lnk"
+                  disabled={busy !== null}
+                  aria-busy={busy === 'regenerate' || undefined}
+                  onClick={() => void regenerate()}
+                >
+                  Regenerate
+                </button>
+              ) : null}
+              <button type="button" className="lnk" onClick={onClose}>
+                Cancel
               </button>
             </div>
-          )}
-          <div className="acts">
-            <button
-              type="submit"
-              className="btn"
-              disabled={busy || !canSave}
-              aria-busy={busy || undefined}
-            >
-              Save endpoint
-            </button>
-            <button type="button" className="lnk" onClick={onClose}>
-              Cancel
-            </button>
+            <ErrorNote error={error} />
           </div>
-          <ErrorNote error={error} />
-        </div>
-      </form>
+        </form>
+      )}
     </Sheet>
   );
 }

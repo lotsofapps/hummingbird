@@ -241,6 +241,7 @@ async function startHarness(): Promise<void> {
 
   fake = createFakeCreator({
     serverKey: 'fake-token',
+    endpointSecret: 'fake-endpoint-secret',
     faults: true,
   });
   const { url } = await fake.listen();
@@ -280,7 +281,7 @@ async function startHarness(): Promise<void> {
     creatorId,
     projectId,
     endpointUrl: url,
-    bearerToken: 'fake-token',
+    bearerToken: 'fake-endpoint-secret',
     actorId: 'operator-test',
   });
   const service = await offers.createProjectService({
@@ -581,6 +582,7 @@ suite('creator-api publish integration', () => {
       rawKey,
       purchase.notice.payload.checkout_key,
       'fake-token',
+      'fake-endpoint-secret',
       email,
     ];
 

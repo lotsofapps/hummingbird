@@ -512,7 +512,8 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `USAGE_BASE_URL`             | Set to the edge URL for a run; for the fake creator's `/use` page, the origin that proxies `/v1/usage/*`   | not used                                | The metering phase or the fake creator's use face targets the wrong host.                              |
 | `FAKE_PORT`                  | Fake creator port, default `4100`                                                                         | not used                                | The smoke check reaches nothing or the wrong process.                                                   |
 | `HOST`                       | Fake creator bind address; unset means `127.0.0.1`, and `deploy/creator-test/compose.yaml` sets `0.0.0.0` | not used                                | The loopback default answers only inside the container, so a published port reaches nothing.            |
-| `HUMMINGBIRD_SERVER_KEY`     | Fake creator, checkout and use faces and contract-check bearer; unset outside production means `dev-server-key` | not used                         | The fake creator rejects the request with 401; unset in production refuses every request.               |
+| `HUMMINGBIRD_SERVER_KEY`     | Fake creator fault and report face bearer, and the key its checkout and use faces present to the platform; unset outside production means `dev-server-key` | not used | The fake rejects the request with 401; unset in production refuses those calls. |
+| `HUMMINGBIRD_ENDPOINT_SECRET` | Fake creator creator face bearer, contract-check bearer and operator-path attach bearer; unset outside production means `dev-endpoint-secret` | not used | Availability answers 401 and the offer shows the seller's service is not answering; unset in production answers 401. |
 | `FAKE_USAGE_OPERATION`       | Fake creator use face: the plan operation its `/use` page charges; unset means `answer`                   | not used                                | The Usage API denies the operation, or the fake charges a different plan operation than expected.        |
 | `CREATOR_ENDPOINT`           | Contract-check creator origin                                                                             | not used                                | The contract check calls the wrong endpoint.                                                            |
 | `PRODUCT_REF`                | Contract-check product reference                                                                          | not used                                | The contract check asks availability for an unknown product.                                           |
@@ -884,7 +885,8 @@ Before an item is published on a new creator connection, run the contract
 check against a test product on that endpoint:
 
 ```bash
-CREATOR_ENDPOINT=https://creator.example/api HUMMINGBIRD_SERVER_KEY=<server-key> \
+CREATOR_ENDPOINT=https://creator.example/api \
+HUMMINGBIRD_ENDPOINT_SECRET=<the connection's endpoint secret> \
 PRODUCT_REF=<product-ref> \
 node scripts/creator-contract.mjs
 ```
@@ -1070,8 +1072,9 @@ by hand with no laptop awake, no tunnel, and no re-attach after every restart. T
   relaxed to hide it: a real creator service is warm.
 - Its **creator face is availability only**. `POST /v1/availability` answers
   `{available: true}` for any `product_ref`, including `probe`, and retired
-  metadata and reservation paths answer 404. There is no capacity variable to
-  set.
+  metadata and reservation paths answer 404. Its bearer is the connection's
+  endpoint secret, `HUMMINGBIRD_ENDPOINT_SECRET`, not the creator's server key.
+  There is no capacity variable to set.
 - Its **fault face is always on, behind the server key**. Every `/fake` route
   requires `Authorization: Bearer <HUMMINGBIRD_SERVER_KEY>`; a wrong or missing
   bearer answers 401 without saying whether a key is set. A public host is safe
@@ -1098,11 +1101,14 @@ by hand with no laptop awake, no tunnel, and no re-attach after every restart. T
   outcome. `scripts/stg-fixtures.mjs` with `FAKE_CHECKOUT_URL` saves that page
   as Provider checkout in both mode configs.
 
-Attach the service URL to a creator once, with the same `HUMMINGBIRD_SERVER_KEY`
-the service holds, and it stays attached: a stable host is the reason this
-exists, since a quick tunnel's host changes every run. Instance hours accrue
-only while it is awake, so the cost of this fixture is the time you spend
-testing, not the month.
+Attach the service URL to a creator once, with the service's
+`HUMMINGBIRD_ENDPOINT_SECRET` as the endpoint bearer. The platform generates
+that secret when the connection is created or regenerated and shows it once;
+it is separate from the server key the service holds for the fault face and
+its outbound calls. Once attached the endpoint stays attached: a stable host is
+the reason this exists, since a quick tunnel's host changes every run. Instance
+hours accrue only while it is awake, so the cost of this fixture is the time
+you spend testing, not the month.
 
 The free plan is its own shape rather than the paid one with a smaller bill:
 
@@ -1528,7 +1534,9 @@ To drive the same phases by hand, start the pieces yourself.
 checkout and use pages on the loopback interface:
 
 ```bash
-PORT=4100 HUMMINGBIRD_SERVER_KEY=dev-server-key USAGE_BASE_URL=http://127.0.0.1:3001 node apps/fake-creator/dist/index.js   # 127.0.0.1:4100
+PORT=4100 HUMMINGBIRD_SERVER_KEY=dev-server-key \
+  HUMMINGBIRD_ENDPOINT_SECRET=dev-endpoint-secret \
+  USAGE_BASE_URL=http://127.0.0.1:3001 node apps/fake-creator/dist/index.js   # 127.0.0.1:4100
 ```
 
 The use page is at `/use`; the buyer's use link puts the access secret in the
@@ -1603,14 +1611,16 @@ deterministic `slow`, `500` and `429` faults for the next creator calls, and
 `DELETE /fake/fault` clears them. The smoke check
 reuses a fake that already answers on the port and starts one otherwise.
 
-The fault and report face is always served, behind the same
-`HUMMINGBIRD_SERVER_KEY` bearer as the creator face. A wrong or missing bearer
-answers 401 without revealing whether a key is set, so a fake reachable through
-a public tunnel exposes no way to arm a fault or read what it saw; the platform
-stack never starts the fake at all (both sides assert that in `stack.test.ts`),
-and the smoke scripts send the bearer because they need both routes. The health
-route stays unconditional; readiness probes use `/health`, and it returns 200
-and nothing else.
+The fault and report face is always served, behind the `HUMMINGBIRD_SERVER_KEY`
+bearer. The creator face requires the connection's endpoint secret instead,
+separate from the server key: the platform sends it as the bearer on `POST
+/v1/availability`, and the smoke scripts attach the endpoint with it. A wrong
+or missing bearer answers 401 without revealing whether a key is set, so a fake
+reachable through a public tunnel exposes no way to arm a fault or read what it
+saw; the platform stack never starts the fake at all (both sides assert that in
+`stack.test.ts`), and the smoke scripts send both bearers because they need
+both faces. The health route stays unconditional; readiness probes use
+`/health`, and it returns 200 and nothing else.
 
 ## Watching one purchase end to end
 
@@ -1670,13 +1680,23 @@ not create a new numbered `stg-fixture-<runId>` project on each run. A new
 project starts in `sandbox`; the last step promotes it to `live` and needs
 active plan capacity for its one live service.
 
-The creator endpoint's bearer is the creator's existing server key, passed as
-`HUMMINGBIRD_SERVER_KEY`. The key names the creator, so the run needs no
-creator id and no operator token, calls no `/v1/operator` route, and registers
-the endpoint through `POST /v1/connections` with the creator key. Without that
-variable the run needs `OPERATOR_TOKEN`, provisions or reuses a creator, issues
-a fresh key, and prints a note that the fake's `HUMMINGBIRD_SERVER_KEY` must be
-set to that key or the endpoint check answers 401. The key is never printed.
+The creator endpoint's bearer is the connection's endpoint secret, not the
+creator's server key. With `HUMMINGBIRD_SERVER_KEY` (the creator's existing
+server key, passed as an environment variable), the key names the creator, so
+the run needs no creator id and no operator token, calls no `/v1/operator`
+route, and registers the endpoint through `POST /v1/connections` with the
+creator key. When that call creates the connection the platform generates the
+endpoint secret and returns it once; the script prints it so the fake's
+`HUMMINGBIRD_ENDPOINT_SECRET` can be set to it. Reusing an existing connection
+updates it in place with `PUT /v1/connections/:id`, which keeps the stored
+secret; the script prints a note that the fake must hold that stored secret
+and does not print the secret again. Without `HUMMINGBIRD_SERVER_KEY` the run
+needs `OPERATOR_TOKEN` and `HUMMINGBIRD_ENDPOINT_SECRET` (the fake's endpoint
+secret), provisions or reuses a creator, issues a fresh creator key, and
+attaches the endpoint through `POST /v1/operator/creators/:id/endpoint` with
+`HUMMINGBIRD_ENDPOINT_SECRET` as the bearer. It prints a note that the fake's
+`HUMMINGBIRD_SERVER_KEY` must be set to the issued key or its outbound paid
+notice and metering calls answer 401. The creator key is never printed.
 An existing project created before the migration keeps the Provider checkout
 URL backfilled into its live config from its newest non-null legacy plan URL; a
 project with no checkout URL keeps the platform purchase page until its creator
@@ -1737,11 +1757,13 @@ They never touch manually created records such as the `Default` and `test`
 projects, and neither is a server feature.
 
 The fake creator verifies the signed Paddle notice and sends the paid notice
-itself, so its env needs the signing secret and the same creator's server key:
+itself, so its env needs the signing secret, the same creator's server key and
+the connection's endpoint secret:
 
 ```
 PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
 HUMMINGBIRD_SERVER_KEY=<the creator's server key>
+HUMMINGBIRD_ENDPOINT_SECRET=<the connection's generated endpoint secret>
 ```
 
 On staging, the fake creator runs with `HUMMINGBIRD_PLATFORM=production`:
@@ -1754,11 +1776,13 @@ platform, and the script signs nothing.
 
 It prints the creator id on the operator path, the project id, the endpoint
 connection id and the item slug, plus the order id, the claim id and the
-entitlement id under `--verify`. It never prints a secret or a creator key. A
-normal run refuses to start without `DATABASE_URL`, `CREATOR_ENDPOINT` and
-`FAKE_CHECKOUT_URL`, plus `OPERATOR_TOKEN` when `HUMMINGBIRD_SERVER_KEY` is
-unset; `--reset` needs `DATABASE_URL` and `HUMMINGBIRD_SERVER_KEY` instead. It
-names every missing variable in one line.
+entitlement id under `--verify`. It never prints a creator key. When it creates
+the connection it prints the generated endpoint secret once, because the
+platform does not show it again; a reuse run does not print it. A normal run
+refuses to start without `DATABASE_URL`, `CREATOR_ENDPOINT` and
+`FAKE_CHECKOUT_URL`, plus `OPERATOR_TOKEN` and `HUMMINGBIRD_ENDPOINT_SECRET`
+when `HUMMINGBIRD_SERVER_KEY` is unset; `--reset` needs `DATABASE_URL` and
+`HUMMINGBIRD_SERVER_KEY` instead. It names every missing variable in one line.
 
 `PRODUCT_REF` defaults to `stg-fixture`. `CREATOR_ENDPOINT` names the creator
 service the item calls for availability.
@@ -1771,8 +1795,9 @@ BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs
 ```
 
 The second run updates the `stg-fixture` project and item in place and reuses
-or refreshes the creator's existing endpoint. It issues a key only when
-`HUMMINGBIRD_SERVER_KEY` is unset, and it never prints the key.
+or refreshes the creator's existing endpoint, which keeps its stored endpoint
+secret. It issues a key only when `HUMMINGBIRD_SERVER_KEY` is unset, and it
+never prints the key.
 
 This fixture is for staging only. `scripts/smoke-local.sh` already covers the
 same money path locally, against a temporary PostgreSQL cluster and

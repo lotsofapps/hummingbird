@@ -56,6 +56,7 @@ const pool = createPool();
 const encryption = createAesGcmEncryption('11'.repeat(32));
 const operatorToken = 'fake-buyer-operator';
 const creatorToken = 'fake-token';
+const endpointSecret = 'fake-endpoint-secret';
 const usageKey = 'test-usage-key';
 
 const expectedEvents = [
@@ -152,7 +153,7 @@ function buyerOptions(
     usageApiUrl,
     operatorToken,
     creatorEndpoint: fakeUrl,
-    creatorBearerToken: creatorToken,
+    creatorBearerToken: endpointSecret,
     journalDir,
     ...overrides,
   };
@@ -272,6 +273,7 @@ suite('fake-buyer server', () => {
 
     fake = createFakeCreator({
       serverKey: creatorToken,
+      endpointSecret,
       faults: true,
       usage: { baseUrl: usageApiUrl, serverKey: usageKey },
       log: (line) => fakeLines.push(JSON.stringify(line)),
@@ -510,7 +512,7 @@ suite('fake-buyer server', () => {
         body: {
           project_id: projectId,
           url: fakeUrl,
-          bearer_token: creatorToken,
+          bearer_token: endpointSecret,
         },
       },
     );

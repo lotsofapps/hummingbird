@@ -4,6 +4,7 @@ import type { FakeCreatorOptions, FakeCreatorServer } from './server.js';
 import { createFakeCreator } from './server.js';
 
 const token = 'fake-token';
+const endpointToken = 'fake-endpoint-secret';
 
 let fake: FakeCreatorServer | undefined;
 
@@ -13,7 +14,12 @@ afterEach(async () => {
 });
 
 async function start(options: FakeCreatorOptions = {}): Promise<string> {
-  fake = createFakeCreator({ serverKey: token, faults: true, ...options });
+  fake = createFakeCreator({
+    serverKey: token,
+    endpointSecret: endpointToken,
+    faults: true,
+    ...options,
+  });
   const { url } = await fake.listen();
   return url;
 }
@@ -30,7 +36,11 @@ async function post(
       'content-type': 'application/json',
       ...(options.authorization === false
         ? {}
-        : { authorization: `Bearer ${token}` }),
+        : {
+            authorization: `Bearer ${
+              path.startsWith('/v1/') ? endpointToken : token
+            }`,
+          }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -57,7 +67,7 @@ describe('fake-creator server', () => {
       const response = await fetch(`${url}/v1/availability`, {
         method: 'POST',
         headers: {
-          authorization: `Bearer ${token}`,
+          authorization: `Bearer ${endpointToken}`,
           'content-type': 'application/json',
           'x-run-id': 'run-faults',
         },
@@ -84,7 +94,7 @@ describe('fake-creator server', () => {
     const response = await fetch(`${url}/v1/availability`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${token}`,
+        authorization: `Bearer ${endpointToken}`,
         'content-type': 'application/json',
         'x-run-id': 'run-41',
       },
@@ -252,7 +262,10 @@ describe('fake-creator server', () => {
   });
 
   it('keeps the fault face off and /health on by default', async () => {
-    fake = createFakeCreator({ serverKey: token });
+    fake = createFakeCreator({
+      serverKey: token,
+      endpointSecret: endpointToken,
+    });
     const { url } = await fake.listen();
 
     expect((await post(url, '/fake/fault', { mode: '500' })).status).toBe(404);
@@ -291,6 +304,40 @@ describe('fake-creator server', () => {
     expect((report.body as { calls: unknown }).calls).toEqual({});
   });
 
+  it('certifies the creator face with the endpoint secret and the fault face with the server key only', async () => {
+    const url = await start();
+
+    const serverKeyOnCreator = await fetch(`${url}/v1/availability`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ product_ref: 'product-1' }),
+    });
+    expect(serverKeyOnCreator.status).toBe(401);
+
+    const wrongEndpoint = await fetch(`${url}/v1/availability`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer another-endpoint-secret',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ product_ref: 'product-1' }),
+    });
+    expect(wrongEndpoint.status).toBe(401);
+
+    const endpointOnFault = await fetch(`${url}/fake/report`, {
+      headers: { authorization: `Bearer ${endpointToken}` },
+    });
+    expect(endpointOnFault.status).toBe(401);
+
+    const endpointOnCreator = await post(url, '/v1/availability', {
+      product_ref: 'product-1',
+    });
+    expect(endpointOnCreator.status).toBe(200);
+  });
+
   it('fails closed when no server key is configured', async () => {
     fake = createFakeCreator({ faults: true });
     const { url } = await fake.listen();
@@ -306,6 +353,50 @@ describe('fake-creator server', () => {
       product_ref: 'product-1',
     });
     expect(creator.status).toBe(401);
+  });
+
+  it('fails closed on each face when only the other secret is configured', async () => {
+    fake = createFakeCreator({ serverKey: token, faults: true });
+    const serverOnly = await fake.listen();
+    const noEndpoint = await fetch(`${serverOnly.url}/v1/availability`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ product_ref: 'product-1' }),
+    });
+    expect(noEndpoint.status).toBe(401);
+    expect(
+      (
+        await fetch(`${serverOnly.url}/fake/report`, {
+          headers: { authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(200);
+    await fake.close();
+
+    fake = createFakeCreator({ endpointSecret: endpointToken, faults: true });
+    const endpointOnly = await fake.listen();
+    expect(
+      (
+        await fetch(`${endpointOnly.url}/v1/availability`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${endpointToken}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ product_ref: 'product-1' }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await fetch(`${endpointOnly.url}/fake/report`, {
+          headers: { authorization: `Bearer ${endpointToken}` },
+        })
+      ).status,
+    ).toBe(401);
   });
 
   it('answers /health without touching the report counters', async () => {

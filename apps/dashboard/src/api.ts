@@ -15,6 +15,8 @@ import type {
   CreateProjectRequest,
   CreatedIntegrationLink,
   CreateProjectServiceRequest,
+  CreatorEndpointSavedView,
+  CreatorEndpointSecretView,
   CreatorKeysView,
   EntitlementView,
   ItemDetailView,
@@ -303,30 +305,37 @@ export const api = {
 
   listConnections: (projectId: string) =>
     request<ConnectionsView>('GET', `/v1/connections?project_id=${projectId}`),
-  /** A save sends the token only when the creator typed one; it is write-only. */
+  /**
+   * A create generates the endpoint secret and returns it once; a replace
+   * keeps the stored secret and returns none.
+   */
   saveCreatorEndpoint: (input: {
     id?: string;
     projectId: string;
-    url: string;
-    bearerToken?: string;
+    endpointUrl: string;
   }) =>
-    request<{ connection_id: string }>(
+    request<CreatorEndpointSavedView | CreatorEndpointSecretView>(
       input.id ? 'PUT' : 'POST',
       input.id
         ? `/v1/connections/${encodeURIComponent(input.id)}`
         : '/v1/connections',
       {
         project_id: input.projectId,
-        url: input.url,
-        ...(input.bearerToken ? { bearer_token: input.bearerToken } : {}),
+        endpoint_url: input.endpointUrl,
       },
+    ),
+  /** Replace the stored endpoint secret in place and return the new one once. */
+  regenerateCreatorEndpointSecret: (projectId: string, id: string) =>
+    request<CreatorEndpointSecretView>(
+      'POST',
+      `/v1/connections/${encodeURIComponent(id)}/secret?project_id=${encodeURIComponent(projectId)}`,
     ),
   removeCreatorEndpoint: (projectId: string, id: string) =>
     request<{ id: string }>(
       'DELETE',
       `/v1/connections/${encodeURIComponent(id)}?project_id=${projectId}`,
     ),
-  /** Ask the platform to probe the stored endpoint with its stored bearer. */
+  /** Ask the platform to probe the stored endpoint with its stored secret. */
   testCreatorEndpoint: (projectId: string, id: string) =>
     request<{ reachable: true }>(
       'POST',

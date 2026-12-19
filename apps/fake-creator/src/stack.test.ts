@@ -453,7 +453,8 @@ describe('stack contract', () => {
     // built from this repository rather than pinned as an image, so no released
     // tag points at a test double; its probe is liveness, because waking it
     // cheaply is the whole point; and its fault face is safe on a public host
-    // only because every route requires the server key.
+    // only because both faces require their own secret, the fault face the
+    // server key and the creator face the connection's endpoint secret.
     const fixtures = entries.filter((e) => e.includes('runtime: node'));
     expect(fixtures).toHaveLength(1);
     const fixture = fixtures[0] ?? '';
@@ -468,6 +469,9 @@ describe('stack contract', () => {
     );
     expect(fixture).toMatch(/- key: HOST\n\s+value: 0\.0\.0\.0/);
     expect(fixture).toMatch(/- key: HUMMINGBIRD_SERVER_KEY\n\s+sync: false/);
+    expect(fixture).toMatch(
+      /- key: HUMMINGBIRD_ENDPOINT_SECRET\n\s+sync: false/,
+    );
     expect(fixture).toMatch(
       /- key: USAGE_BASE_URL\n\s+value: https:\/\/flea-market-dashboard\.onrender\.com/,
     );

@@ -121,7 +121,7 @@ export type CreatorConnectionView = {
   project_id: string;
   endpoint_url: string;
   created_at: string;
-  /** The last time the creator moved the endpoint or replaced its token. */
+  /** The last time the creator moved the endpoint or replaced its endpoint secret. */
   updated_at: string;
 };
 

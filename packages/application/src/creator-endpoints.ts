@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type {
   CreatorRequestContext,
   CreatorService,
@@ -6,7 +7,7 @@ import type {
 /** The tenant's own endpoint, as a save needs to see it before replacing it. */
 export type StoredCreatorEndpoint = {
   endpointUrl: string;
-  bearerToken: string;
+  endpointSecret: string;
 };
 
 export type CreatorEndpointRemoval =
@@ -26,7 +27,15 @@ export type CreatorEndpointStore = {
     actorId: string;
     connectionId?: string | undefined;
     endpointUrl: string;
-    bearerToken?: string | undefined;
+    /** Present only when attaching a new endpoint; a replace keeps the stored one. */
+    endpointSecret?: string | undefined;
+  }): Promise<string | null>;
+  regenerateCreatorEndpointSecret(input: {
+    creatorId: string;
+    projectId: string;
+    connectionId: string;
+    actorId: string;
+    endpointSecret: string;
   }): Promise<string | null>;
   removeCreatorEndpoint(input: {
     creatorId: string;
@@ -47,6 +56,7 @@ export type CreatorEndpointStore = {
 export type CreatorEndpointDependencies = {
   store: CreatorEndpointStore;
   creator: Pick<CreatorService, 'probeEndpoint'>;
+  newSecret?: () => string;
 };
 
 /** The row does not exist for this tenant, or the id names nothing. */
@@ -76,12 +86,13 @@ export class CreatorEndpointInUseError extends Error {
 export function createCreatorEndpointUseCases({
   store,
   creator,
+  newSecret = () => randomBytes(32).toString('base64url'),
 }: CreatorEndpointDependencies) {
   return {
     /**
-     * Save the creator's own endpoint. The candidate is asked before anything is
-     * written, and a replace reuses the stored token when the creator did not
-     * retype one: the token is write-only, so leaving it out is the common case.
+     * Save the creator's own endpoint. The candidate is asked before anything
+     * is written. A new endpoint gets a generated endpoint secret that is
+     * returned once; a replace probes with the stored secret and keeps it.
      */
     async save(input: {
       creatorId: string;
@@ -89,40 +100,69 @@ export function createCreatorEndpointUseCases({
       actorId: string;
       connectionId?: string | undefined;
       endpointUrl: string;
-      bearerToken?: string | undefined;
       runId?: string | undefined;
-    }): Promise<{ id: string }> {
-      const stored = input.connectionId
-        ? await store.forCreatorEndpoint(
-            input.creatorId,
-            input.projectId,
-            input.connectionId,
-          )
-        : null;
-      if (input.connectionId && !stored)
-        throw new CreatorEndpointNotFoundError();
-      const token = input.bearerToken ?? stored?.bearerToken;
-      if (!token)
-        throw new CreatorEndpointNotFoundError(
-          'a bearer token is required to attach an endpoint',
+    }): Promise<{ id: string; endpointSecret?: string }> {
+      let endpointSecret: string;
+      let generated = false;
+      if (input.connectionId) {
+        const stored = await store.forCreatorEndpoint(
+          input.creatorId,
+          input.projectId,
+          input.connectionId,
         );
+        if (!stored) throw new CreatorEndpointNotFoundError();
+        endpointSecret = stored.endpointSecret;
+      } else {
+        endpointSecret = newSecret();
+        generated = true;
+      }
       const context =
         (await store.projectContext?.(input.creatorId, input.projectId)) ?? {};
       try {
         await creator.probeEndpoint({
           endpointUrl: input.endpointUrl,
-          bearerToken: token,
+          bearerToken: endpointSecret,
           ...context,
           runId: input.runId,
         });
       } catch {
-        // The reason is the caller's to name, never the token, and the store is
-        // untouched: nothing is written when the candidate does not answer.
+        // The reason is the caller's to name, never the secret, and the store
+        // is untouched: nothing is written when the candidate does not answer.
         throw new CreatorEndpointUnreachableError();
       }
-      const id = await store.saveCreatorEndpoint(input);
+      const id = await store.saveCreatorEndpoint({
+        creatorId: input.creatorId,
+        projectId: input.projectId,
+        actorId: input.actorId,
+        ...(input.connectionId ? { connectionId: input.connectionId } : {}),
+        endpointUrl: input.endpointUrl,
+        ...(generated ? { endpointSecret } : {}),
+      });
       if (!id) throw new CreatorEndpointNotFoundError();
-      return { id };
+      return generated ? { id, endpointSecret } : { id };
+    },
+
+    /**
+     * Generate a new endpoint secret for a stored endpoint and keep the stored
+     * URL. The old secret stops being sent at once; the new one is returned
+     * once. No probe runs because the stored endpoint is already reachable.
+     */
+    async regenerateSecret(input: {
+      creatorId: string;
+      projectId: string;
+      connectionId: string;
+      actorId: string;
+    }): Promise<{ id: string; endpointSecret: string }> {
+      const endpointSecret = newSecret();
+      const id = await store.regenerateCreatorEndpointSecret({
+        creatorId: input.creatorId,
+        projectId: input.projectId,
+        connectionId: input.connectionId,
+        actorId: input.actorId,
+        endpointSecret,
+      });
+      if (!id) throw new CreatorEndpointNotFoundError();
+      return { id, endpointSecret };
     },
 
     /**
@@ -143,8 +183,8 @@ export function createCreatorEndpointUseCases({
 
     /**
      * Ask the stored endpoint the same reachability question a save asks,
-     * with the stored bearer. Any HTTP status is an answer; only no answer at
-     * all is a failure. Nothing is written.
+     * with the stored endpoint secret. Any HTTP status is an answer; only no
+     * answer at all is a failure. Nothing is written.
      */
     async probe(input: {
       creatorId: string;
@@ -163,7 +203,7 @@ export function createCreatorEndpointUseCases({
       try {
         await creator.probeEndpoint({
           endpointUrl: stored.endpointUrl,
-          bearerToken: stored.bearerToken,
+          bearerToken: stored.endpointSecret,
           ...context,
           runId: input.runId,
         });
