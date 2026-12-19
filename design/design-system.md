@@ -1,4 +1,4 @@
-<!-- design:locked:2c71377 2026-12-19 -->
+<!-- design:locked:cbc0420 2026-12-19 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -122,7 +122,7 @@ used for type.
 - Frame: max `1200px` (`--hb-frame-max`), square, full width below that. The ground stays
   `#141617` with the blueprint grid. Page padding `32px 20px 48px` on the ground; the frame
   is full-bleed at 760 and below.
-- Top bar: static orange square brand and `Creator console` subline, the Sandbox / Live env
+- Top bar: bird-and-word lockup and `Creator console` subline, the Sandbox / Live env
   picker directly beside it, then the plain project name, `Guide` and the operator initials.
 - Rail: `184px` (`--hb-rail`), charcoal, full height, with the three places.
   The current place is an orange block with an ink edge.
@@ -138,16 +138,18 @@ used for type.
 
 ## Components
 
-- **Top bar** (`.f-top`): a static orange square brand (30 px, 2 px ink border, corners
-  `4px 4px 10px 4px`) beside the Anton wordmark with its H-cut and the mono `Creator console`
-  subline; there is no version suffix. Directly beside the brand sits the Sandbox / Live env
-  picker: a paper button with a 1 px ink border, mono uppercase label, 9 px swatch (orange for
-  Sandbox, ink for Live) and a small muted caret. Its menu is a paper panel with a 1 px ink
-  border and shadow, two rows with a mono name and a Barlow description, the current row on
-  the strip colour with a 3 px orange left border and a `Current` mark. On the right sit the
-  project name as plain mono text with no border, the mono `Guide` link with no underline, and
-  the ink square with the operator initials. At 760 and below the brand square is 26 px with a
-  20 px wordmark and a 6 px gap; the bar still wraps with the same parts.
+- **Top bar** (`.f-top`): the bird-and-word lockup, Anton wordmark with its H-cut and the mono
+  `Creator console` subline under the word only; there is no version suffix. The mark is sized
+  to the word's cap height; its empty 512 canvas is cancelled with negative inline margins so
+  layout sees the bird, with a gap about half the bird's optical width (50 px mark box, 26 px
+  wordmark and 9 px gap; 40 px mark box, 20 px wordmark and 6 px gap at 760 and below). The H
+  carries a 45-degree cut echoing the wing. Directly beside the brand sits the Sandbox / Live
+  env picker: a paper button with a 1 px ink border, mono uppercase label, 9 px swatch (orange
+  for Sandbox, ink for Live) and a small muted caret. Its menu is a paper panel with a 1 px
+  ink border and shadow, two rows with a mono name and a Barlow description, the current row
+  on the strip colour with a 3 px orange left border and a `Current` mark. On the right sit
+  the project name as plain mono text with no border, the mono `Guide` link with no underline,
+  and the ink square with the operator initials. The bar still wraps with the same parts.
 - **Rail** (`.f-rail`): three places with icons. The current place is an orange block with ink
   text; idle links are cream at 68%. On mobile, an orange top rule marks the current place.
 - **Notice** (`.notice`): charcoal strip above the band. Orange `NOTICE` tag, 14 px cream sentence.
@@ -274,4 +276,7 @@ used for type.
 - Re-locked again on 2026-12-19 to put the static orange square brand and `Creator console`
   subline beside an env picker menu for Sandbox / Live, with the project name and `Guide` as
   plain mono controls and no version suffix (`<!-- design:locked:2c71377 2026-12-19 -->`).
+- Re-locked again on 2026-12-19 to restore the header bird-and-word lockup from `app-icon.svg`
+  beside the `Creator console` subline and Sandbox / Live env picker, with plain mono project
+  name and `Guide` controls (`<!-- design:locked:cbc0420 2026-12-19 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
