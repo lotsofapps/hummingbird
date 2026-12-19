@@ -1,4 +1,4 @@
-<!-- design:locked:f55c687 2026-12-19 -->
+<!-- design:locked:68e9be7 2026-12-19 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -337,7 +337,7 @@ A new creator sees:
   controls (`<!-- design:locked:2c71377 2026-12-19 -->`).
 - Quiet console explanations were approved on 2026-12-19: hide each explanatory
   sentence behind a small orange `?`. See [`explanations.md`](explanations.md)
-  (`<!-- design:locked:f55c687 2026-12-19 -->`).
+  (`<!-- design:locked:68e9be7 2026-12-19 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
