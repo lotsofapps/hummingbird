@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-19 -->
+<!-- design:locked:bbd6b89 2026-12-19 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -333,7 +333,7 @@ A new creator sees:
   (`<!-- design:locked:2c71377 2026-12-19 -->`).
 - Re-locked again on 2026-12-19 to restore the header bird-and-word lockup from `app-icon.svg`
   with the `Creator console` subline, Sandbox / Live env picker, plain project name and
-  `Guide` (`<!-- design:locked:lockup 2026-12-19 -->`).
+  `Guide` (`<!-- design:locked:bbd6b89 2026-12-19 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
