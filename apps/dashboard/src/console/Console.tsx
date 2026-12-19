@@ -613,23 +613,13 @@ function AccountSheet({
 
 function ConsoleRail({
   place,
-  canGoBack,
   navigate,
 }: {
   place: Place;
-  canGoBack: boolean;
   navigate: (next: string) => void;
 }) {
   return (
     <nav className="f-rail">
-      <button
-        type="button"
-        className="f-back"
-        onClick={() => window.history.back()}
-        disabled={!canGoBack}
-      >
-        Back
-      </button>
       {(
         [
           ['sales', 'Sales', 'sales'],
@@ -773,11 +763,7 @@ export function Console({
               </a>
             </div>
             <div className="f-body">
-              <ConsoleRail
-                place={route.place}
-                canGoBack={false}
-                navigate={navigate}
-              />
+              <ConsoleRail place={route.place} navigate={navigate} />
               <main className="f-main">
                 <div className={`head ${head.band}`}>
                   <h2>{head.title}</h2>
@@ -925,11 +911,7 @@ export function Console({
           </div>
           <ConsoleBackContext.Provider value={canGoBack}>
             <div className="f-body">
-              <ConsoleRail
-                place={place}
-                canGoBack={canGoBack}
-                navigate={navigate}
-              />
+              <ConsoleRail place={place} navigate={navigate} />
               <main
                 className={`f-main${
                   route.place === 'offers' && route.view.kind === 'offer'

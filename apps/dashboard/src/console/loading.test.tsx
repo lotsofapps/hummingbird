@@ -24,7 +24,8 @@ describe('console loading states', () => {
     );
     expect(body).toMatch(/^class="f-body"><nav class="f-rail"/);
     expect(body).toContain('<main class="f-main">');
-    expect(body).toContain('disabled="">Back</button>');
+    expect(body).not.toContain('<button');
+    expect(body).not.toContain('f-back');
     expect(body).toMatch(/href="\/sales" class="on"/);
     expect(html).toContain('class="head band-sales"');
     expect(html).toContain('Reading the console…');

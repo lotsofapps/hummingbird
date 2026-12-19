@@ -1009,8 +1009,13 @@ describe('dashboard visual', () => {
           await visible(rail, `${width}px loading rail`);
           expect(await rail.locator('a.on').innerText()).toBe('SALES');
           expect(
-            await rail.getByRole('button', { name: 'Back' }).isDisabled(),
-          ).toBe(true);
+            await rail.locator('button').count(),
+            'rail has no Back button',
+          ).toBe(0);
+          expect(
+            await rail.locator('button').count(),
+            `${width}px loading rail has no Back button`,
+          ).toBe(0);
           expect(
             await loading.page.locator('.loading-note .sk-sale').count(),
           ).toBe(5);
@@ -7230,7 +7235,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'returns from an offer to the list through the trail breadcrumb and the Offers rail',
+    'returns from an offer to the list through the trail Back, breadcrumb and Offers rail',
     { timeout: 120_000 },
     async () => {
       for (const width of [1280, 390]) {
@@ -7245,41 +7250,162 @@ describe('dashboard visual', () => {
             page.getByRole('heading', { level: 2, name: 'demo-item' }),
             `${width}px offer heading`,
           );
-          const trail = page.locator('.trail a').first();
-          await visible(trail, `${width}px trail Offers link`);
-          const trailLook = await trail.evaluate((node) => {
+          const trail = page.locator('.trail.offer-trail');
+          await visible(trail, `${width}px offer trail`);
+          expect(
+            (await trail.innerText()).replace(/\s+/g, ' ').trim().toLowerCase(),
+            `${width}px trail strings`,
+          ).toBe('back · offers / demo-item');
+          expect(
+            await trail.locator('button').count(),
+            `${width}px trail has one Back button`,
+          ).toBe(1);
+          expect(
+            await trail.locator('button svg').count(),
+            `${width}px Back has a back arrow`,
+          ).toBe(1);
+          expect(
+            (await trail.locator('a').innerText()).toLowerCase(),
+            `${width}px trail Offers link`,
+          ).toBe('offers');
+          expect(
+            await page.locator('.f-rail button').count(),
+            `${width}px rail has no Back button`,
+          ).toBe(0);
+
+          const back = trail.getByRole('button', { name: 'Back' });
+          await visible(back, `${width}px trail Back`);
+          expect(
+            await back.isDisabled(),
+            `${width}px Back is disabled on the first page`,
+          ).toBe(true);
+          const backDisabled = await back.evaluate((node) => {
+            const style = getComputedStyle(node);
+            return {
+              color: style.color,
+              cursor: style.cursor,
+              decoration: style.textDecorationLine,
+              background: style.backgroundColor,
+              border: style.borderTopWidth,
+            };
+          });
+          expect(backDisabled.color, `${width}px disabled Back tone`).toBe(
+            'rgba(25, 26, 27, 0.55)',
+          );
+          expect(backDisabled.cursor, `${width}px disabled Back cursor`).toBe(
+            'not-allowed',
+          );
+          expect(
+            backDisabled.decoration,
+            `${width}px Back has no permanent underline`,
+          ).toBe('none');
+          expect(
+            backDisabled.background,
+            `${width}px Back has no background`,
+          ).toBe('rgba(0, 0, 0, 0)');
+          expect(backDisabled.border, `${width}px Back has no border`).toBe(
+            '0px',
+          );
+
+          const look = async (selector: string) =>
+            page.locator(selector).evaluate((node) => {
+              const style = getComputedStyle(node);
+              return {
+                color: style.color,
+                weight: style.fontWeight,
+                size: style.fontSize,
+                lineHeight: style.lineHeight,
+                spacing: style.letterSpacing,
+                decoration: style.textDecorationLine,
+                family: style.fontFamily,
+              };
+            });
+          const offers = trail.locator('a').first();
+          const offersLook = await offers.evaluate((node) => {
             const rect = node.getBoundingClientRect();
             const style = getComputedStyle(node);
             const hits = (y: number) =>
               document.elementFromPoint(rect.left + rect.width / 2, y) === node;
             return {
+              color: style.color,
+              weight: style.fontWeight,
+              size: style.fontSize,
               decoration: style.textDecorationLine,
               cursor: style.cursor,
               center: hits(rect.top + rect.height / 2),
               lower: hits(rect.bottom - 1),
-              height: rect.height,
             };
           });
+          expect(offersLook.color, `${width}px clickable Offers ink`).toBe(
+            'rgb(25, 26, 27)',
+          );
+          expect(offersLook.weight, `${width}px Offers weight`).toBe('600');
+          expect(offersLook.size, `${width}px Offers size`).toBe('13px');
           expect(
-            trailLook.decoration,
-            `${width}px trail link is underlined`,
-          ).toContain('underline');
-          expect(trailLook.cursor, `${width}px trail link cursor`).toBe(
+            offersLook.decoration,
+            `${width}px trail link has no permanent underline`,
+          ).toBe('none');
+          expect(offersLook.cursor, `${width}px trail link cursor`).toBe(
             'pointer',
           );
           expect(
-            trailLook.center,
+            offersLook.center,
             `${width}px trail link receives the click`,
           ).toBe(true);
           expect(
-            trailLook.lower,
+            offersLook.lower,
             `${width}px trail link bottom receives the click`,
           ).toBe(true);
+          const slugLook = await look('.trail.offer-trail .now');
+          expect(slugLook.color, `${width}px current slug tone`).toBe(
+            'rgba(25, 26, 27, 0.55)',
+          );
+          expect(slugLook.weight, `${width}px current slug weight`).toBe('500');
+          expect(slugLook.size, `${width}px current slug size`).toBe('13px');
+          expect(slugLook.spacing, `${width}px current slug spacing`).toBe(
+            '1.3px',
+          );
+          for (const selector of [
+            '.trail.offer-trail .dot',
+            '.trail.offer-trail .sep',
+          ]) {
+            expect(
+              (await look(selector)).color,
+              `${width}px ${selector} tone`,
+            ).toBe('rgba(25, 26, 27, 0.42)');
+          }
+          const layout = await trail.evaluate((node) => {
+            const style = getComputedStyle(node);
+            return {
+              gap: style.gap,
+              alignItems: style.alignItems,
+              height: node.getBoundingClientRect().height,
+              titleTop: node
+                .parentElement!.querySelector('h2')!
+                .getBoundingClientRect().top,
+              trailBottom: node.getBoundingClientRect().bottom,
+            };
+          });
+          expect(layout.gap, `${width}px trail gap`).toBe('8px');
+          expect(layout.alignItems, `${width}px trail align`).toBe('center');
+          expect(
+            layout.titleTop,
+            `${width}px trail sits above the title`,
+          ).toBeGreaterThanOrEqual(layout.trailBottom);
+
+          await offers.hover();
+          await expect
+            .poll(() =>
+              offers.evaluate(
+                (node) => getComputedStyle(node).textDecorationLine,
+              ),
+            )
+            .toContain('underline');
           await captureLocator(
             page.locator('.head'),
             `offer-trail-${width}.png`,
           );
-          await trail.click();
+          await offers.click();
           await expect
             .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
             .toBe('/offers');
@@ -7292,6 +7418,59 @@ describe('dashboard visual', () => {
           await visible(
             page.getByRole('heading', { level: 2, name: 'demo-item' }),
             `${width}px offer from list`,
+          );
+          const trailBack = page
+            .locator('.trail.offer-trail')
+            .getByRole('button', { name: 'Back' });
+          await visible(trailBack, `${width}px enabled Back`);
+          expect(
+            await trailBack.isEnabled(),
+            `${width}px Back is enabled after navigation`,
+          ).toBe(true);
+          const backEnabled = await trailBack.evaluate((node) => {
+            if (node instanceof HTMLElement) node.focus({ focusVisible: true });
+            const style = getComputedStyle(node);
+            return {
+              color: style.color,
+              weight: style.fontWeight,
+              decoration: style.textDecorationLine,
+              cursor: style.cursor,
+              outlineColor: style.outlineColor,
+              outlineWidth: style.outlineWidth,
+            };
+          });
+          expect(backEnabled.color, `${width}px enabled Back ink`).toBe(
+            'rgb(25, 26, 27)',
+          );
+          expect(backEnabled.weight, `${width}px enabled Back weight`).toBe(
+            '600',
+          );
+          expect(
+            backEnabled.decoration,
+            `${width}px enabled Back has no permanent underline`,
+          ).toBe('none');
+          expect(backEnabled.cursor, `${width}px enabled Back cursor`).toBe(
+            'pointer',
+          );
+          expect(backEnabled.outlineColor, `${width}px Back focus ring`).toBe(
+            'rgb(25, 26, 27)',
+          );
+          expect(backEnabled.outlineWidth, `${width}px Back focus ring`).toBe(
+            '2px',
+          );
+          await trailBack.click();
+          await expect
+            .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+            .toBe('/offers');
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'Offers' }),
+            `${width}px offers list from Back`,
+          );
+
+          await page.locator('.orow').first().click();
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'demo-item' }),
+            `${width}px offer from list again`,
           );
           const railOffers = page.locator('.f-rail a', { hasText: 'Offers' });
           await visible(railOffers, `${width}px Offers rail link`);

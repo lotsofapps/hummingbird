@@ -1,4 +1,4 @@
-<!-- design:locked:73d1011 2026-12-18 -->
+<!-- design:locked:lockup 2026-12-19 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -123,10 +123,11 @@ used for type.
   `#141617` with the blueprint grid. Page padding `32px 20px 48px` on the ground; the frame
   is full-bleed at 760 and below.
 - Top bar: cream wordmark, Guide, the project chip, the operator initials.
-- Rail: `184px` (`--hb-rail`), charcoal, full height, with `← Back` and the three places.
+- Rail: `184px` (`--hb-rail`), charcoal, full height, with the three places.
   The current place is an orange block with an ink edge.
 - Main: no side inset. Notice, band, deck and paper run edge to edge in the main column.
 - One level of trail only. It sits inside the band on child pages and is absent on Places.
+  On the offer page the trail opens with `← Back` before the place and slug.
 - The sign-in page has no rail and no trail. Its band sits under the notice; the entry is
   two columns at desktop and one at 760 and below.
 - Breakpoint at `760px` (tablet and phone): the rail becomes one scrolling row of tabs under
@@ -146,6 +147,9 @@ used for type.
   text; idle links are cream at 68%. On mobile, an orange top rule marks the current place.
 - **Notice** (`.notice`): charcoal strip above the band. Orange `NOTICE` tag, 14 px cream sentence.
 - **Trail** (`.trail`): 13 px mono uppercase inside the band. Link, slash, current page.
+  The offer-page trail leads with a `← Back` button and a centered dot before
+  `Offers / <slug>`; clickable words are dark ink and the current slug a lighter tint,
+  with no permanent underline.
 - **Band** (`.head`): flat orange, Anton title. No motif, no mark, no stamp.
 - **Deck** (`.deck`, `.needs`, `.controls`, `.deckctl`): charcoal control row under the band.
   Filters, search, primary buttons, the offer summary and the buy link live here.
@@ -259,4 +263,7 @@ used for type.
 - Re-locked again on 2026-12-18 to restore the header bird-and-word lockup from the 2026-12-13
   design pass at the readability pass's fixed px scale
   (`<!-- design:locked:73d1011 2026-12-18 -->`).
+- Re-locked again on 2026-12-19 to move the offer page's Back control from the rail into
+  the start of its title-band trail, before a dot and `Offers / <slug>`, with tone marking
+  clickable trail words and no permanent underline (`<!-- design:locked:lockup 2026-12-19 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
