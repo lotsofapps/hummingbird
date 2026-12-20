@@ -1839,7 +1839,7 @@ describe('dashboard visual', () => {
           await visible(
             signInPage.page.getByRole('heading', {
               level: 2,
-              name: 'Sign in',
+              name: 'Sell a plan. We keep the books.',
             }),
             `${width}px sign-in heading`,
           );
@@ -1854,9 +1854,10 @@ describe('dashboard visual', () => {
               .count(),
             `${width}px sign-in has no Back button`,
           ).toBe(0);
-          expect(await text(signInPage.page.locator('.head.band-login'))).toBe(
-            'sign in',
-          );
+          expect(
+            await signInPage.page.locator('.head.band-login').count(),
+            `${width}px sign-in has no band`,
+          ).toBe(0);
           await check(signInPage.page, `${width}px sign-in header`, width);
           expect(withoutSignedOut401(signInPage.failures)).toEqual([]);
         } finally {
@@ -1890,12 +1891,15 @@ describe('dashboard visual', () => {
         signedOut,
       );
       try {
-        const signedOutNotice = signedOutPage.page.locator(
-          '[data-signin-notice]',
-        );
-        await visible(signedOutNotice, 'signed-out sign-in notice');
-        expect(await text(signedOutNotice)).toContain(
-          'if you signed in before this update, the next update will ask you to sign in once more',
+        expect(
+          await signedOutPage.page.locator('[data-signin-notice]').count(),
+        ).toBe(0);
+        await visible(
+          signedOutPage.page.getByRole('heading', {
+            level: 2,
+            name: 'Sell a plan. We keep the books.',
+          }),
+          'signed-out sign-in heading',
         );
       } finally {
         await signedOutPage.page.context().close();
@@ -1915,7 +1919,10 @@ describe('dashboard visual', () => {
         try {
           await firstProviderHref(two.page, '/auth/login/oidc');
           await visible(
-            two.page.getByRole('heading', { level: 2, name: 'Sign in' }),
+            two.page.getByRole('heading', {
+              level: 2,
+              name: 'Sell a plan. We keep the books.',
+            }),
             `${width}px sign-in heading`,
           );
           const acts = two.page.locator('.entry-acts a');
@@ -1931,12 +1938,18 @@ describe('dashboard visual', () => {
           expect(await acts.nth(1).getAttribute('href')).toBe(
             '/auth/login/github',
           );
-          expect(await text(two.page.locator('.entry-card'))).toContain(
+          expect(await text(two.page.locator('.entry-card'))).not.toContain(
             'one creator may link several identities',
           );
-          expect(await text(two.page.locator('.entry-side'))).toContain(
-            'what this console is',
+          expect(await text(two.page.locator('.entry-card'))).not.toContain(
+            'orders, claims and usage in one quiet place.',
           );
+          expect(
+            await two.page.locator('.signin-graphic svg').count(),
+          ).toBeGreaterThan(0);
+          expect(
+            await two.page.locator('.entry-side').getAttribute('aria-hidden'),
+          ).toBe('true');
           expect(
             await two.page.evaluate(
               () => document.documentElement.scrollWidth - window.innerWidth,
@@ -1974,9 +1987,9 @@ describe('dashboard visual', () => {
           expect(
             (await two.page.locator('.entry-stamp').innerText()).toLowerCase(),
           ).toBe('waiting for the provider');
-          expect(await text(two.page.locator('.entry-side'))).toContain(
-            'what happens next',
-          );
+          expect(
+            await two.page.locator('.signin-graphic svg').count(),
+          ).toBeGreaterThan(0);
           await capture(two.page, `${width}-handoff.png`);
           expect(withoutSignedOut401(two.failures)).toEqual([]);
         } finally {
@@ -1999,12 +2012,9 @@ describe('dashboard visual', () => {
           expect(await text(one.page.locator('.entry-acts a'))).toBe(
             'sign in with oidc',
           );
-          expect(await text(one.page.locator('.entry-side'))).toContain(
-            'provider set',
-          );
-          expect(await text(one.page.locator('.entry-side'))).toContain(
-            'absent',
-          );
+          expect(
+            await one.page.locator('.signin-graphic svg').count(),
+          ).toBeGreaterThan(0);
           await one.page.waitForTimeout(250);
           await capture(one.page, `${width}-entry-one-provider.png`);
           expect(withoutSignedOut401(one.failures)).toEqual([]);
@@ -2027,9 +2037,10 @@ describe('dashboard visual', () => {
             'sign-in is not configured. ask the platform operator.',
           );
           expect(await none.page.locator('.entry-acts a').count()).toBe(0);
-          expect(await text(none.page.locator('.entry-side'))).toContain(
-            'what is missing',
-          );
+          expect(card).toContain('/auth/providers');
+          expect(
+            await none.page.locator('.signin-graphic svg').count(),
+          ).toBeGreaterThan(0);
           await none.page.waitForTimeout(250);
           await capture(none.page, `${width}-not-configured.png`);
           expect(withoutSignedOut401(none.failures)).toEqual([]);
@@ -2064,15 +2075,9 @@ describe('dashboard visual', () => {
               .getByRole('link', { name: 'Back to sign in' })
               .getAttribute('href'),
           ).toBe('/');
-          expect(await text(refused.page.locator('.entry-side'))).toContain(
-            'callback messages',
-          );
-          expect(await text(refused.page.locator('.entry-side'))).toContain(
-            'email_unverified',
-          );
-          expect(await text(refused.page.locator('.entry-side'))).toContain(
-            'did not verify an email address',
-          );
+          expect(
+            await refused.page.locator('.signin-graphic svg').count(),
+          ).toBeGreaterThan(0);
           await refused.page.waitForTimeout(250);
           await capture(refused.page, `${width}-callback-error.png`);
           expect(withoutSignedOut401(refused.failures)).toEqual([]);
@@ -2112,9 +2117,9 @@ describe('dashboard visual', () => {
               .getByRole('link', { name: 'Back to sign in' })
               .getAttribute('href'),
           ).toBe('/');
-          expect(await text(unverified.page.locator('.entry-side'))).toContain(
-            'callback messages',
-          );
+          expect(
+            await unverified.page.locator('.signin-graphic svg').count(),
+          ).toBeGreaterThan(0);
           await unverified.page.waitForTimeout(250);
           await capture(
             unverified.page,

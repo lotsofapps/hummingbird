@@ -22,18 +22,22 @@ describe('dashboard sign-in options', () => {
     expect(both).toContain('Sign in with OIDC');
     expect(both).toMatch(/class="btn quiet"[^>]*href="\/auth\/login\/github"/);
     expect(both).toContain('Sign in with GitHub');
-    expect(both).toContain(
+    expect(both).toContain('Sell a plan. We keep the books.');
+    expect(both).not.toContain(
       'One creator may link several identities when each presents the same verified email.',
     );
-    expect(both).toContain('What this console is');
+    expect(both).not.toContain('Orders, claims and usage in one quiet place.');
+    expect(both).not.toContain('What this console is');
+    expect(both).toContain('class="signin-graphic"');
+    expect(both).toContain('aria-hidden="true"');
   });
 
   it('shows one action when the API reports one provider', () => {
     const one = renderToStaticMarkup(<SignInOptions providers={[oidc]} />);
     expect(one).toContain('href="/auth/login/oidc"');
     expect(one.match(/class="btn/g)).toHaveLength(1);
-    expect(one).toContain('Provider set');
-    expect(one).toContain('absent');
+    expect(one).not.toContain('Provider set');
+    expect(one).toContain('class="signin-graphic"');
   });
 
   it('shows no provider button when the API reports sign-in disabled', () => {
@@ -43,7 +47,10 @@ describe('dashboard sign-in options', () => {
     expect(none).toContain(
       'Sign-in is not configured. Ask the platform operator.',
     );
-    expect(none).toContain('What is missing');
+    expect(none).toContain(
+      'The console asked <b>/auth/providers</b> and got an empty list.',
+    );
+    expect(none).not.toContain('What is missing');
   });
 
   it('keeps the default sign-in link when the providers request fails', () => {
@@ -81,6 +88,7 @@ describe('dashboard sign-in options', () => {
     expect(refused).toContain('Back to sign in');
     expect(refused).toContain(`The callback returned <b>${code}</b>`);
     expect(refused).not.toContain('Sign in with OIDC');
-    expect(refused).toContain('Callback messages');
+    expect(refused).not.toContain('Callback messages');
+    expect(refused).toContain('class="signin-graphic"');
   });
 });
