@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-20 -->
+<!-- design:locked:98839b6 2026-12-20 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -351,7 +351,7 @@ A new creator sees:
   (`<!-- design:locked:a8c6e58 2026-12-20 -->`).
 - Re-locked again on 2026-12-20 to put the `← Back` trail on every console page except
   sign-in, as `Sales`, `Offers`, `Offers / <slug>`, `Offers / Plans`, `Setup` and
-  `Setup / <page>` (`<!-- design:locked:lockup 2026-12-20 -->`).
+  `Setup / <page>` (`<!-- design:locked:98839b6 2026-12-20 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
