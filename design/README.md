@@ -1,4 +1,4 @@
-<!-- design:locked:1f6cab9 2026-12-19 -->
+<!-- design:locked:a8c6e58 2026-12-20 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -88,6 +88,9 @@ Open `index.html` in a browser to see the pack.
   `docs/evidence/console-quiet-explanations/`. This record does not redraw the
   kit HTML pages and does not change dashboard code
   (`<!-- design:locked:1f6cab9 2026-12-19 -->`).
+- Re-locked on 2026-12-20 to move the offer edit, new offer wizard, and coupon
+  sheet from the old HelpToggle to the quiet `?`, as recorded in
+  `explanations.md` (`<!-- design:locked:a8c6e58 2026-12-20 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

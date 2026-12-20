@@ -37,14 +37,17 @@ describe('quiet help', () => {
     expect(html).toContain('id="path-input"');
   });
 
-  it('leaves HelpToggle fields unchanged', () => {
+  it('renders every field explanation as a quiet mark', () => {
     const html = renderToStaticMarkup(
-      <Field label="Code" help="not case sensitive">
+      <Field label="Code" hint="not case sensitive">
         <input />
       </Field>,
     );
-    expect(html).toContain('class="help-mark"');
-    expect(html).not.toContain('quiet-help');
+    expect(html).toContain('class="quiet-help"');
+    expect(html).toContain('aria-label="About Code"');
+    expect(html).toContain('class="quiet-help-mark"');
+    expect(html).not.toContain('class="help-mark"');
+    expect(html).not.toContain('class="help-text"');
     expect(html).not.toContain('not case sensitive');
   });
 });

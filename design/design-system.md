@@ -1,4 +1,4 @@
-<!-- design:locked:1f6cab9 2026-12-19 -->
+<!-- design:locked:a8c6e58 2026-12-20 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -287,4 +287,7 @@ used for type.
 - Quiet console explanations were approved on 2026-12-19: a small orange `?`
   hides each explanatory sentence. See [`explanations.md`](explanations.md)
   (`<!-- design:locked:1f6cab9 2026-12-19 -->`).
+- Re-locked again on 2026-12-20 to move the offer edit, new offer wizard, and
+  coupon sheet from the pill HelpToggle to the quiet `?`
+  (`<!-- design:locked:a8c6e58 2026-12-20 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

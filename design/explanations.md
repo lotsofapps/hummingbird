@@ -2,7 +2,9 @@
 
 Status: approved by Ian Luo on 2026-12-19 and implemented in the dashboard on
 2026-12-19. The implementation changes presentation only; it does not change the
-product spec or any other locked design decision.
+product spec or any other locked design decision. On 2026-12-20 the offer edit,
+new offer wizard, and coupon sheet moved from the old pill-style `HelpToggle` to
+this quiet `?` rule as well.
 
 The creator console currently shows many always-visible explanation sentences.
 Those sentences stay in the product. They become quiet: hidden until a person
@@ -85,19 +87,23 @@ one button; that is rejected. Panel 3 draws oversized 44 px boxes that overlap
 the inputs; that is rejected. Panel 2 shows the open popover placed so the
 removal warning stays fully visible. The rule above is the finalized rule.
 
-## Existing HelpToggle screens
+## Converted HelpToggle screens
 
-Offer edit, the new offer wizard, and the coupon sheet already hide field help
-behind their existing `?` HelpToggle.
+Offer edit, the new offer wizard, and the coupon sheet previously used the
+pill-style `HelpToggle`, which revealed help inline and allowed more than one
+toggle to be open. On 2026-12-20 those screens moved to the quiet `?` popover
+above. The old `HelpToggle` is removed, and the help copy is unchanged.
 
-This design leaves that behavior unchanged. Those controls already keep the
-help hidden until a person asks. Changing them to this popover rule would
-change what they do: today each toggle reveals its help inline, more than one
-can be open, and close is a second tap on the same mark.
+The three screens carry 27 quiet `?` marks:
 
-A later visual alignment of the HelpToggle mark to this quiet orange `?` is
-allowed only when it does not change what those controls do. This record does
-not restyle them.
+| Screen | Marks | `?` sits on |
+| --- | --- | --- |
+| Offer edit | 10 | `Name`, `Description`, `Image`, `Service`, `Product reference`, `Plan`, `Layout`, `Icon URL`, `Hero URL`, `Gallery` |
+| New offer wizard | 12 | `Plan`; `Plan name`, `Price`, `Currency`, `Quota`, `Unit`, `Validity` for a new plan; `Display name`, `Description`, `Image`, `Product reference`, `Service` |
+| Coupon sheet | 5 | `Code`, `Type`, `Percent`, `Amount`, `Max redemptions` |
+
+Validation errors, required notes, status notes, placeholders, and current
+values stay visible on these sheets.
 
 ## Inventory
 
@@ -277,8 +283,8 @@ These places also show always-visible explanation or hint text. The same quiet
 | Service plan | pending change, period end, grace, upgrade and downgrade sentences | Stays visible. Status and billing consequence. |
 | Project mode switch | These offers stop selling immediately… | Stays visible. Consequence warning. |
 
-Offer edit, the new offer wizard, and the coupon sheet keep HelpToggle, as
-recorded above.
+Offer edit, the new offer wizard, and the coupon sheet now use the quiet `?`
+like the rest; see [Converted HelpToggle screens](#converted-helptoggle-screens).
 
 ## Reference images
 

@@ -2681,18 +2681,36 @@ describe('dashboard visual', () => {
           'Defaults to demo-item',
         );
         expect(await editProductRef.inputValue()).toBe('prod_demo_1');
+        expect(await sheet.locator('.help-mark').count()).toBe(0);
+        expect(await sheet.locator('.help-text').count()).toBe(0);
+        expect(await sheet.locator('button.quiet-help').count()).toBe(10);
         const layoutHelp = sheet.getByRole('button', { name: 'About Layout' });
         expect(await layoutHelp.getAttribute('aria-expanded')).toBe('false');
         await layoutHelp.click();
         expect(await layoutHelp.getAttribute('aria-expanded')).toBe('true');
+        const layoutPop = page.getByRole('dialog', {
+          name: 'Layout',
+          exact: true,
+        });
+        await visible(layoutPop, 'layout popover');
+        expect(await text(layoutPop)).toContain('classic: one column');
         const serviceHelp = sheet.getByRole('button', {
           name: 'About Service',
         });
         expect(await serviceHelp.getAttribute('aria-expanded')).toBe('false');
-        expect(await sheet.locator('.help-text').count()).toBe(1);
+        expect(await page.locator('.qhelp-pop').count()).toBe(1);
         await serviceHelp.click();
         expect(await serviceHelp.getAttribute('aria-expanded')).toBe('true');
-        expect(await sheet.locator('.help-text').count()).toBe(2);
+        expect(await layoutHelp.getAttribute('aria-expanded')).toBe('false');
+        expect(await page.locator('.qhelp-pop').count()).toBe(1);
+        const servicePop = page.getByRole('dialog', {
+          name: 'Service',
+          exact: true,
+        });
+        await visible(servicePop, 'service popover');
+        expect(await text(servicePop)).toContain('picks the service url');
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
         const field = sheet.getByLabel('Service', { exact: true });
         expect(await field.getAttribute('aria-required')).toBe('true');
         expect(await field.inputValue()).toBe('');
@@ -2775,13 +2793,18 @@ describe('dashboard visual', () => {
         expect(await planHelp.getAttribute('aria-expanded')).toBe('false');
         await planHelp.click();
         expect(await planHelp.getAttribute('aria-expanded')).toBe('true');
-        const help = (
-          await sheet.locator('.help-text').innerText()
-        ).toLowerCase();
+        const planPop = page.getByRole('dialog', {
+          name: 'Plan',
+          exact: true,
+        });
+        await visible(planPop, 'plan popover');
+        const help = await text(planPop);
         expect(help).toContain('price and quota for new buyers');
         expect(help).toContain(
           'open checkouts and existing orders keep what they bought',
         );
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
         await planSelect.selectOption('plan_version_2');
         await sheet.getByRole('button', { name: 'Save' }).click();
         const confirm = sheet.locator('.confirm');
@@ -5544,7 +5567,9 @@ describe('dashboard visual', () => {
             .getByText('Provider discount reference', { exact: true })
             .count(),
         ).toBe(0);
+        expect(await sheet.locator('.help-mark').count()).toBe(0);
         expect(await sheet.locator('.help-text').count()).toBe(0);
+        expect(await sheet.locator('button.quiet-help').count()).toBe(4);
         const codeHelp = sheet.getByRole('button', { name: 'About Code' });
         expect(await codeHelp.getAttribute('aria-expanded')).toBe('false');
         const codeHelpId = await codeHelp.getAttribute('aria-controls');
@@ -5555,6 +5580,8 @@ describe('dashboard visual', () => {
         const helpText = page.locator(`[id="${codeHelpId}"]`);
         await visible(helpText, 'coupon code help');
         expect(await helpText.innerText()).toContain('not case sensitive');
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
         await sheet.getByLabel('Code', { exact: true }).fill('new25');
         await sheet.getByLabel('Percent', { exact: true }).fill('25');
         await sheet.getByRole('button', { name: 'Create coupon' }).click();
@@ -6811,7 +6838,10 @@ describe('dashboard visual', () => {
           await offer.page
             .getByRole('button', { name: 'About Layout', exact: true })
             .click();
-          const hint = offer.page.locator('.layout-block .help-text');
+          const hint = offer.page.getByRole('dialog', {
+            name: 'Layout',
+            exact: true,
+          });
           await visible(hint, 'layout help');
           const hintSize = await hint.evaluate((node) =>
             parseFloat(getComputedStyle(node).fontSize),
@@ -8136,6 +8166,213 @@ describe('dashboard visual', () => {
         expect(pathGeom.hitHeight).toBeLessThanOrEqual(
           pathGeom.buttonHeight + 0.5,
         );
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'uses quiet help on the offer edit, new offer wizard, and coupon sheets',
+    { timeout: 180_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+      );
+      try {
+        await page.getByRole('link', { name: 'Edit', exact: true }).click();
+        const editSheet = page.locator('.sheet.wide');
+        await visible(editSheet, 'edit sheet');
+        expect(await editSheet.locator('.help-mark').count()).toBe(0);
+        expect(await editSheet.locator('.help-text').count()).toBe(0);
+        expect(await editSheet.locator('button.quiet-help').count()).toBe(10);
+        const editText = await editSheet.innerText();
+        expect(editText).not.toContain(
+          'the buyer sees this name on the offer page.',
+        );
+        expect(editText).not.toContain('A square image shown beside the name.');
+        expect(editText).not.toContain(
+          'Up to 5 more images for the offer page.',
+        );
+
+        const nameHelp = editSheet.getByRole('button', {
+          name: 'About Name',
+          exact: true,
+        });
+        await visible(nameHelp, 'edit Name quiet help');
+        await nameHelp.click();
+        const namePop = page.getByRole('dialog', {
+          name: 'Name',
+          exact: true,
+        });
+        await visible(namePop, 'edit Name popover');
+        expect(await text(namePop)).toContain(
+          'the buyer sees this name on the offer page.',
+        );
+
+        await editSheet
+          .getByRole('button', { name: 'About Layout', exact: true })
+          .click();
+        expect(await page.locator('.qhelp-pop').count()).toBe(1);
+        expect(await namePop.count()).toBe(0);
+        const layoutPop = page.getByRole('dialog', {
+          name: 'Layout',
+          exact: true,
+        });
+        await visible(layoutPop, 'edit Layout popover');
+        expect(await text(layoutPop)).toContain('classic: one column');
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+
+        await editSheet
+          .getByRole('button', { name: 'About Image', exact: true })
+          .click();
+        await visible(
+          page.getByRole('dialog', { name: 'Image', exact: true }),
+          'edit Image popover',
+        );
+        await editSheet.locator('.sname').click();
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+        await visible(editSheet, 'edit sheet after outside tap');
+        await editSheet.getByRole('button', { name: 'Close' }).click();
+        await editSheet.waitFor({ state: 'detached' });
+
+        await page.goto(`${origin}/offers`, { waitUntil: 'load' });
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'Offers' }),
+          'offers list',
+        );
+        await page.getByRole('link', { name: 'New offer' }).click();
+        const wizard = page.locator('.sheet');
+        await visible(wizard, 'new offer sheet');
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Price' }),
+          'price step',
+        );
+        expect(await wizard.locator('.help-mark').count()).toBe(0);
+        expect(await wizard.locator('.help-text').count()).toBe(0);
+        expect(await wizard.locator('button.quiet-help').count()).toBe(1);
+        await wizard
+          .getByRole('button', { name: 'About Plan', exact: true })
+          .click();
+        const planPop = page.getByRole('dialog', {
+          name: 'Plan',
+          exact: true,
+        });
+        await visible(planPop, 'wizard Plan popover');
+        expect(await text(planPop)).toContain(
+          'choose a plan the buyer pays for',
+        );
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+
+        const planSelect = wizard.locator('select').first();
+        await planSelect.selectOption('__new');
+        expect(await wizard.locator('button.quiet-help').count()).toBe(7);
+        const priceHelp = wizard.getByRole('button', {
+          name: 'About Price',
+          exact: true,
+        });
+        await visible(priceHelp, 'wizard Price quiet help');
+        await priceHelp.click();
+        const pricePop = page.locator('.qhelp-pop[aria-label="Price"]');
+        await visible(pricePop, 'wizard Price popover');
+        expect(await text(pricePop)).toContain(
+          'what the buyer pays for one purchase.',
+        );
+        await wizard
+          .getByRole('button', { name: 'About Validity', exact: true })
+          .click();
+        expect(await page.locator('.qhelp-pop').count()).toBe(1);
+        expect(await pricePop.count()).toBe(0);
+        await visible(
+          page.getByRole('dialog', { name: 'Validity', exact: true }),
+          'wizard Validity popover',
+        );
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+
+        await planSelect.selectOption('Starter');
+        await wizard.getByRole('button', { name: 'Next' }).click();
+        await visible(
+          page.getByRole('heading', { level: 3, name: 'Service' }),
+          'service step',
+        );
+        expect(await wizard.locator('button.quiet-help').count()).toBe(5);
+        expect(await wizard.locator('.help-mark').count()).toBe(0);
+        expect(await wizard.locator('.help-text').count()).toBe(0);
+        const displayHelp = wizard.getByRole('button', {
+          name: 'About Display name',
+          exact: true,
+        });
+        await displayHelp.click();
+        const displayPop = page.getByRole('dialog', {
+          name: 'Display name',
+          exact: true,
+        });
+        await visible(displayPop, 'wizard Display name popover');
+        expect(await text(displayPop)).toContain(
+          'the buyer sees this name on the offer page.',
+        );
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+        await wizard.getByRole('button', { name: 'Close' }).click();
+        await wizard.waitFor({ state: 'detached' });
+
+        await page.goto(`${origin}/offers/item_1`, { waitUntil: 'load' });
+        await visible(
+          page.getByRole('link', { name: 'New coupon' }),
+          'offer page',
+        );
+        await page.getByRole('link', { name: 'New coupon' }).click();
+        const couponSheet = page.locator('.sheet');
+        await visible(couponSheet, 'new coupon sheet');
+        expect(await couponSheet.locator('.help-mark').count()).toBe(0);
+        expect(await couponSheet.locator('.help-text').count()).toBe(0);
+        expect(await couponSheet.locator('button.quiet-help').count()).toBe(4);
+        const couponText = await couponSheet.innerText();
+        expect(couponText).not.toContain('The code a buyer types at checkout.');
+        expect(couponText).not.toContain(
+          'The most times buyers can use this code.',
+        );
+        const codeHelp = couponSheet.getByRole('button', {
+          name: 'About Code',
+          exact: true,
+        });
+        await codeHelp.click();
+        const codePop = page.getByRole('dialog', {
+          name: 'Code',
+          exact: true,
+        });
+        await visible(codePop, 'coupon Code popover');
+        expect(await text(codePop)).toContain('not case sensitive');
+        await couponSheet
+          .getByRole('button', { name: 'About Type', exact: true })
+          .click();
+        expect(await page.locator('.qhelp-pop').count()).toBe(1);
+        expect(await codePop.count()).toBe(0);
+        const typePop = page.getByRole('dialog', {
+          name: 'Type',
+          exact: true,
+        });
+        await visible(typePop, 'coupon Type popover');
+        expect(await text(typePop)).toContain('percent takes a share');
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
+
+        await couponSheet
+          .getByRole('button', { name: 'About Max redemptions', exact: true })
+          .click();
+        await visible(
+          page.getByRole('dialog', { name: 'Max redemptions', exact: true }),
+          'coupon Max redemptions popover',
+        );
+        await couponSheet.locator('.sname').click();
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
