@@ -31,6 +31,7 @@ import { PlansPage } from './PlansPage';
 import { SetupPage } from './SetupPage';
 import { ServicePlanBanner, ServicePlanSummary } from './ServicePlan';
 import {
+  BackTrail,
   DoneNote,
   ErrorNote,
   Field,
@@ -152,6 +153,31 @@ function placeHead(route: Route): { title: string; band: string } {
   return heads[route.view] ?? { title: 'Setup', band: 'band-setup' };
 }
 
+function trailFor(route: Route): {
+  parent?: { label: string; href: string };
+  current: string;
+} {
+  if (route.place === 'sales') return { current: 'Sales' };
+  if (route.place === 'offers') {
+    if (route.view.kind === 'index') return { current: 'Offers' };
+    if (route.view.kind === 'plans') {
+      return {
+        parent: { label: 'Offers', href: '/offers' },
+        current: 'Plans',
+      };
+    }
+    return {
+      parent: { label: 'Offers', href: '/offers' },
+      current: route.view.id,
+    };
+  }
+  if (route.view === 'index') return { current: 'Setup' };
+  return {
+    parent: { label: 'Setup', href: '/setup' },
+    current: placeHead(route).title,
+  };
+}
+
 function loadingLayout(route: Route): LoadingLayout {
   if (route.place === 'sales') return 'sales';
   if (route.place === 'offers') {
@@ -164,7 +190,13 @@ function loadingLayout(route: Route): LoadingLayout {
   return 'rows';
 }
 
-function NoProject({ onNamed }: { onNamed: () => void }) {
+function NoProject({
+  onNamed,
+  navigate,
+}: {
+  onNamed: () => void;
+  navigate: (next: string) => void;
+}) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -189,6 +221,7 @@ function NoProject({ onNamed }: { onNamed: () => void }) {
   return (
     <>
       <div className="head band-sales">
+        <BackTrail current="Sales" navigate={navigate} />
         <h2>Sales</h2>
       </div>
       <div className="firstcard namecard">
@@ -247,10 +280,12 @@ function EmptyView({
   view,
   route,
   onSwitch,
+  navigate,
 }: {
   view: ProjectMode;
   route: Route;
   onSwitch: (next: ProjectMode) => void;
+  navigate: (next: string) => void;
 }) {
   const head = placeHead(route);
   const other: ProjectMode = view === 'live' ? 'sandbox' : 'live';
@@ -258,6 +293,7 @@ function EmptyView({
   return (
     <>
       <div className={`head ${head.band}`}>
+        <BackTrail {...trailFor(route)} navigate={navigate} />
         <h2>{head.title}</h2>
       </div>
       <div className="empty view-empty" role="status" data-view-empty={view}>
@@ -750,37 +786,40 @@ export function Console({
   if (creatorId === undefined) {
     const head = placeHead(route);
     return (
-      <div className="hb">
-        <IconSprite />
-        <div className="hb-page">
-          <div className="frame">
-            <div className="f-top">
-              <div className="f-brand">
-                <b>Hummingbird</b>
-                <span>Creator console</span>
-              </div>
-              <ConsoleViewSwitch view={view} onChange={changeView} />
-              <div className="sp" />
-              <a className="f-guide" href="/guide">
-                Guide
-              </a>
-            </div>
-            <div className="f-body">
-              <ConsoleRail place={route.place} navigate={navigate} />
-              <main className="f-main">
-                <div className={`head ${head.band}`}>
-                  <h2>{head.title}</h2>
+      <ConsoleBackContext.Provider value={canGoBack}>
+        <div className="hb">
+          <IconSprite />
+          <div className="hb-page">
+            <div className="frame">
+              <div className="f-top">
+                <div className="f-brand">
+                  <b>Hummingbird</b>
+                  <span>Creator console</span>
                 </div>
-                <LoadingNote
-                  what="the console"
-                  layout={loadingLayout(route)}
-                  rows={5}
-                />
-              </main>
+                <ConsoleViewSwitch view={view} onChange={changeView} />
+                <div className="sp" />
+                <a className="f-guide" href="/guide">
+                  Guide
+                </a>
+              </div>
+              <div className="f-body">
+                <ConsoleRail place={route.place} navigate={navigate} />
+                <main className="f-main">
+                  <div className={`head ${head.band}`}>
+                    <BackTrail {...trailFor(route)} navigate={navigate} />
+                    <h2>{head.title}</h2>
+                  </div>
+                  <LoadingNote
+                    what="the console"
+                    layout={loadingLayout(route)}
+                    rows={5}
+                  />
+                </main>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </ConsoleBackContext.Provider>
     );
   }
 
@@ -801,6 +840,7 @@ export function Console({
     content = (
       <>
         <div className={`head ${head.band}`}>
+          <BackTrail {...trailFor(route)} navigate={navigate} />
           <h2>{head.title}</h2>
         </div>
         <LoadingNote
@@ -814,6 +854,7 @@ export function Console({
     content = (
       <>
         <div className={`head ${head.band}`}>
+          <BackTrail {...trailFor(route)} navigate={navigate} />
           <h2>{head.title}</h2>
         </div>
         <ErrorNote error={error} label="Could not read your projects" />
@@ -822,9 +863,14 @@ export function Console({
   } else if (!project) {
     content =
       view === 'sandbox' && projects.length === 0 ? (
-        <NoProject onNamed={reload} />
+        <NoProject onNamed={reload} navigate={navigate} />
       ) : (
-        <EmptyView view={view} route={route} onSwitch={changeView} />
+        <EmptyView
+          view={view}
+          route={route}
+          onSwitch={changeView}
+          navigate={navigate}
+        />
       );
   } else if (route.place === 'sales') {
     content = (

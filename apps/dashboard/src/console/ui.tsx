@@ -344,6 +344,57 @@ export function EmptyNote({ children }: { children: ReactNode }) {
 /** Whether the console has a previous page for its Back control. */
 export const ConsoleBackContext = createContext(false);
 
+/**
+ * The title-band trail shared by every console page: Back, a dot, then the
+ * place link and the current page when there is a parent.
+ */
+export function BackTrail({
+  parent,
+  current,
+  navigate,
+}: {
+  parent?: { label: string; href: string };
+  current: string;
+  navigate: (next: string) => void;
+}) {
+  const canGoBack = useContext(ConsoleBackContext);
+  return (
+    <div className="trail offer-trail">
+      <button
+        type="button"
+        className="trail-back"
+        onClick={() => window.history.back()}
+        disabled={!canGoBack}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15 4l-8 8 8 8" />
+        </svg>
+        Back
+      </button>
+      <span className="dot" aria-hidden="true">
+        ·
+      </span>
+      {parent ? (
+        <>
+          <a
+            href={parent.href}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate(parent.href);
+            }}
+          >
+            {parent.label}
+          </a>
+          <span className="sep" aria-hidden="true">
+            /
+          </span>
+        </>
+      ) : null}
+      <span className="now">{current}</span>
+    </div>
+  );
+}
+
 /** True for sheets rendered inside the page view rather than over the frame. */
 export const PageSheetContext = createContext(false);
 

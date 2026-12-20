@@ -1,4 +1,4 @@
-<!-- design:locked:a8c6e58 2026-12-20 -->
+<!-- design:locked:lockup 2026-12-20 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -127,8 +127,10 @@ used for type.
 - Rail: `184px` (`--hb-rail`), charcoal, full height, with the three places.
   The current place is an orange block with an ink edge.
 - Main: no side inset. Notice, band, deck and paper run edge to edge in the main column.
-- One level of trail only. It sits inside the band on child pages and is absent on Places.
-  On the offer page the trail opens with `← Back` before the place and slug.
+- One level of trail only. Every console page except sign-in puts one trail inside the
+  band, including the three Places (`← Back · Sales`, `← Back · Offers`, `← Back · Setup`)
+  and child pages like `← Back · Offers / <slug>`, `← Back · Offers / Plans` and
+  `← Back · Setup / <page>`. Loading, error, empty and no-project heads use the same trail.
 - The sign-in page has no rail and no trail. Its band sits under the notice; the entry is
   two columns at desktop and one at 760 and below.
 - Breakpoint at `760px` (tablet and phone): the rail becomes one scrolling row of tabs under
@@ -153,10 +155,13 @@ used for type.
 - **Rail** (`.f-rail`): three places with icons. The current place is an orange block with ink
   text; idle links are cream at 68%. On mobile, an orange top rule marks the current place.
 - **Notice** (`.notice`): charcoal strip above the band. Orange `NOTICE` tag, 14 px cream sentence.
-- **Trail** (`.trail`): 13 px mono uppercase inside the band. Link, slash, current page.
-  The offer-page trail leads with a `← Back` button and a centered dot before
-  `Offers / <slug>`; clickable words are dark ink and the current slug a lighter tint,
-  with no permanent underline.
+- **Trail** (`.trail`): 13 px mono uppercase inside the band on every console page except
+  sign-in. It leads with a `← Back` button, a centered dot, then the place (and page where
+  there is one): `Sales`, `Offers`, `Offers / <slug>`, `Offers / Plans`, `Setup`, or
+  `Setup / <page>`. Back calls browser history and is disabled and a lighter tint on a
+  first page. The place is a link; the current page sits after a slash; clickable words
+  are dark ink and the current crumb a lighter tint, with no permanent underline; hover
+  underlines a link and keyboard focus draws the ink ring.
 - **Band** (`.head`): flat orange, Anton title. No motif, no mark, no stamp.
 - **Deck** (`.deck`, `.needs`, `.controls`, `.deckctl`): charcoal control row under the band.
   Filters, search, primary buttons, the offer summary and the buy link live here.
@@ -290,4 +295,8 @@ used for type.
 - Re-locked again on 2026-12-20 to move the offer edit, new offer wizard, and
   coupon sheet from the pill HelpToggle to the quiet `?`
   (`<!-- design:locked:a8c6e58 2026-12-20 -->`).
+- Re-locked again on 2026-12-20 to carry the `← Back` trail on every console page except
+  sign-in, including Places and loading, error, empty and no-project heads, with Back
+  disabled on a first page
+  (`<!-- design:locked:lockup 2026-12-20 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

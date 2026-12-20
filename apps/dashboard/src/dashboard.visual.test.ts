@@ -247,6 +247,11 @@ function withoutSignedOut401(failures: string[]): string[] {
   return failures.filter((failure) => !failure.includes('401 (Unauthorized)'));
 }
 
+/** A route that answers 404 on purpose is not a page failure. */
+function withoutExpected404(failures: string[]): string[] {
+  return failures.filter((failure) => !failure.includes('404 (Not Found)'));
+}
+
 const stubs: Record<string, unknown> = {
   '/auth/me': { creator_id: 'creator_1' },
   '/v1/projects': [project],
@@ -313,7 +318,8 @@ type Case = {
   heading: string;
   level: 1 | 2;
   content: string;
-  trail?: string;
+  trail: string;
+  parentHref?: string;
   screenshot?: boolean;
 };
 
@@ -324,6 +330,7 @@ const cases: Case[] = [
     heading: 'Sales',
     level: 2,
     content: '.sale',
+    trail: 'Back · Sales',
     screenshot: true,
   },
   {
@@ -332,6 +339,7 @@ const cases: Case[] = [
     heading: 'Offers',
     level: 2,
     content: '.orow',
+    trail: 'Back · Offers',
     screenshot: true,
   },
   {
@@ -340,6 +348,8 @@ const cases: Case[] = [
     heading: 'demo-item',
     level: 2,
     content: '.pane.buy',
+    trail: 'Back · Offers / demo-item',
+    parentHref: '/offers',
     screenshot: true,
   },
   {
@@ -348,6 +358,8 @@ const cases: Case[] = [
     heading: 'Plans',
     level: 2,
     content: '.orow',
+    trail: 'Back · Offers / Plans',
+    parentHref: '/offers',
     screenshot: true,
   },
   {
@@ -356,6 +368,7 @@ const cases: Case[] = [
     heading: 'Setup',
     level: 2,
     content: '.srow',
+    trail: 'Back · Setup',
     screenshot: true,
   },
   {
@@ -364,6 +377,8 @@ const cases: Case[] = [
     heading: 'Project',
     level: 2,
     content: '.sect',
+    trail: 'Back · Setup / Project',
+    parentHref: '/setup',
   },
   {
     name: 'your-service',
@@ -371,6 +386,8 @@ const cases: Case[] = [
     heading: 'Your service',
     level: 2,
     content: '.svc-list',
+    trail: 'Back · Setup / Your service',
+    parentHref: '/setup',
   },
   {
     name: 'server-keys',
@@ -378,7 +395,8 @@ const cases: Case[] = [
     heading: 'Server keys',
     level: 2,
     content: '.orow',
-    trail: 'Setup / Server keys',
+    trail: 'Back · Setup / Server keys',
+    parentHref: '/setup',
   },
   {
     name: 'activity',
@@ -386,6 +404,8 @@ const cases: Case[] = [
     heading: 'Activity',
     level: 2,
     content: '.orow',
+    trail: 'Back · Setup / Activity',
+    parentHref: '/setup',
   },
 ];
 
@@ -702,6 +722,42 @@ async function text(locator: ReturnType<Page['locator']>): Promise<string> {
   return (await locator.innerText()).toLowerCase();
 }
 
+async function expectTrail(
+  page: Page,
+  expected: string,
+  label: string,
+  options: {
+    back?: 'disabled' | 'enabled';
+    parentHref?: string | null;
+  } = {},
+): Promise<void> {
+  expect(await page.locator('.trail').count(), `${label}: one trail`).toBe(1);
+  const trail = page.locator('.head .trail.offer-trail');
+  await visible(trail, `${label}: trail`);
+  expect(
+    (await trail.innerText()).replace(/\s+/g, ' ').trim().toLowerCase(),
+    `${label}: trail "${expected}"`,
+  ).toBe(expected.toLowerCase());
+  const back = trail.getByRole('button', { name: 'Back', exact: true });
+  expect(await back.count(), `${label}: one Back button`).toBe(1);
+  if (options.back) {
+    expect(await back.isDisabled(), `${label}: Back is ${options.back}`).toBe(
+      options.back === 'disabled',
+    );
+  }
+  if (options.parentHref !== undefined) {
+    const parent = trail.locator('a');
+    if (options.parentHref === null) {
+      expect(await parent.count(), `${label}: no parent link`).toBe(0);
+    } else {
+      expect(await parent.count(), `${label}: one parent link`).toBe(1);
+      expect(await parent.getAttribute('href'), `${label}: parent link`).toBe(
+        options.parentHref,
+      );
+    }
+  }
+}
+
 /** Keep a review screenshot beside the run, and in docs/evidence when asked. */
 async function capture(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(screenshotDir, name), fullPage: true });
@@ -799,17 +855,14 @@ describe('dashboard visual', () => {
                 .getAttribute('aria-checked'),
               `${label}: live view is checked`,
             ).toBe('true');
-            if (testCase.trail) {
-              const trail = page.locator('.trail');
-              await visible(trail, `${label}: trail`);
-              expect(
-                (await trail.innerText())
-                  .replace(/\s+/g, ' ')
-                  .trim()
-                  .toLowerCase(),
-                `${label}: trail "${testCase.trail}"`,
-              ).toBe(testCase.trail.toLowerCase());
-            }
+            await expectTrail(page, testCase.trail, label, {
+              back: 'disabled',
+              parentHref: testCase.parentHref ?? null,
+            });
+            expect(
+              await page.locator('.f-rail button').count(),
+              `${label}: rail has no Back button`,
+            ).toBe(0);
 
             const overflow = await page.evaluate(
               () => document.documentElement.scrollWidth - window.innerWidth,
@@ -833,6 +886,426 @@ describe('dashboard visual', () => {
           } finally {
             await page.context().close();
           }
+        }
+      }
+    },
+  );
+
+  it(
+    'shows the route Back trail on loading and error heads of every page',
+    { timeout: 240_000 },
+    async () => {
+      const states: {
+        path: string;
+        api: string;
+        note: string;
+        error: string;
+        trail: string;
+        parentHref: string | null;
+      }[] = [
+        {
+          path: '/sales',
+          api: '/v1/orders',
+          note: 'Reading sales…',
+          error: 'Could not read sales',
+          trail: 'Back · Sales',
+          parentHref: null,
+        },
+        {
+          path: '/offers',
+          api: '/v1/items',
+          note: 'Reading offers…',
+          error: 'Could not read offers',
+          trail: 'Back · Offers',
+          parentHref: null,
+        },
+        {
+          path: '/offers/item_1',
+          api: '/v1/items',
+          note: 'Reading the offer…',
+          error: 'Could not read the offer',
+          trail: 'Back · Offers / item_1',
+          parentHref: '/offers',
+        },
+        {
+          path: '/offers/plans',
+          api: '/v1/plans',
+          note: 'Reading plans…',
+          error: 'Could not read plans',
+          trail: 'Back · Offers / Plans',
+          parentHref: '/offers',
+        },
+        {
+          path: '/setup',
+          api: '/v1/audit',
+          note: 'Reading setup…',
+          error: 'Could not read setup',
+          trail: 'Back · Setup',
+          parentHref: null,
+        },
+        {
+          path: '/setup/project',
+          api: '/v1/connections',
+          note: 'Reading the project…',
+          error: 'Could not read the project',
+          trail: 'Back · Setup / Project',
+          parentHref: '/setup',
+        },
+        {
+          path: '/setup/your-service',
+          api: '/v1/connections',
+          note: 'Reading your service…',
+          error: 'Could not read your service',
+          trail: 'Back · Setup / Your service',
+          parentHref: '/setup',
+        },
+        {
+          path: '/setup/server-keys',
+          api: '/v1/keys',
+          note: 'Reading server keys…',
+          error: 'Could not read server keys',
+          trail: 'Back · Setup / Server keys',
+          parentHref: '/setup',
+        },
+        {
+          path: '/setup/activity',
+          api: '/v1/audit',
+          note: 'Reading activity…',
+          error: 'Could not read activity',
+          trail: 'Back · Setup / Activity',
+          parentHref: '/setup',
+        },
+      ];
+
+      for (const width of widths) {
+        for (const state of states) {
+          const loadingLabel = `${state.path} loading at ${width}px`;
+          const loading = await openPage(browser!, width, origin, state.path, {
+            delays: { [state.api]: 5000 },
+          });
+          try {
+            await visible(
+              loading.page.getByText(state.note, { exact: true }),
+              loadingLabel,
+            );
+            await expectTrail(loading.page, state.trail, loadingLabel, {
+              back: 'disabled',
+              parentHref: state.parentHref,
+            });
+            const overflow = await loading.page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            );
+            expect(
+              overflow,
+              `${loadingLabel}: no horizontal overflow`,
+            ).toBeLessThanOrEqual(1);
+            expect(loading.failures, `${loadingLabel}: no failures`).toEqual(
+              [],
+            );
+          } finally {
+            await loading.page.context().close();
+          }
+
+          const errorLabel = `${state.path} error at ${width}px`;
+          const failed = await openPage(browser!, width, origin, state.path, {
+            notFound: [state.api],
+          });
+          try {
+            const alert = failed.page.getByRole('alert');
+            await visible(alert, `${errorLabel}: error note`);
+            expect(await text(alert), `${errorLabel}: error label`).toContain(
+              state.error.toLowerCase(),
+            );
+            await expectTrail(failed.page, state.trail, errorLabel, {
+              back: 'disabled',
+              parentHref: state.parentHref,
+            });
+            const overflow = await failed.page.evaluate(
+              () => document.documentElement.scrollWidth - window.innerWidth,
+            );
+            expect(
+              overflow,
+              `${errorLabel}: no horizontal overflow`,
+            ).toBeLessThanOrEqual(1);
+            expect(
+              withoutExpected404(failed.failures),
+              `${errorLabel}: no failures`,
+            ).toEqual([]);
+          } finally {
+            await failed.page.context().close();
+          }
+        }
+      }
+    },
+  );
+
+  it(
+    'keeps the Back trail on the offer not-found head',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of widths) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers/missing',
+          { overrides: { '/v1/items': [] } },
+        );
+        try {
+          await visible(
+            page.getByText('This offer does not exist in this project.'),
+            `${width}px offer not found`,
+          );
+          await expectTrail(
+            page,
+            'Back · Offers / Not found',
+            `${width}px offer not found`,
+            { back: 'disabled', parentHref: '/offers' },
+          );
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'shows the route Back trail on console loading, error and no-project heads',
+    { timeout: 180_000 },
+    async () => {
+      for (const width of widths) {
+        const session = await openPage(
+          browser!,
+          width,
+          origin,
+          '/offers/plans',
+          {
+            delays: { '/auth/me': 5000 },
+          },
+        );
+        try {
+          await visible(
+            session.page.getByText('Reading the console…', { exact: true }),
+            `${width}px session loading`,
+          );
+          await expectTrail(
+            session.page,
+            'Back · Offers / Plans',
+            `${width}px session loading`,
+            { back: 'disabled', parentHref: '/offers' },
+          );
+          expect(session.failures).toEqual([]);
+        } finally {
+          await session.page.context().close();
+        }
+
+        const projectLoading = await openPage(
+          browser!,
+          width,
+          origin,
+          '/setup/server-keys',
+          { delays: { '/v1/projects': 5000 } },
+        );
+        try {
+          await visible(
+            projectLoading.page.getByText('Reading your projects…', {
+              exact: true,
+            }),
+            `${width}px project loading`,
+          );
+          await expectTrail(
+            projectLoading.page,
+            'Back · Setup / Server keys',
+            `${width}px project loading`,
+            { back: 'disabled', parentHref: '/setup' },
+          );
+          expect(projectLoading.failures).toEqual([]);
+        } finally {
+          await projectLoading.page.context().close();
+        }
+
+        const projectError = await openPage(
+          browser!,
+          width,
+          origin,
+          '/setup/activity',
+          { notFound: ['/v1/projects'] },
+        );
+        try {
+          const alert = projectError.page.getByRole('alert');
+          await visible(alert, `${width}px project error`);
+          expect(await text(alert), `${width}px project error label`).toContain(
+            'could not read your projects',
+          );
+          await expectTrail(
+            projectError.page,
+            'Back · Setup / Activity',
+            `${width}px project error`,
+            { back: 'disabled', parentHref: '/setup' },
+          );
+          expect(withoutExpected404(projectError.failures)).toEqual([]);
+        } finally {
+          await projectError.page.context().close();
+        }
+
+        const noProject = await openPage(browser!, width, origin, '/sales', {
+          overrides: { '/v1/projects': [] },
+        });
+        try {
+          await visible(
+            noProject.page.getByText('Name your project', { exact: true }),
+            `${width}px no-project card`,
+          );
+          await visible(
+            noProject.page.getByRole('heading', {
+              level: 2,
+              name: 'Sales',
+              exact: true,
+            }),
+            `${width}px no-project Sales heading`,
+          );
+          await expectTrail(
+            noProject.page,
+            'Back · Sales',
+            `${width}px no-project`,
+            { back: 'disabled', parentHref: null },
+          );
+          const overflow = await noProject.page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          );
+          expect(
+            overflow,
+            `${width}px no-project: no horizontal overflow`,
+          ).toBeLessThanOrEqual(1);
+          expect(noProject.failures).toEqual([]);
+        } finally {
+          await noProject.page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'returns through history from the Back trail on every console page',
+    { timeout: 180_000 },
+    async () => {
+      for (const width of widths as (390 | 1280)[]) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+        );
+        try {
+          await visible(page.locator('.sale').first(), `${width}px sales`);
+          await expectTrail(page, 'Back · Sales', `${width}px sales`, {
+            back: 'disabled',
+            parentHref: null,
+          });
+
+          await page.locator('.f-rail a[href="/offers"]').click();
+          await visible(page.locator('.orow').first(), `${width}px offers`);
+          await expectTrail(page, 'Back · Offers', `${width}px offers`, {
+            back: 'enabled',
+            parentHref: null,
+          });
+          await page.locator('.head .trail-back').click();
+          await visible(
+            page.locator('.sale').first(),
+            `${width}px sales after Back`,
+          );
+          expect(new URL(page.url()).pathname).toBe('/sales');
+          await expectTrail(
+            page,
+            'Back · Sales',
+            `${width}px sales after Back`,
+            { back: 'disabled', parentHref: null },
+          );
+
+          await page.locator('.f-rail a[href="/offers"]').click();
+          await visible(
+            page.locator('.orow').first(),
+            `${width}px offers before plans`,
+          );
+          await page.locator('.deckctl a[href="/offers/plans"]').click();
+          await visible(
+            page.getByRole('heading', { level: 2, name: 'Plans', exact: true }),
+            `${width}px plans`,
+          );
+          await expectTrail(page, 'Back · Offers / Plans', `${width}px plans`, {
+            back: 'enabled',
+            parentHref: '/offers',
+          });
+          await page.locator('.head .trail-back').click();
+          await visible(
+            page.getByRole('heading', {
+              level: 2,
+              name: 'Offers',
+              exact: true,
+            }),
+            `${width}px offers after plans Back`,
+          );
+          await expectTrail(
+            page,
+            'Back · Offers',
+            `${width}px offers after plans Back`,
+            { back: 'enabled', parentHref: null },
+          );
+          await page.locator('.head .trail-back').click();
+          await visible(
+            page.locator('.sale').first(),
+            `${width}px sales after two Backs`,
+          );
+          await expectTrail(
+            page,
+            'Back · Sales',
+            `${width}px sales after two Backs`,
+            { back: 'disabled', parentHref: null },
+          );
+
+          await page.locator('.f-rail a[href="/setup"]').click();
+          await visible(page.locator('.srow').first(), `${width}px setup`);
+          await expectTrail(page, 'Back · Setup', `${width}px setup`, {
+            back: 'enabled',
+            parentHref: null,
+          });
+          for (const [view, title] of [
+            ['project', 'Project'],
+            ['your-service', 'Your service'],
+            ['server-keys', 'Server keys'],
+            ['activity', 'Activity'],
+          ] as const) {
+            await page.locator(`a.srow[href="/setup/${view}"]`).click();
+            await visible(
+              page.getByRole('heading', { level: 2, name: title, exact: true }),
+              `${width}px setup ${view}`,
+            );
+            await expectTrail(
+              page,
+              `Back · Setup / ${title}`,
+              `${width}px setup ${view}`,
+              { back: 'enabled', parentHref: '/setup' },
+            );
+            await page.locator('.head .trail-back').click();
+            await visible(
+              page.getByRole('heading', {
+                level: 2,
+                name: 'Setup',
+                exact: true,
+              }),
+              `${width}px setup after ${view} Back`,
+            );
+            await expectTrail(
+              page,
+              'Back · Setup',
+              `${width}px setup after ${view} Back`,
+              { back: 'enabled', parentHref: null },
+            );
+          }
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
         }
       }
     },
@@ -934,6 +1407,12 @@ describe('dashboard visual', () => {
             loading.page.getByText('Reading your projects…'),
             `${width}px loading note`,
           );
+          await expectTrail(
+            loading.page,
+            'Back · Sales',
+            `${width}px project loading`,
+            { back: 'disabled', parentHref: null },
+          );
           const loadingNote = loading.page.locator('.loading-note');
           expect(
             await loadingNote.locator('.loading-status').getAttribute('role'),
@@ -998,6 +1477,12 @@ describe('dashboard visual', () => {
           await visible(
             loading.page.getByText('Reading the console…'),
             `${width}px session loading note`,
+          );
+          await expectTrail(
+            loading.page,
+            'Back · Sales',
+            `${width}px session loading`,
+            { back: 'disabled', parentHref: null },
           );
           expect(
             await loading.page
@@ -1352,8 +1837,25 @@ describe('dashboard visual', () => {
         });
         try {
           await visible(
-            signInPage.page.getByRole('heading', { level: 2, name: 'Sign in' }),
+            signInPage.page.getByRole('heading', {
+              level: 2,
+              name: 'Sign in',
+            }),
             `${width}px sign-in heading`,
+          );
+          expect(await signInPage.page.locator('.trail').count()).toBe(0);
+          expect(
+            await signInPage.page.locator('.trail-back').count(),
+            `${width}px sign-in has no Back trail`,
+          ).toBe(0);
+          expect(
+            await signInPage.page
+              .getByRole('button', { name: 'Back', exact: true })
+              .count(),
+            `${width}px sign-in has no Back button`,
+          ).toBe(0);
+          expect(await text(signInPage.page.locator('.head.band-login'))).toBe(
+            'sign in',
           );
           await check(signInPage.page, `${width}px sign-in header`, width);
           expect(withoutSignedOut401(signInPage.failures)).toEqual([]);
@@ -4504,6 +5006,15 @@ describe('dashboard visual', () => {
           const emptyLive = page.locator('[data-view-empty="live"]');
           await visible(emptyLive, `${width}px live empty view`);
           expect(await text(emptyLive)).toContain('no live projects');
+          await expectTrail(
+            page,
+            'Back · Offers',
+            `${width}px live empty view`,
+            {
+              back: 'disabled',
+              parentHref: null,
+            },
+          );
           expect(
             await switcher
               .locator('[data-view-option="live"]')
@@ -4567,6 +5078,10 @@ describe('dashboard visual', () => {
         const emptySandbox = page.locator('[data-view-empty="sandbox"]');
         await visible(emptySandbox, 'sandbox empty view');
         expect(await text(emptySandbox)).toContain('no sandbox projects');
+        await expectTrail(page, 'Back · Sales', 'sandbox empty view', {
+          back: 'disabled',
+          parentHref: null,
+        });
         expect(await page.locator('[data-project-header]').count()).toBe(0);
         expect(await page.locator('.sale').count()).toBe(0);
         expect(await text(page.locator('.f-chip'))).toContain('no project');

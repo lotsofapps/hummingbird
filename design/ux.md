@@ -1,4 +1,4 @@
-<!-- design:locked:a8c6e58 2026-12-20 -->
+<!-- design:locked:lockup 2026-12-20 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -153,14 +153,14 @@ A new creator sees:
   - Adding a version or rolling back moves every offer using the plan.
   - Before it applies, a loud confirm names how many offers move, up to five of their names
     (then `+N more`) and the new price. A plan opens as a sheet over Plans, so the trail stays
-    `Offers / Plans`.
+    `← Back · Offers / Plans`.
 
 ## Setup
 
 - A short index of four small pages, one question each, each with its state in plain words:
   `Project`, `Your service`, `Server keys`, `Activity`. No tables, no routes on the index.
-- Every page under Setup opens with the trail `Setup / <page>` above its title; the trail is
-  the way back.
+- Every page under Setup opens with the trail `← Back · Setup / <page>` above its title
+  (the Setup index with `← Back · Setup`); the trail is the way back.
 - Project: name, buyer-facing name, the offer options the plan editor reads — currencies,
   units, validity presets and operation names — edited as one suite of structured lists
   with one row per option, add and remove controls, inline validation and a clear empty
@@ -213,11 +213,16 @@ A new creator sees:
 - A system notice sits on charcoal above the orange title. Page-level controls (counts,
   filters, search, primary actions) sit on a charcoal deck under the title. Setup's index
   and Project have no deck.
-- Inside a place, a trail inside the orange band answers "where am I" and is the way back:
-  `Setup / Your service`. The place is a link; the current page is ink; the slash is faint.
-  One level only: place, then page. On the offer page the trail leads with `← Back`, a
-  centered dot, then `Offers / <slug>`; the rail carries no Back control. Clickable trail
-  words use dark ink and the current slug a lighter tint, with no permanent underline.
+- Every console page except sign-in opens its orange band with one trail that answers
+  "where am I" and is the way back. It leads with `← Back` (a button that steps through
+  browser history; disabled and a lighter tint when there is no previous page), a centered
+  dot, then the trail: `Sales` on Sales, `Offers` on the Offers list, `Offers / <slug>` on
+  an offer, `Offers / Plans` on Plans, `Setup` on the Setup index, and `Setup / <page>` on
+  a Setup section. The place is a link in dark ink; the current page is a lighter tint;
+  the slash is faint. One level only: place, then page; the rail carries no Back control.
+  Clickable trail words have no permanent underline and show underline on hover and a
+  focus ring on keyboard focus. Loading, error, empty and no-project heads show the same
+  trail for their page. Sign-in has no trail.
 - The trail is not a second navigation. It never lists siblings, and a page that would need a
   second level is doing two jobs.
 - A sale opens in place. A `?order=` URL may open the same pane for a support link. A plan
@@ -344,6 +349,9 @@ A new creator sees:
 - Re-locked again on 2026-12-20 to move the offer edit, new offer wizard, and
   coupon sheet from the pill HelpToggle to the quiet `?`
   (`<!-- design:locked:a8c6e58 2026-12-20 -->`).
+- Re-locked again on 2026-12-20 to put the `← Back` trail on every console page except
+  sign-in, as `Sales`, `Offers`, `Offers / <slug>`, `Offers / Plans`, `Setup` and
+  `Setup / <page>` (`<!-- design:locked:lockup 2026-12-20 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
