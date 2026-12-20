@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-20 -->
+<!-- design:locked:5faa124 2026-12-20 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -315,5 +315,5 @@ used for type.
   (`<!-- design:locked:98839b6 2026-12-20 -->`).
 - Re-locked again on 2026-12-20 to the compact sign-in card with the decorative world-map
   graphic, without the band title, mono card label, default copy or side block lists
-  (`<!-- design:locked:lockup 2026-12-20 -->`).
+  (`<!-- design:locked:5faa124 2026-12-20 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

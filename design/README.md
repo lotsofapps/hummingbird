@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-20 -->
+<!-- design:locked:5faa124 2026-12-20 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -93,7 +93,7 @@ Open `index.html` in a browser to see the pack.
   `explanations.md` (`<!-- design:locked:a8c6e58 2026-12-20 -->`).
 - Re-locked on 2026-12-20 to the compact sign-in card with the decorative world-map
   graphic; the earlier `login.html` drawing is no longer the sign-in reference
-  (`<!-- design:locked:lockup 2026-12-20 -->`).
+  (`<!-- design:locked:5faa124 2026-12-20 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

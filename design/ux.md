@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-20 -->
+<!-- design:locked:5faa124 2026-12-20 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -364,7 +364,7 @@ A new creator sees:
   `Setup / <page>` (`<!-- design:locked:98839b6 2026-12-20 -->`).
 - Re-locked again on 2026-12-20 to the compact sign-in card with the decorative world-map
   graphic, without the band title, mono card label, default copy or side block lists
-  (`<!-- design:locked:lockup 2026-12-20 -->`).
+  (`<!-- design:locked:5faa124 2026-12-20 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
