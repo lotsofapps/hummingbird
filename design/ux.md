@@ -1,4 +1,4 @@
-<!-- design:locked:lockup 2026-12-21 -->
+<!-- design:locked:fc13502 2026-12-21 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -380,7 +380,7 @@ A new creator sees:
 - Re-locked again on 2026-12-21 to open every console page with its trail and title first,
   move service-plan and sign-in notices into the top-bar Messages popover, and move the
   project status and mode switch from the header to Setup / Project mode
-  (`<!-- design:locked:lockup 2026-12-21 -->`).
+  (`<!-- design:locked:fc13502 2026-12-21 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
