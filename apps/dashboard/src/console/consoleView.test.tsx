@@ -142,7 +142,12 @@ describe('console view rules', () => {
 describe('console env picker', () => {
   it('shows the current view on the picker button with a matching swatch', () => {
     const sandbox = renderToStaticMarkup(
-      <ConsoleViewSwitch view="sandbox" onChange={noop} />,
+      <ConsoleViewSwitch
+        view="sandbox"
+        onChange={noop}
+        open={false}
+        onOpenChange={noop}
+      />,
     );
     expect(sandbox).toContain('data-console-view-switch');
     expect(sandbox).toContain('data-console-view="sandbox"');
@@ -154,7 +159,12 @@ describe('console env picker', () => {
     expect(sandbox).not.toContain('>View<');
 
     const live = renderToStaticMarkup(
-      <ConsoleViewSwitch view="live" onChange={noop} />,
+      <ConsoleViewSwitch
+        view="live"
+        onChange={noop}
+        open={false}
+        onOpenChange={noop}
+      />,
     );
     expect(live).toContain('data-console-view="live"');
     expect(live).toMatch(
@@ -164,7 +174,12 @@ describe('console env picker', () => {
 
   it('lists both rows with descriptions, checked state and a Current mark on the active view', () => {
     const sandbox = renderToStaticMarkup(
-      <ConsoleViewSwitch view="sandbox" onChange={noop} />,
+      <ConsoleViewSwitch
+        view="sandbox"
+        onChange={noop}
+        open={false}
+        onOpenChange={noop}
+      />,
     );
     expect(sandbox).toContain('role="menu"');
     expect(sandbox).toContain('hidden=""');
@@ -181,7 +196,12 @@ describe('console env picker', () => {
     expect(sandbox.match(/class="env-current"/g)).toHaveLength(1);
 
     const live = renderToStaticMarkup(
-      <ConsoleViewSwitch view="live" onChange={noop} />,
+      <ConsoleViewSwitch
+        view="live"
+        onChange={noop}
+        open={false}
+        onOpenChange={noop}
+      />,
     );
     expect(live).toMatch(
       /aria-checked="true"[^>]*data-view-option="live"[^>]*data-active="true"/,

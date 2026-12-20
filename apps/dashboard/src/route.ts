@@ -13,7 +13,7 @@ export type OfferView =
   { kind: 'index' } | { kind: 'plans' } | { kind: 'offer'; id: string };
 
 export type SetupView =
-  'index' | 'project' | 'your-service' | 'server-keys' | 'activity';
+  'index' | 'project' | 'mode' | 'your-service' | 'server-keys' | 'activity';
 
 export type Route =
   | { place: 'sales' }
@@ -22,6 +22,7 @@ export type Route =
 
 const setupViews = new Set<SetupView>([
   'project',
+  'mode',
   'your-service',
   'server-keys',
   'activity',

@@ -19,6 +19,7 @@ import { useRemote } from '../useRemote';
 import { statusLabel } from './consoleView';
 import { EndpointSheet, ServiceSheet } from './SetupSheets';
 import { PromoteProjectControl } from './ServicePlan';
+import { ProjectModeSwitch } from './ProjectModeSwitch';
 import {
   BackTrail,
   clock,
@@ -34,7 +35,7 @@ import {
 } from './ui';
 
 type SetupView =
-  'index' | 'project' | 'your-service' | 'server-keys' | 'activity';
+  'index' | 'project' | 'mode' | 'your-service' | 'server-keys' | 'activity';
 
 function SectionHead({
   title,
@@ -138,6 +139,25 @@ function SetupIndex({
             {project.status === 'archived'
               ? 'Archived'
               : 'buyers see this name'}
+          </span>
+        </a>
+        <a
+          className="srow"
+          href="/setup/mode"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/setup/mode');
+          }}
+        >
+          <span className="n">
+            <Icon name="replace" />
+            Project mode
+          </span>
+          <span className="d">
+            {statusLabel(project.status)} ·{' '}
+            {project.on_sale.on_sale
+              ? 'On sale'
+              : `Not selling — ${project.on_sale.reason}`}
           </span>
         </a>
         <a
@@ -2118,6 +2138,92 @@ function ActivitySection({
   );
 }
 
+function ProjectModeSection({
+  project,
+  navigate,
+  servicePlan,
+  onProjectsChanged,
+  onServicePlanChanged,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+  servicePlan: ServicePlanView | null;
+  onProjectsChanged: () => void;
+  onServicePlanChanged: () => void;
+}) {
+  const onSale = project.on_sale;
+  const paused =
+    !onSale.on_sale &&
+    (onSale.reason_code === 'plan_unpaid' ||
+      onSale.reason_code === 'over_live_slots');
+  return (
+    <>
+      <SectionHead
+        title="Project mode"
+        now="Project mode"
+        band="band-project"
+        navigate={navigate}
+      />
+      <div className="sect first project-mode" data-project-mode>
+        <div className="k">Status</div>
+        <div className="v">
+          <div className="project-mode-top">
+            <span
+              className="status-badge"
+              data-status-badge
+              data-status={project.status}
+            >
+              {statusLabel(project.status)}
+            </span>
+            <ProjectModeSwitch
+              project={project}
+              plan={servicePlan}
+              onChanged={() => {
+                onProjectsChanged();
+                onServicePlanChanged();
+              }}
+            />
+          </div>
+          <p
+            className="on-sale-line"
+            data-on-sale={onSale.on_sale ? 'true' : 'false'}
+          >
+            {onSale.on_sale ? (
+              'On sale'
+            ) : (
+              <>
+                Not selling — {onSale.reason}{' '}
+                <a
+                  href="/setup/project"
+                  onClick={(event) => {
+                    if (
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey ||
+                      event.button !== 0
+                    )
+                      return;
+                    event.preventDefault();
+                    navigate('/setup/project');
+                  }}
+                >
+                  Settings
+                </a>
+              </>
+            )}
+          </p>
+          {paused && !onSale.on_sale ? (
+            <p className="paused-notice" role="status" data-paused-notice>
+              Selling is paused — {onSale.reason}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function SetupPage({
   project,
   view,
@@ -2139,6 +2245,17 @@ export function SetupPage({
   if (view === 'project') {
     return (
       <ProjectSection
+        project={project}
+        navigate={navigate}
+        servicePlan={servicePlan}
+        onProjectsChanged={onProjectsChanged}
+        onServicePlanChanged={onServicePlanChanged}
+      />
+    );
+  }
+  if (view === 'mode') {
+    return (
+      <ProjectModeSection
         project={project}
         navigate={navigate}
         servicePlan={servicePlan}

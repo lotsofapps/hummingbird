@@ -1,8 +1,8 @@
-<!-- design:locked:5faa124 2026-12-20 -->
+<!-- design:locked:lockup 2026-12-21 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
-frame, a 13 px type floor, the notice above the orange band, and the dark control deck.
+frame, a 13 px type floor, and the dark control deck.
 Re-locked 2026-12-18 to restore the header bird-and-word lockup at that px scale.
 The structure (three places, one trail level, one pane per page, one term per icon) is unchanged
 and stays in [`ux.md`](ux.md). Git history holds the old visual language.
@@ -69,12 +69,14 @@ state sits on an orange fill in ink. `--hb-on-char-3` is decorative only and is 
 - **Charcoal pane.** The live object sits on charcoal with a 3 px orange top rule, a barcode top
   right, and grain. This is the only "card" on a page.
 
-## Notice
+## Messages
 
-Every console page opens the main column with a system notice on charcoal, above the orange
-band. The tag is a solid orange `NOTICE` (`--hb-orange` ground, `--hb-ink` Barlow Condensed,
-square corners). The sentence is 14 px mixed-case Barlow in cream. The notice spans the main
-column only. It is not a second band and it carries no action.
+There is no system notice above the band. Notices live in the signed-in top-bar `Messages`
+control. It is mono uppercase like `Guide` and shows a count badge when messages exist. Its
+popover is a paper panel with a 1 px ink border, hard offset shadow and square corners. It
+lists each service-plan notice and the temporary sign-in notice as 14 px Barlow sentences, or
+`No messages.` when empty. It closes on Escape or an outside click, and only one top-bar menu
+is open at a time.
 
 ## Band
 
@@ -123,15 +125,17 @@ used for type.
   `#141617` with the blueprint grid. Page padding `32px 20px 48px` on the ground; the frame
   is full-bleed at 760 and below.
 - Top bar: bird-and-word lockup and `Creator console` subline, the Sandbox / Live env
-  picker directly beside it, then the plain project name, `Guide` and the operator initials.
+  picker directly beside it, then the plain project name, `Guide`, `Messages` and the operator
+  initials.
 - Rail: `184px` (`--hb-rail`), charcoal, full height, with the three places.
   The current place is an orange block with an ink edge.
-- Main: no side inset. Notice, band, deck and paper run edge to edge in the main column.
+- Main: no side inset. Band, optional deck and paper run edge to edge in the main column.
+  Every console page opens with its trail and title first, with nothing above the band.
 - One level of trail only. Every console page except sign-in puts one trail inside the
   band, including the three Places (`← Back · Sales`, `← Back · Offers`, `← Back · Setup`)
   and child pages like `← Back · Offers / <slug>`, `← Back · Offers / Plans` and
   `← Back · Setup / <page>`. Loading, error, empty and no-project heads use the same trail.
-- The sign-in page has no rail, no trail, no notice and no band. Its paper column holds a
+- The sign-in page has no rail, no trail and no band. Its paper column holds a
   compact card (content up to 440 px wide) beside the decorative world-map graphic at
   desktop, stacked in one column at 760 and below.
 - Breakpoint at `760px` (tablet and phone): the rail becomes one scrolling row of tabs under
@@ -152,10 +156,12 @@ used for type.
   ink border and shadow, two rows with a mono name and a Barlow description, the current row
   on the strip colour with a 3 px orange left border and a `Current` mark. On the right sit
   the project name as plain mono text with no border, the mono `Guide` link with no underline,
-  and the ink square with the operator initials. The bar still wraps with the same parts.
+  the mono uppercase `Messages` control with a count badge when messages exist, and the ink
+  square with the operator initials. `Messages` opens a paper popover with a 1 px ink border,
+  hard offset shadow and square corners listing the notices, or `No messages.` when empty; only
+  one top-bar menu is open at a time. The bar still wraps with the same parts.
 - **Rail** (`.f-rail`): three places with icons. The current place is an orange block with ink
   text; idle links are cream at 68%. On mobile, an orange top rule marks the current place.
-- **Notice** (`.notice`): charcoal strip above the band. Orange `NOTICE` tag, 14 px cream sentence.
 - **Trail** (`.trail`): 13 px mono uppercase inside the band on every console page except
   sign-in. It leads with a `← Back` button, a centered dot, then the place (and page where
   there is one): `Sales`, `Offers`, `Offers / <slug>`, `Offers / Plans`, `Setup`, or
@@ -316,4 +322,7 @@ used for type.
 - Re-locked again on 2026-12-20 to the compact sign-in card with the decorative world-map
   graphic, without the band title, mono card label, default copy or side block lists
   (`<!-- design:locked:5faa124 2026-12-20 -->`).
+- Re-locked again on 2026-12-21 to drop the system notice above the band, add the top-bar
+  Messages popover, and open every console page with its trail and title first
+  (`<!-- design:locked:lockup 2026-12-21 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

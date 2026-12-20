@@ -381,6 +381,15 @@ const cases: Case[] = [
     parentHref: '/setup',
   },
   {
+    name: 'mode',
+    path: '/setup/mode',
+    heading: 'Project mode',
+    level: 2,
+    content: '.project-mode',
+    trail: 'Back · Setup / Project mode',
+    parentHref: '/setup',
+  },
+  {
     name: 'your-service',
     path: '/setup/your-service',
     heading: 'Your service',
@@ -843,6 +852,37 @@ describe('dashboard visual', () => {
               page.locator(testCase.content).first(),
               `${label}: content "${testCase.content}"`,
             );
+            const headPlacement = await page.evaluate(() => {
+              const main = document.querySelector('.f-main')!;
+              const view = main.firstElementChild;
+              const head = view?.firstElementChild;
+              const viewBox = view?.getBoundingClientRect();
+              const headBox = head?.getBoundingClientRect();
+              return {
+                viewClass: view?.className ?? '',
+                headClass: head?.className ?? '',
+                gap: (headBox?.top ?? 0) - (viewBox?.top ?? 0),
+                oldBanners: document.querySelectorAll(
+                  '[data-project-header], .signin-notice, .notice, .splan-banner, [data-service-plan-notices]',
+                ).length,
+              };
+            });
+            expect(
+              headPlacement.viewClass,
+              `${label}: page view is first in main`,
+            ).toBe('view');
+            expect(
+              headPlacement.headClass,
+              `${label}: trail and title head starts the page`,
+            ).toContain('head');
+            expect(
+              headPlacement.gap,
+              `${label}: no gap above the page head`,
+            ).toBeLessThanOrEqual(1);
+            expect(
+              headPlacement.oldBanners,
+              `${label}: no notice, plan banner or project header on the page`,
+            ).toBe(0);
             const viewSwitch = page.locator('[data-console-view-switch]');
             await visible(viewSwitch, `${label}: console view picker`);
             expect(
@@ -1270,8 +1310,14 @@ describe('dashboard visual', () => {
             back: 'enabled',
             parentHref: null,
           });
+          const modeRow = page.locator('a.srow[href="/setup/mode"]');
+          await visible(modeRow, `${width}px setup mode row`);
+          expect(await text(modeRow)).toContain('project mode');
+          expect(await text(modeRow)).toContain('live');
+          expect(await text(modeRow)).toContain('on sale');
           for (const [view, title] of [
             ['project', 'Project'],
+            ['mode', 'Project mode'],
             ['your-service', 'Your service'],
             ['server-keys', 'Server keys'],
             ['activity', 'Activity'],
@@ -1340,7 +1386,6 @@ describe('dashboard visual', () => {
             document: document.documentElement.scrollHeight,
             frame: rect('.frame'),
             main: rect('.f-main'),
-            notice: rect('.signin-notice'),
           };
         });
 
@@ -1355,8 +1400,8 @@ describe('dashboard visual', () => {
           const box = await measure(short.page);
           expect(
             box.document,
-            `${width}px short: no page below the viewport but the notice`,
-          ).toBeLessThanOrEqual(height + 1 + (box.notice?.height ?? 0));
+            `${width}px short: no page below the viewport`,
+          ).toBeLessThanOrEqual(height + 1);
           expect(
             box.frame!.height,
             `${width}px short: the frame fills the viewport`,
@@ -1432,8 +1477,8 @@ describe('dashboard visual', () => {
           const box = await measure(loading.page);
           expect(
             box.document,
-            `${width}px loading: no page below the viewport but the notice`,
-          ).toBeLessThanOrEqual(height + 1 + (box.notice?.height ?? 0));
+            `${width}px loading: no page below the viewport`,
+          ).toBeLessThanOrEqual(height + 1);
           expect(
             box.frame!.height,
             `${width}px loading: the frame keeps its place`,
@@ -1868,41 +1913,140 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'tells a signed-in creator that the next update asks for a sign-in',
-    { timeout: 120_000 },
+    'lists the sign-in notice and plan notices in the Messages menu at 390 and 1280 px',
+    { timeout: 180_000 },
     async () => {
-      const signedIn = await openPage(browser!, 1280, origin, '/sales');
-      try {
-        const notice = signedIn.page.locator('[data-signin-notice]');
-        await visible(notice, 'sign-in notice');
-        expect(await text(notice)).toContain(
-          'if you signed in before this update, the next update will ask you to sign in once more',
-        );
-        expect(signedIn.failures).toEqual([]);
-      } finally {
-        await signedIn.page.context().close();
-      }
+      const planWithNotice = {
+        ...(stubs['/v1/service-plan'] as Record<string, unknown>),
+        notices: [
+          {
+            code: 'launch_grace',
+            message: 'Launch grace ends soon. Choose a plan.',
+          },
+        ],
+      };
+      for (const width of widths) {
+        const signedIn = await openPage(browser!, width, origin, '/sales', {
+          overrides: { '/v1/service-plan': planWithNotice },
+        });
+        try {
+          await visible(
+            signedIn.page.locator('.sale').first(),
+            `${width}px sale`,
+          );
+          expect(
+            await signedIn.page
+              .locator(
+                '.signin-notice, .notice, .splan-banner, [data-service-plan-notices]',
+              )
+              .count(),
+            `${width}px no notice or plan banner above the page`,
+          ).toBe(0);
+          const messages = signedIn.page.locator('[data-messages]');
+          const button = messages.locator('[data-messages-button]');
+          const menu = messages.locator('[data-messages-menu]');
+          await visible(button, `${width}px messages button`);
+          expect(await text(button)).toContain('messages');
+          expect(await button.getAttribute('aria-haspopup')).toBe('dialog');
+          expect(await button.getAttribute('aria-expanded')).toBe('false');
+          expect(await menu.isVisible()).toBe(false);
+          expect(
+            await messages.locator('[data-message-count]').innerText(),
+            `${width}px message count includes the plan notice`,
+          ).toBe('2');
 
-      const signedOutPage = await openPage(
-        browser!,
-        1280,
-        origin,
-        '/',
-        signedOut,
-      );
-      try {
-        expect(
-          await signedOutPage.page.locator('[data-signin-notice]').count(),
-        ).toBe(0);
-        await visible(
-          signedOutPage.page.getByRole('heading', {
-            level: 2,
-            name: 'Sell a plan. We keep the books.',
-          }),
-          'signed-out sign-in heading',
+          await button.click();
+          await visible(menu, `${width}px messages menu`);
+          expect(await button.getAttribute('aria-expanded')).toBe('true');
+          const signInNotice = menu.locator('[data-signin-notice]');
+          await visible(signInNotice, `${width}px sign-in notice in messages`);
+          expect(await signInNotice.getAttribute('data-notice')).toBe(
+            'signin_notice',
+          );
+          expect(await text(signInNotice)).toContain(
+            'sign-in is changing. if you signed in before this update, the next update will ask you to sign in once more.',
+          );
+          const planNotice = menu.locator('[data-notice="launch_grace"]');
+          await visible(planNotice, `${width}px plan notice in messages`);
+          expect(await text(planNotice)).toContain(
+            'launch grace ends soon. choose a plan.',
+          );
+          const panel = await menu.boundingBox();
+          expect(panel, `${width}px messages menu box`).not.toBeNull();
+          expect(
+            panel!.x,
+            `${width}px messages menu left edge`,
+          ).toBeGreaterThanOrEqual(16);
+          expect(
+            panel!.x + panel!.width,
+            `${width}px messages menu right edge`,
+          ).toBeLessThanOrEqual(width - 16 + 0.01);
+
+          await signedIn.page.keyboard.press('Escape');
+          expect(await menu.isVisible()).toBe(false);
+          expect(await button.getAttribute('aria-expanded')).toBe('false');
+          expect(
+            await signedIn.page.evaluate(() =>
+              document.activeElement?.hasAttribute('data-messages-button'),
+            ),
+            `${width}px Escape returns focus to Messages`,
+          ).toBe(true);
+
+          await button.click();
+          await visible(menu, `${width}px messages menu before outside click`);
+          await signedIn.page.locator('.f-top .f-brand').click();
+          expect(await menu.isVisible()).toBe(false);
+
+          const switcher = signedIn.page.locator('[data-console-view-switch]');
+          const envButton = switcher.locator('.env-button');
+          const envMenu = switcher.locator('.env-menu');
+          await button.click();
+          await visible(menu, `${width}px messages before env menu`);
+          await envButton.click();
+          await visible(envMenu, `${width}px env menu beside messages`);
+          expect(await menu.isVisible()).toBe(false);
+          expect(await button.getAttribute('aria-expanded')).toBe('false');
+          expect(await envButton.getAttribute('aria-expanded')).toBe('true');
+
+          await signedIn.page.keyboard.press('Escape');
+          expect(await envMenu.isVisible()).toBe(false);
+          await button.click();
+          await visible(menu, `${width}px messages after env menu`);
+          expect(await envMenu.isVisible()).toBe(false);
+          expect(await button.getAttribute('aria-expanded')).toBe('true');
+          await signedIn.page.keyboard.press('Escape');
+
+          expect(signedIn.failures).toEqual([]);
+        } finally {
+          await signedIn.page.context().close();
+        }
+
+        const signedOutPage = await openPage(
+          browser!,
+          width,
+          origin,
+          '/',
+          signedOut,
         );
-      } finally {
-        await signedOutPage.page.context().close();
+        try {
+          await visible(
+            signedOutPage.page.getByRole('heading', {
+              level: 2,
+              name: 'Sell a plan. We keep the books.',
+            }),
+            `${width}px signed-out sign-in heading`,
+          );
+          expect(
+            await signedOutPage.page.locator('[data-messages-button]').count(),
+            `${width}px signed-out has no Messages button`,
+          ).toBe(0);
+          expect(
+            await signedOutPage.page.locator('[data-signin-notice]').count(),
+            `${width}px signed-out has no sign-in notice`,
+          ).toBe(0);
+        } finally {
+          await signedOutPage.page.context().close();
+        }
       }
     },
   );
@@ -4307,7 +4451,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows one project status badge, the status switch and the on-sale line with a Settings link',
+    'shows one project status badge, the status switch and the on-sale line on the Setup Project mode page',
     { timeout: 120_000 },
     async () => {
       const offSale = {
@@ -4325,36 +4469,58 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/sales',
+        '/setup/mode',
         { overrides: { '/v1/projects': [offSale] } },
       );
       try {
-        const header = page.locator('[data-project-header]');
-        await visible(header, 'project header');
-        expect(await header.locator('[data-status-badge]').count()).toBe(1);
-        const badge = header.locator('[data-status-badge]');
+        await visible(
+          page.getByRole('heading', {
+            level: 2,
+            name: 'Project mode',
+            exact: true,
+          }),
+          'Project mode heading',
+        );
+        await expectTrail(
+          page,
+          'Back · Setup / Project mode',
+          'Project mode page',
+          { back: 'disabled', parentHref: '/setup' },
+        );
+        const body = page.locator('[data-project-mode]');
+        await visible(body, 'Project mode page');
+        expect(await page.locator('[data-status-badge]').count()).toBe(1);
+        const badge = body.locator('[data-status-badge]');
         await visible(badge, 'status badge');
         expect(await badge.getAttribute('data-status')).toBe('sandbox');
         expect(await badge.innerText()).toBe('Sandbox');
-        expect(await header.locator('[data-stage-badge]').count()).toBe(0);
-        const goLive = header.getByRole('button', { name: 'Go live' });
+        expect(await body.locator('[data-stage-badge]').count()).toBe(0);
+        const goLive = body.getByRole('button', { name: 'Go live' });
         await visible(goLive, 'Go live control');
         await expect
           .poll(() => goLive.isEnabled(), { timeout: 15_000 })
           .toBe(true);
-        const onSale = header.locator('[data-on-sale]');
+        const onSale = body.locator('[data-on-sale]');
         await visible(onSale, 'on-sale line');
         expect(await onSale.getAttribute('data-on-sale')).toBe('false');
         expect(await onSale.innerText()).toContain('Not selling');
         expect(await onSale.innerText()).toContain('Sandbox');
         expect(await onSale.innerText()).toContain('Go live before selling');
-        const settings = header.getByRole('link', { name: 'Settings' });
+        const settings = body.getByRole('link', { name: 'Settings' });
         await visible(settings, 'Settings link');
         expect(await settings.getAttribute('href')).toBe('/setup/project');
         await settings.click();
         await expect
           .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
           .toBe('/setup/project');
+        await visible(
+          page.getByRole('heading', {
+            level: 2,
+            name: 'Project',
+            exact: true,
+          }),
+          'Project page after Settings',
+        );
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -4363,7 +4529,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'lists selling offers and requires two confirmations before switching to sandbox',
+    'lists selling offers and requires two confirmations before switching to sandbox from the Setup Project mode page',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -4383,7 +4549,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/sales',
+        '/setup/mode',
         {
           written,
           bodies: { '/v1/projects': () => [currentProject] },
@@ -4400,11 +4566,11 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        const header = page.locator('[data-project-header]');
-        await visible(header, 'project header');
-        const chip = header.locator('[data-status-badge]');
+        const body = page.locator('[data-project-mode]');
+        await visible(body, 'Project mode page');
+        const chip = body.locator('[data-status-badge]');
         expect(await chip.getAttribute('data-status')).toBe('live');
-        await header.getByRole('button', { name: 'Switch to sandbox' }).click();
+        await body.getByRole('button', { name: 'Switch to sandbox' }).click();
 
         const dialog = page.locator('.sheet[role="dialog"]');
         await visible(dialog, 'switch to sandbox dialog');
@@ -4459,7 +4625,7 @@ describe('dashboard visual', () => {
           .poll(() => chip.getAttribute('data-status'), { timeout: 15_000 })
           .toBe('sandbox');
         await visible(
-          header.getByRole('button', { name: 'Go live' }),
+          body.getByRole('button', { name: 'Go live' }),
           'Go live control after demote',
         );
         expect(await dialog.count()).toBe(0);
@@ -4479,7 +4645,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/sales',
+        '/setup/mode',
         {
           written,
           replies: {
@@ -4497,9 +4663,9 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        const header = page.locator('[data-project-header]');
-        await visible(header, 'project header');
-        await header.getByRole('button', { name: 'Switch to sandbox' }).click();
+        const body = page.locator('[data-project-mode]');
+        await visible(body, 'Project mode page');
+        await body.getByRole('button', { name: 'Switch to sandbox' }).click();
         const dialog = page.locator('.sheet[role="dialog"]');
         await visible(dialog, 'switch to sandbox dialog');
         await visible(dialog.locator('[data-selling-offers]'), 'offers list');
@@ -4519,9 +4685,7 @@ describe('dashboard visual', () => {
         expect(await fix.getAttribute('href')).toBe('/setup');
         expect(await text(fix)).toBe('choose a plan');
         expect(
-          await header
-            .locator('[data-status-badge]')
-            .getAttribute('data-status'),
+          await body.locator('[data-status-badge]').getAttribute('data-status'),
         ).toBe('live');
         expect(written.at(-1)).toMatchObject({
           path: `/v1/projects/${project.id}/demote`,
@@ -4537,7 +4701,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows the go-live disabled reason and plan path in the project header',
+    'shows the go-live disabled reason and plan path on the Setup Project mode page',
     { timeout: 120_000 },
     async () => {
       const sandbox = {
@@ -4562,7 +4726,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/project',
+        '/setup/mode',
         {
           overrides: {
             '/v1/projects': [sandbox],
@@ -4572,19 +4736,27 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        const header = page.locator('[data-project-header]');
-        await visible(header, 'project header');
-        const goLive = header.locator('[data-mode-switch-button]');
+        await visible(
+          page.getByRole('heading', {
+            level: 2,
+            name: 'Project mode',
+            exact: true,
+          }),
+          'Project mode heading',
+        );
+        const body = page.locator('[data-project-mode]');
+        await visible(body, 'Project mode page');
+        const goLive = body.locator('[data-mode-switch-button]');
         await visible(goLive, 'Go live control');
         await expect
           .poll(() => goLive.isDisabled(), { timeout: 15_000 })
           .toBe(true);
-        const reason = header.locator('[data-mode-reason]');
+        const reason = body.locator('[data-mode-reason]');
         await visible(reason, 'go-live reason');
         expect(await text(reason)).toContain(
           'this project has 1 live service(s), but your plan has 0 available',
         );
-        const upgrade = header.locator('[data-upgrade-link]');
+        const upgrade = body.locator('[data-upgrade-link]');
         await visible(upgrade, 'plan path');
         expect(await upgrade.getAttribute('href')).toBe('/setup');
         expect(await text(upgrade)).toBe('choose a plan');
@@ -4596,7 +4768,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'switches a sandbox project to live from the header without a warning dialog',
+    'switches a sandbox project to live from the Setup Project mode page without a warning dialog',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -4617,7 +4789,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/sales',
+        '/setup/mode',
         {
           written,
           bodies: { '/v1/projects': () => [currentProject] },
@@ -4632,9 +4804,9 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        const header = page.locator('[data-project-header]');
-        await visible(header, 'project header');
-        const goLive = header.locator('[data-mode-switch-button]');
+        const body = page.locator('[data-project-mode]');
+        await visible(body, 'Project mode page');
+        const goLive = body.locator('[data-mode-switch-button]');
         await visible(goLive, 'Go live control');
         await expect
           .poll(() => goLive.isEnabled(), { timeout: 15_000 })
@@ -4653,13 +4825,13 @@ describe('dashboard visual', () => {
         await expect
           .poll(
             () =>
-              header.locator('[data-status-badge]').getAttribute('data-status'),
+              body.locator('[data-status-badge]').getAttribute('data-status'),
             { timeout: 15_000 },
           )
           .toBe('live');
         expect(await page.locator('.sheet[role="dialog"]').count()).toBe(0);
         await visible(
-          header.getByRole('button', { name: 'Switch to sandbox' }),
+          body.getByRole('button', { name: 'Switch to sandbox' }),
           'Switch to sandbox control after Go live',
         );
         expect(failures).toEqual([]);
@@ -4832,11 +5004,7 @@ describe('dashboard visual', () => {
           await page.locator('.sale', { hasText: 'stale-sandbox' }).count(),
         ).toBe(0);
         expect(await text(page.locator('.f-chip'))).toContain('default');
-        expect(
-          await page
-            .locator('[data-project-header] [data-status-badge]')
-            .getAttribute('data-status'),
-        ).toBe('live');
+        expect(await page.locator('[data-project-header]').count()).toBe(0);
 
         await page.locator('.f-chip').click();
         let sheet = page.locator('.sheet');
@@ -4877,11 +5045,6 @@ describe('dashboard visual', () => {
         await expect
           .poll(() => text(page.locator('.f-chip')), { timeout: 15_000 })
           .toContain('lab');
-        const sandboxChip = page.locator(
-          '[data-project-header] [data-status-badge]',
-        );
-        await visible(sandboxChip, 'sandbox project status badge');
-        expect(await sandboxChip.getAttribute('data-status')).toBe('sandbox');
         await expect
           .poll(
             () => page.locator('.sale', { hasText: 'sandbox-order' }).count(),
@@ -5045,11 +5208,6 @@ describe('dashboard visual', () => {
           expect(await button.innerText()).toContain('SANDBOX');
           await visible(page.locator('.orow').first(), `${width}px offers`);
           expect(await text(page.locator('.f-chip'))).toContain('default');
-          expect(
-            await page
-              .locator('[data-project-header] [data-status-badge]')
-              .getAttribute('data-status'),
-          ).toBe('sandbox');
 
           await button.click();
           await switcher.locator('[data-view-option="live"]').click();
@@ -5071,7 +5229,6 @@ describe('dashboard visual', () => {
               .getAttribute('aria-checked'),
           ).toBe('true');
           expect(await button.innerText()).toContain('LIVE');
-          expect(await page.locator('[data-project-header]').count()).toBe(0);
           expect(await page.locator('.f-main .orow').count()).toBe(0);
           expect(await text(page.locator('.f-chip'))).toContain('no project');
           const overflow = await page.evaluate(
@@ -5095,11 +5252,6 @@ describe('dashboard visual', () => {
             page.locator('.f-main .orow').first(),
             `${width}px offers after returning`,
           );
-          expect(
-            await page
-              .locator('[data-project-header] [data-status-badge]')
-              .getAttribute('data-status'),
-          ).toBe('sandbox');
           expect(written).toEqual([]);
           expect(failures).toEqual([]);
         } finally {
@@ -5132,7 +5284,6 @@ describe('dashboard visual', () => {
           back: 'disabled',
           parentHref: null,
         });
-        expect(await page.locator('[data-project-header]').count()).toBe(0);
         expect(await page.locator('.sale').count()).toBe(0);
         expect(await text(page.locator('.f-chip'))).toContain('no project');
         await emptySandbox.locator('[data-switch-view="live"]').click();
@@ -5226,11 +5377,7 @@ describe('dashboard visual', () => {
             .getAttribute('aria-checked'),
         ).toBe('true');
         expect(await text(page.locator('.f-chip'))).toContain('second');
-        expect(
-          await page
-            .locator('[data-project-header] [data-status-badge]')
-            .getAttribute('data-status'),
-        ).toBe('sandbox');
+        expect(await page.locator('[data-project-header]').count()).toBe(0);
         expect(await page.evaluate(() => localStorage.getItem('hb.view'))).toBe(
           'sandbox',
         );
@@ -7325,6 +7472,7 @@ describe('dashboard visual', () => {
               '.f-guide',
               '.env-button',
               '.f-chip',
+              '.f-messages',
               '.f-who',
               '.sale',
             ]) {
@@ -7424,7 +7572,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'lays out the project header with edge padding, spaced badges and a paused notice',
+    'lays out the Setup Project mode page with edge padding, spaced badges and a paused notice',
     { timeout: 120_000 },
     async () => {
       const paused = {
@@ -7441,25 +7589,31 @@ describe('dashboard visual', () => {
           browser!,
           width,
           origin,
-          '/offers',
+          '/setup/mode',
           { overrides: { '/v1/projects': [paused] } },
         );
         try {
-          const header = page.locator('[data-project-header]');
-          await visible(header, `${width}px project header`);
-          const pausedNotice = header.locator('[data-paused-notice]');
+          await expectTrail(
+            page,
+            'Back · Setup / Project mode',
+            `${width}px Project mode`,
+            { back: 'disabled', parentHref: '/setup' },
+          );
+          const section = page.locator('[data-project-mode]');
+          await visible(section, `${width}px Project mode page`);
+          const pausedNotice = section.locator('[data-paused-notice]');
           await visible(pausedNotice, `${width}px paused notice`);
           expect(
-            (await text(header.locator('.project-header-top')))
+            (await text(section.locator('.project-mode-top')))
               .replace(/\s+/g, ' ')
               .trim(),
           ).toBe('live switch to sandbox');
-          const onSaleText = await text(header.locator('[data-on-sale]'));
+          const onSaleText = await text(section.locator('[data-on-sale]'));
           expect(onSaleText).toContain('not selling — the plan is unpaid.');
           expect(await text(pausedNotice)).toContain(
             'selling is paused — the plan is unpaid.',
           );
-          const layout = await header.evaluate((node) => {
+          const layout = await section.evaluate((node) => {
             const box = (selector: string) => {
               const element = node.querySelector(selector);
               if (!element) return null;
@@ -7478,6 +7632,7 @@ describe('dashboard visual', () => {
               left: rect.left,
               right: rect.right,
               mainLeft: parent.left,
+              value: box('.v')!,
               badge: box('[data-status-badge]')!,
               switchControl: box('[data-mode-switch-button]')!,
               onSale: box('[data-on-sale]')!,
@@ -7485,21 +7640,21 @@ describe('dashboard visual', () => {
             };
           });
           const pad = width === 1280 ? 32 : 16;
-          expect(layout.paddingLeft, `${width}px header padding`).toBe(pad);
-          expect(layout.left, `${width}px header fills main`).toBeCloseTo(
+          expect(layout.paddingLeft, `${width}px section padding`).toBe(pad);
+          expect(layout.left, `${width}px section fills main`).toBeCloseTo(
             layout.mainLeft,
             1,
           );
           expect(layout.badge.left, `${width}px badge inset`).toBeCloseTo(
-            layout.mainLeft + pad,
+            layout.value.left,
             1,
           );
           expect(layout.onSale.left, `${width}px on-sale inset`).toBeCloseTo(
-            layout.mainLeft + pad,
+            layout.value.left,
             1,
           );
           expect(layout.paused.left, `${width}px paused inset`).toBeCloseTo(
-            layout.mainLeft + pad,
+            layout.value.left,
             1,
           );
           expect(
@@ -7523,7 +7678,7 @@ describe('dashboard visual', () => {
               () => document.documentElement.scrollWidth - window.innerWidth,
             ),
           ).toBeLessThanOrEqual(1);
-          await captureLocator(header, `project-header-${width}.png`);
+          await captureLocator(section, `project-mode-${width}.png`);
           expect(failures).toEqual([]);
         } finally {
           await page.context().close();

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { ProjectMode } from '@hummingbird/contracts';
 
 const useIsomorphicLayoutEffect =
@@ -28,11 +28,14 @@ const options: {
 export function ConsoleViewSwitch({
   view,
   onChange,
+  open,
+  onOpenChange,
 }: {
   view: ProjectMode;
   onChange: (next: ProjectMode) => void;
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -63,11 +66,11 @@ export function ConsoleViewSwitch({
     items.current[currentIndex]?.focus();
     window.addEventListener('resize', place);
     const onPointerDown = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!root.current?.contains(event.target as Node)) onOpenChange(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      setOpen(false);
+      onOpenChange(false);
       button.current?.focus();
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -77,10 +80,10 @@ export function ConsoleViewSwitch({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, currentIndex]);
+  }, [open, currentIndex, onOpenChange]);
 
   function choose(mode: ProjectMode) {
-    setOpen(false);
+    onOpenChange(false);
     button.current?.focus();
     if (mode !== view) onChange(mode);
   }
@@ -107,11 +110,11 @@ export function ConsoleViewSwitch({
         aria-controls={menuId}
         data-env-button
         ref={button}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => onOpenChange(!open)}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
           event.preventDefault();
-          if (!open) setOpen(true);
+          if (!open) onOpenChange(true);
           else {
             const index = currentIndex < 0 ? 0 : currentIndex;
             moveFocus(index, event.key === 'ArrowDown' ? 1 : -1);

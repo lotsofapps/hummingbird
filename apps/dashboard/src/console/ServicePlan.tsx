@@ -78,19 +78,6 @@ function planPriceMinor(tier: PaidServicePlanTier, blocks: number): number {
   return base + (tier === 'studio' ? blocks * extraBlockPriceMinor : 0);
 }
 
-export function ServicePlanBanner({ plan }: { plan: ServicePlanView | null }) {
-  if (!plan || plan.notices.length === 0) return null;
-  return (
-    <div className="splan-banner" role="status" data-service-plan-notices>
-      {plan.notices.map((notice) => (
-        <p key={notice.code} data-notice={notice.code}>
-          {notice.message}
-        </p>
-      ))}
-    </div>
-  );
-}
-
 export function ServicePlanSummary({
   plan,
   onChanged,

@@ -50,7 +50,7 @@ explanatory sentence by default, and leave a small mark that a person can open.
 
 ## What stays visible
 
-Never hide NOTICE, status, errors, or archive and consequence warnings.
+Never hide status, errors, or archive and consequence warnings. Plan and sign-in notices sit in the console Messages popover.
 
 `Removal is blocked while offers use a service.` stays visible.
 
@@ -281,7 +281,7 @@ These places also show always-visible explanation or hint text. The same quiet
 | Sale pane | One confirmed action… / Resend paid notice shows only… / No reissue, no revoke… | The first two hide behind `?` on the action. `No reissue, no revoke; the claim rules are final` stays visible: it is a consequence. |
 | Go live row | set up and test it; it cannot sell until it is live | Stays visible. Status. |
 | Service plan | pending change, period end, grace, upgrade and downgrade sentences | Stays visible. Status and billing consequence. |
-| Project mode switch | These offers stop selling immediately… | Stays visible. Consequence warning. |
+| Setup / Project mode switch | These offers stop selling immediately… | Stays visible. Consequence warning. |
 
 Offer edit, the new offer wizard, and the coupon sheet now use the quiet `?`
 like the rest; see [Converted HelpToggle screens](#converted-helptoggle-screens).

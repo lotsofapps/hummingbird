@@ -223,7 +223,7 @@ describe('project console', () => {
     expect(ready).not.toMatch(/<button[^>]*disabled[^>]*>Go live<\/button>/);
   });
 
-  it('explains every reason the header Go live switch is blocked', () => {
+  it('explains every reason the Project mode Go live switch is blocked', () => {
     expect(goLiveGate(null, 0)).toEqual({
       ready: false,
       reason: 'The service plan is unavailable.',

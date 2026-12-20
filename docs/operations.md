@@ -748,10 +748,10 @@ For one release the Creator API still reads the old name when the new one is
 absent and clears both names on logout (`legacyCookieNames` in
 `apps/creator-api/src/cookies.ts`), so a session or a sign-in started before
 the rename keeps working. During that release the dashboard shows the
-`SignInNotice` banner to a signed-in creator. The next release removes the
-fallback and asks every creator to sign in once; deploy that removal only
-after the banner has run for a release, because the banner is the notice that
-makes the one-time sign-out acceptable.
+`SignInNotice` message in the signed-in creator's top-bar Messages menu. The
+next release removes the fallback and asks every creator to sign in once;
+deploy that removal only after the message has run for a release, because the
+message is the notice that makes the one-time sign-out acceptable.
 
 ## Purchase cookie rename
 

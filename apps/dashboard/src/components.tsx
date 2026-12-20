@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import type { ProjectView, ServicePlanView } from '@hummingbird/contracts';
+import type { ProjectView } from '@hummingbird/contracts';
 import { statusLabel } from './console/consoleView';
-import { ProjectModeSwitch } from './console/ProjectModeSwitch';
 
 /**
  * The caption under a data heading that names the working project (§9.5).
@@ -40,21 +39,26 @@ export function ErrorBanner({ message }: { message: string }) {
   );
 }
 
+export const SIGN_IN_NOTICE_CODE = 'signin_notice';
+export const SIGN_IN_NOTICE_MESSAGE =
+  'Sign-in is changing. If you signed in before this update, the next update will ask you to sign in once more.';
+
 /**
  * Temporary: the fm_* cookie names are read for one release after the rename,
- * and the next release removes that fallback. This banner is the notice that
- * makes the one-time sign-out acceptable. Remove it with the fallback in
- * `apps/creator-api/src/cookies.ts`; see docs/operations.md.
+ * and the next release removes that fallback. This message is the notice that
+ * makes the one-time sign-out acceptable. It shows in the console Messages
+ * list. Remove it with the fallback in `apps/creator-api/src/cookies.ts`; see
+ * docs/operations.md.
  */
 export function SignInNotice() {
   return (
-    <div className="notice signin-notice" role="status" data-signin-notice>
-      <b>Notice</b>
-      <span>
-        Sign-in is changing. If you signed in before this update, the next
-        update will ask you to sign in once more.
-      </span>
-    </div>
+    <p
+      className="message-item"
+      data-notice={SIGN_IN_NOTICE_CODE}
+      data-signin-notice
+    >
+      {SIGN_IN_NOTICE_MESSAGE}
+    </p>
   );
 }
 
@@ -157,80 +161,5 @@ export function CopyValue({
           ? 'Copy failed'
           : label}
     </button>
-  );
-}
-
-/**
- * The project header: one status word for the project lifecycle, the status
- * switch control and one on-sale line. Plan or slot problems show as a paused
- * notice, never as a status.
- */
-export function ProjectHeader({
-  project,
-  navigate,
-  plan,
-  onChanged,
-}: {
-  project: ProjectView;
-  navigate: (next: string) => void;
-  plan: ServicePlanView | null;
-  onChanged: () => void;
-}) {
-  const onSale = project.on_sale;
-  const paused =
-    !onSale.on_sale &&
-    (onSale.reason_code === 'plan_unpaid' ||
-      onSale.reason_code === 'over_live_slots');
-  return (
-    <div className="project-header" data-project-header>
-      <div className="project-header-top">
-        <span
-          className="status-badge"
-          data-status-badge
-          data-status={project.status}
-        >
-          {statusLabel(project.status)}
-        </span>
-        <ProjectModeSwitch
-          project={project}
-          plan={plan}
-          onChanged={onChanged}
-        />
-      </div>
-      <p
-        className="on-sale-line"
-        data-on-sale={onSale.on_sale ? 'true' : 'false'}
-      >
-        {onSale.on_sale ? (
-          'On sale'
-        ) : (
-          <>
-            Not selling — {onSale.reason}{' '}
-            <a
-              href="/setup/project"
-              onClick={(event) => {
-                if (
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey ||
-                  event.button !== 0
-                )
-                  return;
-                event.preventDefault();
-                navigate('/setup/project');
-              }}
-            >
-              Settings
-            </a>
-          </>
-        )}
-      </p>
-      {paused && !onSale.on_sale ? (
-        <p className="paused-notice" role="status" data-paused-notice>
-          Selling is paused — {onSale.reason}
-        </p>
-      ) : null}
-    </div>
   );
 }

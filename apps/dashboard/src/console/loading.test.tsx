@@ -48,6 +48,10 @@ describe('console loading states', () => {
     expect(trailText(html)).toBe('Back · Sales');
     expect(html).toContain('Reading the console…');
     expect(html.match(/class="sk-row sk-sale"/g)).toHaveLength(5);
+    expect(html).not.toContain('data-project-header');
+    expect(html).not.toContain('signin-notice');
+    expect(html).not.toContain('splan-banner');
+    expect(html).not.toContain('data-service-plan-notices');
   });
 
   it.each([
@@ -65,6 +69,7 @@ describe('console loading states', () => {
     ],
     [{ place: 'setup', view: 'index' }, 'Back · Setup', null],
     [{ place: 'setup', view: 'project' }, 'Back · Setup / Project', '/setup'],
+    [{ place: 'setup', view: 'mode' }, 'Back · Setup / Project mode', '/setup'],
     [
       { place: 'setup', view: 'your-service' },
       'Back · Setup / Your service',
