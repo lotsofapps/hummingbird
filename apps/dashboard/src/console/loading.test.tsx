@@ -1,8 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Loading } from '../components';
+import { SignIn } from '../SignIn';
 import { Console } from './Console';
+import type { Route } from '../route';
 import { DoneNote, ErrorNote, LoadingNote, RefreshStatus } from './ui';
+
+function trailHtml(html: string): string {
+  return (
+    html.match(/<div class="trail offer-trail">[\s\S]*?<\/div>/)?.[0] ?? ''
+  );
+}
+
+function trailText(html: string): string {
+  return trailHtml(html)
+    .replace(/<svg[\s\S]*?<\/svg>/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 describe('console loading states', () => {
   it('renders the rail beside main while the session is pending', () => {
@@ -24,12 +40,87 @@ describe('console loading states', () => {
     );
     expect(body).toMatch(/^class="f-body"><nav class="f-rail"/);
     expect(body).toContain('<main class="f-main">');
-    expect(body).not.toContain('<button');
+    expect(body).toContain('class="trail offer-trail"');
+    expect(body).toMatch(/class="trail-back"[^>]*disabled/);
     expect(body).not.toContain('f-back');
     expect(body).toMatch(/href="\/sales" class="on"/);
     expect(html).toContain('class="head band-sales"');
+    expect(trailText(html)).toBe('Back · Sales');
     expect(html).toContain('Reading the console…');
     expect(html.match(/class="sk-row sk-sale"/g)).toHaveLength(5);
+  });
+
+  it.each([
+    [{ place: 'sales' }, 'Back · Sales', null],
+    [{ place: 'offers', view: { kind: 'index' } }, 'Back · Offers', null],
+    [
+      { place: 'offers', view: { kind: 'plans' } },
+      'Back · Offers / Plans',
+      '/offers',
+    ],
+    [
+      { place: 'offers', view: { kind: 'offer', id: 'item_1' } },
+      'Back · Offers / item_1',
+      '/offers',
+    ],
+    [{ place: 'setup', view: 'index' }, 'Back · Setup', null],
+    [{ place: 'setup', view: 'project' }, 'Back · Setup / Project', '/setup'],
+    [
+      { place: 'setup', view: 'your-service' },
+      'Back · Setup / Your service',
+      '/setup',
+    ],
+    [
+      { place: 'setup', view: 'server-keys' },
+      'Back · Setup / Server keys',
+      '/setup',
+    ],
+    [{ place: 'setup', view: 'activity' }, 'Back · Setup / Activity', '/setup'],
+  ] as [Route, string, string | null][])(
+    'shows the Back trail while the session loads for %j',
+    (route, expected, parentHref) => {
+      vi.stubGlobal('localStorage', {
+        getItem: () => null,
+        setItem: () => undefined,
+      });
+      const html = renderToStaticMarkup(
+        <Console
+          route={route}
+          search=""
+          navigate={() => undefined}
+          canGoBack={false}
+        />,
+      );
+      expect(trailText(html)).toBe(expected);
+      expect(trailHtml(html)).toMatch(/class="trail-back"[^>]*disabled/);
+      const link = trailHtml(html).match(/<a href="([^"]+)"/);
+      expect(link?.[1] ?? null).toBe(parentHref);
+    },
+  );
+
+  it('enables Back when the console has a previous page', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => undefined,
+    });
+    const html = renderToStaticMarkup(
+      <Console
+        route={{ place: 'offers', view: { kind: 'index' } }}
+        search=""
+        navigate={() => undefined}
+        canGoBack={true}
+      />,
+    );
+    expect(trailText(html)).toBe('Back · Offers');
+    expect(html).not.toMatch(/class="trail-back"[^>]*disabled/);
+  });
+
+  it('leaves the sign-in page without a Back trail', () => {
+    const html = renderToStaticMarkup(<SignIn />);
+    expect(html).toContain('class="head band-login"');
+    expect(html).not.toContain('class="trail');
+    expect(html).not.toContain('trail-back');
+    expect(html).not.toContain('>Back<');
   });
 
   it('shows a status word with a hidden skeleton for the page layout', () => {

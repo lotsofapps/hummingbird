@@ -11,7 +11,13 @@ import { api } from '../api';
 import { formatDuration, formatMoney, pluralize } from '../format';
 import { useRemote } from '../useRemote';
 import { OfferWizard } from './OfferWizard';
-import { EmptyNote, ErrorNote, LoadingNote, RefreshStatus } from './ui';
+import {
+  BackTrail,
+  EmptyNote,
+  ErrorNote,
+  LoadingNote,
+  RefreshStatus,
+} from './ui';
 
 type OffersData = {
   items: ItemView[];
@@ -158,6 +164,7 @@ export function OffersPage({
 
   const header = (
     <div className="head band-offers">
+      <BackTrail current="Offers" navigate={navigate} />
       <h2>Offers</h2>
     </div>
   );

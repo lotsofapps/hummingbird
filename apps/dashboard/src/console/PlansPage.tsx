@@ -15,6 +15,7 @@ import {
 } from '../format';
 import { useRemote } from '../useRemote';
 import {
+  BackTrail,
   dayLabel,
   ErrorNote,
   Field,
@@ -742,19 +743,11 @@ export function PlansPage({
 
   const header = (
     <div className="head band-plans">
-      <div className="trail">
-        <a
-          href="/offers"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/offers');
-          }}
-        >
-          Offers
-        </a>
-        <span className="sep">/</span>
-        <span className="now">Plans</span>
-      </div>
+      <BackTrail
+        parent={{ label: 'Offers', href: '/offers' }}
+        current="Plans"
+        navigate={navigate}
+      />
       <h2>Plans</h2>
     </div>
   );

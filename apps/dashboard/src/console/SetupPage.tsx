@@ -20,6 +20,7 @@ import { statusLabel } from './consoleView';
 import { EndpointSheet, ServiceSheet } from './SetupSheets';
 import { PromoteProjectControl } from './ServicePlan';
 import {
+  BackTrail,
   clock,
   dayLabel,
   DoneNote,
@@ -48,19 +49,11 @@ function SectionHead({
 }) {
   return (
     <div className={`head ${band}`}>
-      <div className="trail">
-        <a
-          href="/setup"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup');
-          }}
-        >
-          Setup
-        </a>
-        <span className="sep">/</span>
-        <span className="now">{now}</span>
-      </div>
+      <BackTrail
+        parent={{ label: 'Setup', href: '/setup' }}
+        current={now}
+        navigate={navigate}
+      />
       <h2>{title}</h2>
     </div>
   );
@@ -87,6 +80,7 @@ function SetupIndex({
 
   const header = (
     <div className="head band-setup">
+      <BackTrail current="Setup" navigate={navigate} />
       <h2>Setup</h2>
     </div>
   );

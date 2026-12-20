@@ -21,6 +21,7 @@ import { api } from '../api';
 import { buyLink, formatMoney, majorToMinor, shortId } from '../format';
 import { useRemote } from '../useRemote';
 import {
+  BackTrail,
   CopyLink,
   ErrorNote,
   Field,
@@ -700,6 +701,7 @@ export function SalesPage({
 
   const header = (
     <div className="head band-sales">
+      <BackTrail current="Sales" navigate={navigate} />
       <h2>Sales</h2>
     </div>
   );
