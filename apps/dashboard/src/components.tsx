@@ -32,15 +32,6 @@ export function TableWrap({ children }: { children: ReactNode }) {
   return <div className="table-wrap">{children}</div>;
 }
 
-/** The punk wordmark: a watermark only, never information, never a link. */
-export function Ghost({ children }: { children: ReactNode }) {
-  return (
-    <span className="ghost" aria-hidden="true">
-      {children}
-    </span>
-  );
-}
-
 export function ErrorBanner({ message }: { message: string }) {
   return (
     <div className="error" role="alert">
