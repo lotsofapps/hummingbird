@@ -862,7 +862,7 @@
   padding: 26px 28px 28px;
   align-self: start;
 }
-.hb .entry-lab, .hb .entry-side .slab, .hb .cardlab {
+.hb .cardlab {
   font-family: var(--hb-mono); font-size: 13px;
   letter-spacing: .16em; text-transform: uppercase; color: var(--hb-muted);
 }
@@ -872,7 +872,6 @@
   letter-spacing: -.01em; color: var(--hb-ink);
   text-transform: none;
 }
-.hb .entry-sub { margin: 6px 0 0; font-size: 15px; line-height: 1.45; color: var(--hb-ink-2); }
 .hb .entry-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 22px; }
 .hb .entry-fine {
   margin: 18px 0 0; padding-top: 12px;
@@ -920,9 +919,6 @@
     linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
   mask-composite: intersect;
 }
-.hb .entry-side .sect { grid-template-columns: 34% 1fr; }
-.hb .entry-side .msg { font-family: var(--hb-ui); font-weight: 400; font-size: 14px; line-height: 1.45; color: var(--hb-ink-2); }
-.hb .entry-note { margin: 14px 0 0; padding: 0; border: 0; font-size: 14px; line-height: 1.5; color: var(--hb-ink-2); }
 /* ---------- buyer preview, money, first run ---------- */
 .hb .pv {
   margin: 16px 0 0;
@@ -1262,7 +1258,6 @@
 .hb .o-top { display: flex; flex-direction: column; gap: 16px; padding: 16px; }
 .hb .price .n { font-size: 48px; }
 .hb .kv, .hb .sect { grid-template-columns: 1fr; gap: 3px; padding: 12px 16px; }
-.hb .entry-side .sect { grid-template-columns: 1fr; }
 .hb .shead, .hb .grouplab, .hb .empty, .hb .api .note, .hb .note, .hb .pnote, .hb .planhint, .hb .lead, .hb .listacts, .hb .money, .hb .danger, .hb .conn, .hb .firstcard { padding-left: 16px; padding-right: 16px; }
 .hb .firstcard { margin: 12px 16px 0; }
 .hb .callout { margin: 12px 16px; }

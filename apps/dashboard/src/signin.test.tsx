@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SignInOptions } from './App';
+import { graphicStillTime, mountSignInGraphic } from './signin/graphic';
 
 const oidc = {
   id: 'oidc',
@@ -90,5 +91,91 @@ describe('dashboard sign-in options', () => {
     expect(refused).not.toContain('Sign in with OIDC');
     expect(refused).not.toContain('Callback messages');
     expect(refused).toContain('class="signin-graphic"');
+  });
+});
+
+class FakeNode {
+  attrs = new Map<string, string>();
+  children: FakeNode[] = [];
+  style: Record<string, string> = {};
+  constructor(readonly name: string) {}
+
+  setAttribute(name: string, value: string) {
+    this.attrs.set(name, value);
+  }
+
+  appendChild(child: FakeNode) {
+    this.children.push(child);
+    return child;
+  }
+
+  replaceChildren(...nodes: FakeNode[]) {
+    this.children = nodes;
+  }
+
+  serialize(): string {
+    const attrs = [...this.attrs.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, value]) => `${name}=${JSON.stringify(value)}`)
+      .join(' ');
+    const inner = this.children.map((child) => child.serialize()).join('');
+    return `<${this.name} ${attrs}>${inner}</${this.name}>`;
+  }
+}
+
+describe('dashboard sign-in world-map graphic', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('uses design tokens and loops every 16 s', () => {
+    vi.stubGlobal('document', {
+      createElementNS: (_ns: string, name: string) => new FakeNode(name),
+    });
+    const host = new FakeNode('div');
+    const graphic = mountSignInGraphic(
+      host as unknown as HTMLElement,
+      false,
+      'map-desktop',
+    );
+    const svg = host.children[0]!;
+    expect(svg.attrs.get('aria-hidden')).toBe('true');
+    expect(host.style.aspectRatio).toBe('544 / 236');
+    const markup = svg.serialize();
+    expect(markup).toContain('var(--hb-ink)');
+    expect(markup).toContain('var(--hb-orange)');
+    expect(markup).toContain('var(--hb-muted)');
+    expect(markup).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+
+    const snap = (t: number) => {
+      graphic.update(t);
+      return svg.serialize();
+    };
+    expect(graphicStillTime(false)).toBe(3.5);
+    expect(graphicStillTime(true)).toBe(3.5);
+    expect(snap(graphicStillTime(false))).not.toBe(snap(0));
+    expect(snap(18)).toBe(snap(2));
+    expect(snap(2)).not.toBe(snap(10));
+    expect(snap(16)).toBe(snap(0));
+  });
+
+  it('keeps the 16 s loop on the phone layout', () => {
+    vi.stubGlobal('document', {
+      createElementNS: (_ns: string, name: string) => new FakeNode(name),
+    });
+    const host = new FakeNode('div');
+    const graphic = mountSignInGraphic(
+      host as unknown as HTMLElement,
+      true,
+      'map-phone',
+    );
+    const svg = host.children[0]!;
+    expect(host.style.aspectRatio).toBe('388 / 156');
+    const snap = (t: number) => {
+      graphic.update(t);
+      return svg.serialize();
+    };
+    expect(snap(18)).toBe(snap(2));
+    expect(snap(2)).not.toBe(snap(10));
   });
 });

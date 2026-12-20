@@ -2,8 +2,9 @@ import geoDesktop from './geo-desktop.json';
 import geoPhone from './geo-phone.json';
 
 const NS = 'http://www.w3.org/2000/svg';
-const INK = '#191a1b';
-const ORANGE = '#f26b21';
+const INK = 'var(--hb-ink)';
+const ORANGE = 'var(--hb-orange)';
+const MUTED = 'var(--hb-muted)';
 
 type Point = [number, number];
 
@@ -56,9 +57,9 @@ const DESKTOP: GraphicLayout = {
   traceLeadW: 2.05,
   traceLen: 140,
   still: 3.5,
-  flowColor: '#9a9384',
+  flowColor: MUTED,
   flowDash: '5 6',
-  coastColor: '#5c574c',
+  coastColor: MUTED,
   outOp: 0.62,
   retOp: 0.74,
   outHaloOp: 0.06,
@@ -81,9 +82,9 @@ const PHONE: GraphicLayout = {
   traceLeadW: 1.7,
   traceLen: 96,
   still: 3.5,
-  flowColor: '#9a9384',
+  flowColor: MUTED,
   flowDash: '3.5 4.5',
-  coastColor: '#5c574c',
+  coastColor: MUTED,
   outOp: 0.62,
   retOp: 0.74,
   outHaloOp: 0.06,
