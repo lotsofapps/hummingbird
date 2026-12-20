@@ -1,4 +1,4 @@
-<!-- specs:locked:lockup 2026-12-21 type=system-design -->
+<!-- specs:locked:66c3e8f 2026-12-21 type=system-design -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md
