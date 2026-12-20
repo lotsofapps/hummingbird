@@ -72,8 +72,14 @@ function useSession() {
 function useProjects(enabled: boolean) {
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [loading, setLoading] = useState(enabled);
+  const [active, setActive] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+
+  if (active !== enabled) {
+    setActive(enabled);
+    setLoading(enabled);
+  }
 
   useEffect(() => {
     if (!enabled) return;

@@ -1,4 +1,4 @@
-<!-- design:locked:66c3e8f 2026-12-21 -->
+<!-- design:locked:lockup 2026-12-21 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -102,8 +102,8 @@ Orange is the active filter, the primary button, and the attention count.
   next row.
 - Offers, Plans, Offer, Activity and Server keys: primary actions, summary counts and the
   buy link sit in this deck.
-- Setup index and Project have no page-level controls. They omit the deck, so the band meets
-  the paper with no empty dark strip.
+- Setup index, Project and Project mode have no page-level controls. They omit the deck, so
+  the band meets the paper with no empty dark strip.
 
 ## Type
 
@@ -324,5 +324,5 @@ used for type.
   (`<!-- design:locked:5faa124 2026-12-20 -->`).
 - Re-locked again on 2026-12-21 to drop the system notice above the band, add the top-bar
   Messages popover, and open every console page with its trail and title first
-  (`<!-- design:locked:66c3e8f 2026-12-21 -->`).
+  (`<!-- design:locked:lockup 2026-12-21 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

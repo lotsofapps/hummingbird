@@ -7593,14 +7593,14 @@ describe('dashboard visual', () => {
           { overrides: { '/v1/projects': [paused] } },
         );
         try {
+          const section = page.locator('[data-project-mode]');
+          await visible(section, `${width}px Project mode page`);
           await expectTrail(
             page,
             'Back · Setup / Project mode',
             `${width}px Project mode`,
             { back: 'disabled', parentHref: '/setup' },
           );
-          const section = page.locator('[data-project-mode]');
-          await visible(section, `${width}px Project mode page`);
           const pausedNotice = section.locator('[data-paused-notice]');
           await visible(pausedNotice, `${width}px paused notice`);
           expect(
