@@ -1,4 +1,4 @@
-<!-- design:locked:98839b6 2026-12-20 -->
+<!-- design:locked:5faa124 2026-12-20 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -68,8 +68,18 @@ The three words, always in this order: **Sales**, **Offers**, **Setup**.
   configured. Ask the platform operator.` and offers no action.
 - A returning creator lands on Sales. A new creator lands on Sales with the name-project card
   first. Sales opens in both cases.
-- The entry has no rail, no trail, no sheet and no pane; its band is the page title. The entry,
-  its handoff, its four callback errors and the no-provider state are drawn in `login.html`.
+- The entry is a compact paper card, not a page title band: the sign-in page has no rail, no
+  trail, no notice, no sheet and no pane. The card holds the alert when present, the heading
+  `Sell a plan. We keep the books.`, one action per complete provider and the state fine
+  print. The mono `Creator console` label, the second sentence line and the default identity
+  note are removed; the refused, no-provider and handoff messages stay.
+- A decorative world-map graphic sits beside the card at desktop and below it at 760 and
+  below. It is hidden from assistive technology, carries no text, state or action, and uses
+  only kit tokens. Its map trace loops every 16 s; under reduced motion it rests on one
+  still frame.
+- The entry, its handoff, its four callback errors and the no-provider state are drawn in the
+  dashboard; their screenshots are in `docs/evidence/dashboard-sign-in/`. `design/login.html`
+  is the earlier kit drawing and does not show the compact card or the world-map graphic.
 
 ## The login landing
 
@@ -352,6 +362,9 @@ A new creator sees:
 - Re-locked again on 2026-12-20 to put the `← Back` trail on every console page except
   sign-in, as `Sales`, `Offers`, `Offers / <slug>`, `Offers / Plans`, `Setup` and
   `Setup / <page>` (`<!-- design:locked:98839b6 2026-12-20 -->`).
+- Re-locked again on 2026-12-20 to the compact sign-in card with the decorative world-map
+  graphic, without the band title, mono card label, default copy or side block lists
+  (`<!-- design:locked:5faa124 2026-12-20 -->`).
 - Structure A stands: the project is a header switch. B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
   Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.

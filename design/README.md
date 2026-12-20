@@ -1,4 +1,4 @@
-<!-- design:locked:a8c6e58 2026-12-20 -->
+<!-- design:locked:5faa124 2026-12-20 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -24,7 +24,7 @@ locked documents point at it and carry the lock.
 - `app-icon.svg` — the app mark: the approved designer hummingbird silhouette alone, one flat ink `#191a1b`, on a transparent background; no tile, disc, ring, ticks, grid or gradient. `app-icon-maskable.svg` is the same shape scaled for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `hummingbird-shape.svg` — the raw bird shape, separate from the locked app icon: no background, `currentColor`, cropped to the bird. `hummingbird-shape-4096.png` is the same shape at 3704×4096, transparent, ink `#191a1b`.
 - `sales.html`, `offers.html`, `offer.html`, `plans.html`, `setup.html`, `project.html`, `your-service.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
-- `login.html` — the sign-in entry: the provider set, the handoff, the four callback errors, the no-provider line and the Sales landing. No rail, no trail, no pane.
+- `login.html` — the earlier kit drawing of the sign-in entry: the provider set, the handoff, the four callback errors, the no-provider line and the Sales landing. The shipped sign-in is now the compact card with the decorative world-map graphic described in `ux.md` and `design-system.md`; its screenshots are in `docs/evidence/dashboard-sign-in/`.
 - `mock-sales.html` — the proposed login landing: returning and new creator, two states on one page. It uses the kit's tokens and components; it is a mock, not a locked page.
 - `mock-offers.html` — the Offers concept: the index, one live offer, and a plan sheet with a version-change confirm over Plans. Same kit; a mock, not a locked page.
 - `mock-setup.html` — the Setup concept: the index and Project. Same kit; a mock, not a locked page.
@@ -40,7 +40,7 @@ Open `index.html` in a browser to see the pack.
 
 - A page is a `.frame` on a `.hb-page`; inside it, the header (`.f-top`), then `.f-body` with `.f-rail` and `.f-main`. The main column is notice, orange band, optional dark deck, then flush paper.
 - Type is in pixels with a 13 px floor. Do not use container units for type, and do not set anything under 13 px.
-- Every colour comes from `tokens.css`. Do not write a hex value into a page.
+- Every colour comes from `tokens.css`, including the sign-in world-map graphic (`--hb-ink`, `--hb-orange`, `--hb-muted`). Do not write a hex value into a page or script.
 - An icon is `<svg class="ic ic-16"><use href="#i-sales"/></svg>` against the inlined sprite, always beside its word. Never alone, never instead of the word.
 - One term, one icon. A term that is not in `ux.md` gets no icon until that map changes.
 
@@ -91,6 +91,9 @@ Open `index.html` in a browser to see the pack.
 - Re-locked on 2026-12-20 to move the offer edit, new offer wizard, and coupon
   sheet from the old HelpToggle to the quiet `?`, as recorded in
   `explanations.md` (`<!-- design:locked:a8c6e58 2026-12-20 -->`).
+- Re-locked on 2026-12-20 to the compact sign-in card with the decorative world-map
+  graphic; the earlier `login.html` drawing is no longer the sign-in reference
+  (`<!-- design:locked:5faa124 2026-12-20 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

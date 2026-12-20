@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, type SignInProvider } from './api';
-import { SignInNotice } from './components';
+import { SignInGraphic } from './signin/SignInGraphic';
 
 const signInErrors: Record<string, string> = {
   invalid_request:
@@ -23,176 +23,6 @@ function readCallbackError(): CallbackError | null {
     code,
     message: signInErrors[code] ?? 'Sign-in failed. Please try again.',
   };
-}
-
-/** The kit's provider set: the app registry has these two groups. */
-const knownProviders = [
-  { id: 'oidc', label: 'OIDC', note: 'issuer, client id and secret' },
-  { id: 'github', label: 'GitHub', note: 'client id and secret' },
-] as const;
-
-function Side({
-  slab,
-  note,
-  children,
-}: {
-  slab: string;
-  note: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <aside className="entry-side">
-      <div className="slab">{slab}</div>
-      {children}
-      <p className="entry-note">{note}</p>
-    </aside>
-  );
-}
-
-function EntrySide() {
-  return (
-    <Side
-      slab="What this console is"
-      note="No dashboard, no buyer account. Sales opens after sign-in."
-    >
-      <div className="sect first">
-        <div className="k">Sell</div>
-        <div className="v">
-          Plans and offers <span className="mut">one buy link per offer</span>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Watch</div>
-        <div className="v">
-          Sales and access{' '}
-          <span className="mut">paid, code issued, in use</span>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Fix</div>
-        <div className="v">
-          The one stuck sale <span className="mut">one action in the pane</span>
-        </div>
-      </div>
-    </Side>
-  );
-}
-
-function ProviderSetSide({
-  providers,
-}: {
-  providers: readonly SignInProvider[];
-}) {
-  const enabled = new Map(providers.map((provider) => [provider.id, provider]));
-  const rows = [
-    ...providers.map((provider) => ({
-      id: provider.id,
-      label: provider.label,
-      note:
-        knownProviders.find((known) => known.id === provider.id)?.note ??
-        'credentials complete',
-      complete: true,
-    })),
-    ...knownProviders
-      .filter((known) => !enabled.has(known.id))
-      .map((known) => ({ ...known, complete: false })),
-  ];
-  return (
-    <Side
-      slab="Provider set"
-      note="The registry adds one button per complete group. A partial group is skipped and named in a startup warning."
-    >
-      {rows.map((row, index) => (
-        <div className={index === 0 ? 'sect first' : 'sect'} key={row.id}>
-          <div className="k">{row.label}</div>
-          <div className="v">
-            {row.complete ? 'complete' : 'absent'}{' '}
-            <span className="mut">
-              {row.complete ? row.note : 'credentials incomplete; no route'}
-            </span>
-          </div>
-        </div>
-      ))}
-    </Side>
-  );
-}
-
-function HandoffSide() {
-  return (
-    <Side
-      slab="What happens next"
-      note="The session cookie is server-managed. No provider token and no creator key is stored in the browser."
-    >
-      <div className="sect first">
-        <div className="k">Now</div>
-        <div className="v">
-          The provider signs you in{' '}
-          <span className="mut">this console waits</span>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Then</div>
-        <div className="v">
-          The callback sets a session{' '}
-          <span className="mut">Secure · HttpOnly · SameSite</span>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">After</div>
-        <div className="v">
-          Sales opens <span className="mut">first run names the project</span>
-        </div>
-      </div>
-    </Side>
-  );
-}
-
-function CallbackSide() {
-  return (
-    <Side
-      slab="Callback messages"
-      note="An unprovisioned or unverified identity is refused with no session. The operator provisions the creator; identities that present its verified email link to it."
-    >
-      {Object.entries(signInErrors).map(([code, message], index) => (
-        <div className={index === 0 ? 'sect first' : 'sect'} key={code}>
-          <div className="k">{code}</div>
-          <div className="v">
-            <span className="msg">{message}</span>
-          </div>
-        </div>
-      ))}
-    </Side>
-  );
-}
-
-function MissingSide() {
-  return (
-    <Side
-      slab="What is missing"
-      note="A partial group refuses startup. A complete group adds its button on the next load."
-    >
-      <div className="sect first">
-        <div className="k">OIDC</div>
-        <div className="v">
-          issuer, client id, secret{' '}
-          <span className="mut">all three or none</span>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">GitHub</div>
-        <div className="v">
-          client id and secret <span className="mut">both or none</span>
-        </div>
-      </div>
-      <div className="sect">
-        <div className="k">Session</div>
-        <div className="v">
-          key and two URLs{' '}
-          <span className="mut">required with any provider</span>
-        </div>
-      </div>
-    </Side>
-  );
 }
 
 /**
@@ -291,14 +121,14 @@ export function SignInOptions({
   if (refused) {
     alert = (
       <div className="entry-alert">
-        <div className="xlab">Sign-in error</div>
+        <h2 className="xlab">Sign-in error</h2>
         <p className="xmsg">{callbackError.message}</p>
       </div>
     );
   } else if (notConfigured) {
     alert = (
       <div className="entry-alert">
-        <div className="xlab">No provider</div>
+        <h2 className="xlab">No provider</h2>
         <p className="xmsg">
           Sign-in is not configured. Ask the platform operator.
         </p>
@@ -307,13 +137,13 @@ export function SignInOptions({
   } else if (error) {
     alert = (
       <div className="entry-alert">
-        <div className="xlab">Sign-in error</div>
+        <h2 className="xlab">Sign-in error</h2>
         <p className="xmsg">{error}</p>
       </div>
     );
   }
 
-  let fine: ReactNode;
+  let fine: ReactNode = null;
   if (refused) {
     fine = (
       <p className="entry-fine">
@@ -335,26 +165,7 @@ export function SignInOptions({
         is at the provider. Nothing is typed in this console.
       </p>
     );
-  } else {
-    fine = (
-      <p className="entry-fine">
-        One creator may link several identities when each presents the same
-        verified email. The platform operator provisions the creator; signing in
-        does not create an account.
-        {providers !== null && providers.length > 1
-          ? ' The provider keeps the password, so this console never sees one.'
-          : ''}
-      </p>
-    );
   }
-
-  let side: ReactNode;
-  if (refused) side = <CallbackSide />;
-  else if (notConfigured) side = <MissingSide />;
-  else if (handoff) side = <HandoffSide />;
-  else if (providers?.length === 1)
-    side = <ProviderSetSide providers={providers} />;
-  else side = <EntrySide />;
 
   const showIntro = !refused && !notConfigured;
 
@@ -373,28 +184,18 @@ export function SignInOptions({
             </a>
           </div>
           <main className="f-main entry-main">
-            <SignInNotice />
-            <div className="head band-login">
-              <h2>Sign in</h2>
-            </div>
             <div className="entry-grid">
               <div className="entry-card">
-                <div className="entry-lab">Creator console</div>
                 {alert}
                 {showIntro ? (
-                  <>
-                    <p className="entry-lede">
-                      Sell a plan. We keep the books.
-                    </p>
-                    <p className="entry-sub">
-                      Orders, claims and usage in one quiet place.
-                    </p>
-                  </>
+                  <h2 className="entry-lede">
+                    Sell a plan. We keep the books.
+                  </h2>
                 ) : null}
                 {actions ? <div className="entry-acts">{actions}</div> : null}
                 {fine}
               </div>
-              {side}
+              <SignInGraphic />
             </div>
           </main>
         </div>

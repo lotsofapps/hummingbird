@@ -1,4 +1,4 @@
-<!-- design:locked:98839b6 2026-12-20 -->
+<!-- design:locked:5faa124 2026-12-20 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -131,8 +131,9 @@ used for type.
   band, including the three Places (`← Back · Sales`, `← Back · Offers`, `← Back · Setup`)
   and child pages like `← Back · Offers / <slug>`, `← Back · Offers / Plans` and
   `← Back · Setup / <page>`. Loading, error, empty and no-project heads use the same trail.
-- The sign-in page has no rail and no trail. Its band sits under the notice; the entry is
-  two columns at desktop and one at 760 and below.
+- The sign-in page has no rail, no trail, no notice and no band. Its paper column holds a
+  compact card (content up to 440 px wide) beside the decorative world-map graphic at
+  desktop, stacked in one column at 760 and below.
 - Breakpoint at `760px` (tablet and phone): the rail becomes one scrolling row of tabs under
   the wordmark, the current place kept as the orange block with an ink bottom edge. The sale
   table keeps offer, amount, time and stage. Facts and section rows stack. Nothing is clipped
@@ -178,10 +179,17 @@ used for type.
   are named before `Confirm`.
 - **Offer head** (`.o-name`, `.price`): Anton name and price, outline state chip, mono facts,
   paper money sheet. The buy link is a pane of its own.
-- **Sign-in entry** (`.entry-card`, `.entry-*`): a paper card with a mono label, one sentence
-  line, one action per enabled provider, and the operator-linked identity note. A second
-  provider is a quiet outlined action, never a second orange fill. The side block lists the
-  three jobs or the provider set; it is not a pane.
+- **Sign-in entry** (`.entry-main`, `.entry-grid`, `.entry-card`, `.entry-*`): a compact
+  paper card with a 1 px ink border and square corners, content up to 440 px wide, on the
+  paper column.
+  It holds the alert when present, the `Sell a plan. We keep the books.` heading, one action
+  per enabled provider and the state fine print. A second provider is a quiet outlined
+  action, never a second orange fill. The mono card label, second sentence line, default
+  identity note and side block lists are removed; the refused, no-provider and handoff
+  messages stay. Beside the card sits the decorative world-map graphic (`.entry-side`,
+  `.signin-graphic`): an inline SVG drawn with `--hb-ink`, `--hb-orange` and `--hb-muted`,
+  hidden from assistive technology, with a 16 s trace loop and one still frame under reduced
+  motion. At 760 and below it stacks under the card.
 - **Sections and rows** (`.sect`, `.srow`): label column in mono, value in condensed; whole row
   is the link where it navigates.
 - **Stamps**: `CODE ISSUED`, `IN USE`, `LIVE` and `ACTIVE` are solid charcoal-2 with cream text
@@ -237,8 +245,8 @@ used for type.
 - Tap targets on mobile are at least 40 px high (rail links 44 px, buttons 38 px with the
   row padding around them).
 - No text under 13 px. Placeholder text meets the same floor and stays inside its field.
-- Reduced motion: travel becomes a 120 ms crossfade; skeleton bones, status marks and busy
-  spinners rest; layout does not move.
+- Reduced motion: travel becomes a 120 ms crossfade; skeleton bones, status marks, busy
+  spinners and the sign-in world-map trace rest; layout does not move.
 
 ## Verification
 
@@ -251,6 +259,9 @@ used for type.
   the shipped height: [`docs/evidence/header-band/`](../docs/evidence/header-band/).
 - Every sign-in state was rendered at 1280 and 390 on 2026-12-11 and checked for overflow,
   overlap and contrast: [`docs/evidence/design-kit-login/`](../docs/evidence/design-kit-login/).
+- The compact sign-in card and world-map graphic were rendered at 1280 and 390 on 2026-12-20
+  and checked for overflow, overlap and contrast:
+  [`docs/evidence/dashboard-sign-in/`](../docs/evidence/dashboard-sign-in/).
 - The app icon was rendered at 16, 32, 64, 180, 192 and 512, and compared before and after:
   [`1280-before-after.png`](../docs/evidence/design-kit-app-icon-designer/1280-before-after.png)
   and [`1280-on-cream-and-charcoal.png`](../docs/evidence/design-kit-app-icon-designer/1280-on-cream-and-charcoal.png).
@@ -262,8 +273,11 @@ used for type.
 - No dark/light switch: the console is one fixed surface, charcoal and cream.
 - Sign-in has two methods only: OIDC and GitHub OAuth. There is no email or code-entry screen;
   the provider holds the credential. The entry, its handoff, its four callback errors and the
-  no-provider state are in `login.html`.
+  no-provider state are drawn in the dashboard and its screenshots in
+  `docs/evidence/dashboard-sign-in/`; `design/login.html` is the earlier kit drawing.
 - No new colour, radius, type family or icon enters the kit without a change to this document.
+  The sign-in world-map graphic adds no colour: it uses only `--hb-ink`, `--hb-orange` and
+  `--hb-muted` and their opacities.
 - The buyer access page is designed and locked elsewhere; it inherits these tokens.
 
 ---
@@ -299,4 +313,7 @@ used for type.
   sign-in, including Places and loading, error, empty and no-project heads, with Back
   disabled on a first page
   (`<!-- design:locked:98839b6 2026-12-20 -->`).
+- Re-locked again on 2026-12-20 to the compact sign-in card with the decorative world-map
+  graphic, without the band title, mono card label, default copy or side block lists
+  (`<!-- design:locked:5faa124 2026-12-20 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

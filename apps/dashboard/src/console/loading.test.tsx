@@ -117,7 +117,8 @@ describe('console loading states', () => {
 
   it('leaves the sign-in page without a Back trail', () => {
     const html = renderToStaticMarkup(<SignIn />);
-    expect(html).toContain('class="head band-login"');
+    expect(html).toContain('class="entry-card"');
+    expect(html).not.toContain('class="head');
     expect(html).not.toContain('class="trail');
     expect(html).not.toContain('trail-back');
     expect(html).not.toContain('>Back<');
