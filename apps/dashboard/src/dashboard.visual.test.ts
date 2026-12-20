@@ -7307,6 +7307,9 @@ describe('dashboard visual', () => {
             offer.page.locator('.o-name, .head h2').first(),
             'offer',
           );
+          // Wait for the loaded offer: the loading head's trail is swapped
+          // out, and reading the old link gives empty outline styles.
+          await visible(offer.page.locator('.counts'), 'offer counts');
           if (width === 1280) {
             const trailTarget = offer.page.locator('.trail a').first();
             const trail = await trailTarget.evaluate((node) => {
