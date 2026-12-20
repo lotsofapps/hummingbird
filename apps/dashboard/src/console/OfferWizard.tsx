@@ -200,7 +200,7 @@ export function OfferWizard({
                 {livePlans.length > 0 ? (
                   <Field
                     label="Plan"
-                    help="Choose a plan the buyer pays for, or pick New plan to set the price and quota."
+                    hint="Choose a plan the buyer pays for, or pick New plan to set the price and quota."
                   >
                     <select
                       value={mode === 'existing' ? planName : '__new'}
@@ -228,7 +228,7 @@ export function OfferWizard({
                   <>
                     <Field
                       label="Plan name"
-                      help="The name shown in the console. Buyers see the offer name instead."
+                      hint="The name shown in the console. Buyers see the offer name instead."
                     >
                       <input
                         value={name}
@@ -238,7 +238,7 @@ export function OfferWizard({
                     </Field>
                     <Field
                       label="Price"
-                      help="What the buyer pays for one purchase."
+                      hint="What the buyer pays for one purchase."
                     >
                       <input
                         inputMode="decimal"
@@ -249,7 +249,7 @@ export function OfferWizard({
                     </Field>
                     <Field
                       label="Currency"
-                      help="The currency the buyer is charged in."
+                      hint="The currency the buyer is charged in."
                     >
                       <select
                         value={currency}
@@ -264,7 +264,7 @@ export function OfferWizard({
                     </Field>
                     <Field
                       label="Quota"
-                      help="How many units the buyer can spend after redeeming the claim code."
+                      hint="How many units the buyer can spend after redeeming the claim code."
                     >
                       <input
                         inputMode="numeric"
@@ -275,7 +275,7 @@ export function OfferWizard({
                     </Field>
                     <Field
                       label="Unit"
-                      help="What the quota counts, such as credits or requests."
+                      hint="What the quota counts, such as credits or requests."
                     >
                       <select
                         value={unit}
@@ -290,7 +290,7 @@ export function OfferWizard({
                     </Field>
                     <Field
                       label="Validity"
-                      help="How long the buyer has to use the quota after redeeming the claim code."
+                      hint="How long the buyer has to use the quota after redeeming the claim code."
                     >
                       <select
                         value={validity}
@@ -315,7 +315,7 @@ export function OfferWizard({
               <div className="v">
                 <Field
                   label="Display name"
-                  help="The buyer sees this name on the offer page."
+                  hint="The buyer sees this name on the offer page."
                 >
                   <input
                     value={displayName}
@@ -325,7 +325,7 @@ export function OfferWizard({
                 </Field>
                 <Field
                   label="Description"
-                  help="Shown under the offer name on the buyer page."
+                  hint="Shown under the offer name on the buyer page."
                 >
                   <textarea
                     value={description}
@@ -335,7 +335,7 @@ export function OfferWizard({
                 </Field>
                 <Field
                   label="Image"
-                  help="Shown as the offer image on the buyer page."
+                  hint="Shown as the offer image on the buyer page."
                 >
                   <select
                     value={imageUrl}
@@ -353,7 +353,7 @@ export function OfferWizard({
                 </Field>
                 <Field
                   label="Product reference"
-                  help="Sent to your service in the availability check to identify this product. Leave blank to use the offer slug."
+                  hint="Sent to your service in the availability check to identify this product. Leave blank to use the offer slug."
                 >
                   <input
                     value={productRef}
@@ -367,7 +367,7 @@ export function OfferWizard({
                 </Field>
                 <Field
                   label="Service"
-                  help="Required. Picks the Service URL the buyer's use link opens."
+                  hint="Required. Picks the Service URL the buyer's use link opens."
                 >
                   {services.length > 0 ? (
                     <select

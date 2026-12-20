@@ -39,7 +39,6 @@ import {
   EmptyNote,
   ErrorNote,
   Field,
-  HelpToggle,
   LoadingNote,
   QuietHelp,
   RefreshStatus,
@@ -247,7 +246,7 @@ function OfferEditSheet({
           <div className="v">
             <Field
               label="Name"
-              help="The buyer sees this name on the offer page."
+              hint="The buyer sees this name on the offer page."
             >
               <input
                 value={displayName}
@@ -256,7 +255,7 @@ function OfferEditSheet({
             </Field>
             <Field
               label="Description"
-              help="Shown under the offer name on the buyer page."
+              hint="Shown under the offer name on the buyer page."
             >
               <textarea
                 value={description}
@@ -265,7 +264,7 @@ function OfferEditSheet({
             </Field>
             <Field
               label="Image"
-              help="Shown as the offer image on the buyer page."
+              hint="Shown as the offer image on the buyer page."
             >
               <select
                 value={imageUrl}
@@ -285,7 +284,7 @@ function OfferEditSheet({
             </Field>
             <Field
               label="Service"
-              help="Required. Picks the Service URL the buyer's use link opens."
+              hint="Required. Picks the Service URL the buyer's use link opens."
             >
               {services.length > 0 ? (
                 <select
@@ -325,7 +324,7 @@ function OfferEditSheet({
             </Field>
             <Field
               label="Product reference"
-              help="Sent to your service in the availability check to identify this product. Leave blank to use the offer slug."
+              hint="Sent to your service in the availability check to identify this product. Leave blank to use the offer slug."
             >
               <input
                 value={productRef}
@@ -335,7 +334,7 @@ function OfferEditSheet({
             </Field>
             <Field
               label="Plan"
-              help="Changing the plan changes the price and quota for new buyers. Open checkouts and existing orders keep what they bought."
+              hint="Changing the plan changes the price and quota for new buyers. Open checkouts and existing orders keep what they bought."
             >
               <select
                 value={planVersionId}
@@ -362,11 +361,13 @@ function OfferEditSheet({
             <div className="layout-block">
               <div className="label">
                 Layout
-                <HelpToggle label="Layout">
-                  {layoutChoices
-                    .map((choice) => `${choice.label}: ${choice.hint}`)
-                    .join(' ')}
-                </HelpToggle>
+                <QuietHelp label="Layout" title="Layout">
+                  <p>
+                    {layoutChoices
+                      .map((choice) => `${choice.label}: ${choice.hint}`)
+                      .join(' ')}
+                  </p>
+                </QuietHelp>
               </div>
               <div
                 className="layout-choices"
@@ -395,7 +396,7 @@ function OfferEditSheet({
               </div>
               <Field
                 label="Icon URL"
-                help="A square image shown beside the name."
+                hint="A square image shown beside the name."
               >
                 <input
                   value={iconUrl}
@@ -406,7 +407,7 @@ function OfferEditSheet({
               </Field>
               <Field
                 label="Hero URL"
-                help="A wide image at the top of the page; the item image is used when blank."
+                hint="A wide image at the top of the page; the item image is used when blank."
               >
                 <input
                   value={heroUrl}
@@ -417,7 +418,7 @@ function OfferEditSheet({
               </Field>
               <Field
                 label="Gallery"
-                help="Up to 5 more images for the offer page."
+                hint="Up to 5 more images for the offer page."
               >
                 <div className="gallery-rows">
                   {gallery.map((url, index) => (
@@ -686,7 +687,7 @@ function CouponSheet({
         <div className="v">
           <Field
             label="Code"
-            help="The code a buyer types at checkout. It is not case sensitive."
+            hint="The code a buyer types at checkout. It is not case sensitive."
           >
             <input
               value={code}
@@ -697,7 +698,7 @@ function CouponSheet({
           </Field>
           <Field
             label="Type"
-            help="Percent takes a share off the price. Amount takes a fixed amount off in the offer currency."
+            hint="Percent takes a share off the price. Amount takes a fixed amount off in the offer currency."
           >
             <select
               value={type}
@@ -712,7 +713,7 @@ function CouponSheet({
           {type === 'percent' ? (
             <Field
               label="Percent"
-              help="The discount percentage, from 1 to 99."
+              hint="The discount percentage, from 1 to 99."
             >
               <input
                 inputMode="numeric"
@@ -723,7 +724,7 @@ function CouponSheet({
           ) : (
             <Field
               label="Amount"
-              help="The fixed amount off the price, in the offer currency."
+              hint="The fixed amount off the price, in the offer currency."
             >
               <input
                 inputMode="decimal"
@@ -735,7 +736,7 @@ function CouponSheet({
           )}
           <Field
             label="Max redemptions"
-            help="The most times buyers can use this code. Leave blank for no limit."
+            hint="The most times buyers can use this code. Leave blank for no limit."
           >
             <input
               inputMode="numeric"

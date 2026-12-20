@@ -449,45 +449,6 @@ export function Sheet({
   );
 }
 
-/**
- * A question-mark toggle beside a field label. The usage text stays hidden
- * until clicked, and the button carries aria-expanded and aria-controls for
- * keyboard and screen-reader users.
- */
-export function HelpToggle({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  return (
-    <>
-      <button
-        type="button"
-        className="help-mark"
-        aria-label={`About ${label}`}
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setOpen((value) => !value);
-        }}
-      >
-        ?
-      </button>
-      {open ? (
-        <span id={id} className="help-text mut">
-          {children}
-        </span>
-      ) : null}
-    </>
-  );
-}
-
 let closeOpenQuietHelp: (() => void) | null = null;
 
 type QuietHelpPosition = {
@@ -710,18 +671,16 @@ export function QuietHelp({
 export function Field({
   label,
   hint,
-  help,
   controlId: givenControlId,
   children,
 }: {
   label: string;
   hint?: ReactNode;
-  help?: ReactNode;
   controlId?: string;
   children: ReactNode;
 }) {
   const fallbackId = useId();
-  if (!help && !hint) {
+  if (!hint) {
     return (
       <label className="field">
         <span>{label}</span>
@@ -738,27 +697,15 @@ export function Field({
     : isValidElement<{ id?: string }>(children) && !childId
       ? cloneElement(children, { id: controlId })
       : children;
-  if (!help) {
-    return (
-      <div className="field">
-        <span>
-          <label htmlFor={controlId}>{label}</label>
-          <QuietHelp label={label} title={label}>
-            {hint}
-          </QuietHelp>
-        </span>
-        {control}
-      </div>
-    );
-  }
   return (
     <div className="field">
       <span>
         <label htmlFor={controlId}>{label}</label>
-        <HelpToggle label={label}>{help}</HelpToggle>
+        <QuietHelp label={label} title={label}>
+          {hint}
+        </QuietHelp>
       </span>
       {control}
-      {hint ? <span className="mut">{hint}</span> : null}
     </div>
   );
 }
