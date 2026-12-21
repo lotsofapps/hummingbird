@@ -1,4 +1,4 @@
-<!-- design:locked:66c3e8f 2026-12-21 -->
+<!-- design:locked:b7d7854 2026-12-21 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -103,7 +103,7 @@ Open `index.html` in a browser to see the pack.
   plan picker, sticky plan footer and email field to `components.css`, Plan (card),
   Notifications (bell) and Identity (ID badge) to the icon set, and the four Account pages
   to the kit. Rendered at 1280, 390 and 320 and checked for overflow, focus, tap areas and
-  contrast (`<!-- design:locked:PENDING 2026-12-21 -->`).
+  contrast (`<!-- design:locked:b7d7854 2026-12-21 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

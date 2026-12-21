@@ -1,4 +1,4 @@
-<!-- design:locked:fc13502 2026-12-21 -->
+<!-- design:locked:b7d7854 2026-12-21 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -457,7 +457,7 @@ A new creator sees:
   sticky footer, the masked notification email with inline change, remove and validation,
   and the two helper sentences shown on the Notifications and Identity pages replace the
   sheet. Account adds three terms and icons: Plan (card), Notifications (bell), Identity (ID
-  badge) (`<!-- design:locked:PENDING 2026-12-21 -->`).
+  badge) (`<!-- design:locked:b7d7854 2026-12-21 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,

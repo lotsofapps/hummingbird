@@ -1,4 +1,4 @@
-<!-- design:locked:fc13502 2026-12-21 -->
+<!-- design:locked:b7d7854 2026-12-21 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -353,5 +353,5 @@ used for type.
   the trail's current crumb is full ink at weight 600; Account adds the plan picker rows,
   Studio extra-block stepper and sticky footer, the masked email field with its error note,
   the in-place confirm, the three new icon symbols, and 40 px mobile tap areas for the chip,
-  trail and text actions (`<!-- design:locked:PENDING 2026-12-21 -->`).
+  trail and text actions (`<!-- design:locked:b7d7854 2026-12-21 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
