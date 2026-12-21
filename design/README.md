@@ -1,4 +1,4 @@
-<!-- design:locked:5faa124 2026-12-20 -->
+<!-- design:locked:66c3e8f 2026-12-21 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -38,7 +38,7 @@ Open `index.html` in a browser to see the pack.
 
 ## How to use it
 
-- A page is a `.frame` on a `.hb-page`; inside it, the header (`.f-top`), then `.f-body` with `.f-rail` and `.f-main`. The main column is notice, orange band, optional dark deck, then flush paper.
+- A page is a `.frame` on a `.hb-page`; inside it, the header (`.f-top`), then `.f-body` with `.f-rail` and `.f-main`. The main column is orange band, optional dark deck, then flush paper.
 - Type is in pixels with a 13 px floor. Do not use container units for type, and do not set anything under 13 px.
 - Every colour comes from `tokens.css`, including the sign-in world-map graphic (`--hb-ink`, `--hb-orange`, `--hb-muted`). Do not write a hex value into a page or script.
 - An icon is `<svg class="ic ic-16"><use href="#i-sales"/></svg>` against the inlined sprite, always beside its word. Never alone, never instead of the word.
@@ -94,6 +94,9 @@ Open `index.html` in a browser to see the pack.
 - Re-locked on 2026-12-20 to the compact sign-in card with the decorative world-map
   graphic; the earlier `login.html` drawing is no longer the sign-in reference
   (`<!-- design:locked:5faa124 2026-12-20 -->`).
+- Re-locked on 2026-12-21 to remove the system notice above the band and open every
+  console page with its trail and title first
+  (`<!-- design:locked:66c3e8f 2026-12-21 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

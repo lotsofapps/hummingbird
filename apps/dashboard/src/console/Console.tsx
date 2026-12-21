@@ -29,7 +29,7 @@ import { OffersPage } from './OffersPage';
 import { OfferPage } from './OfferPage';
 import { PlansPage } from './PlansPage';
 import { SetupPage } from './SetupPage';
-import { ServicePlanBanner, ServicePlanSummary } from './ServicePlan';
+import { ServicePlanSummary } from './ServicePlan';
 import {
   BackTrail,
   DoneNote,
@@ -43,7 +43,7 @@ import {
   type LoadingLayout,
 } from './ui';
 import { SignIn } from '../SignIn';
-import { ProjectHeader, SignInNotice } from '../components';
+import { ConsoleMessages } from './ConsoleMessages';
 
 function useSession() {
   const [creatorId, setCreatorId] = useState<string | null | undefined>(
@@ -72,8 +72,14 @@ function useSession() {
 function useProjects(enabled: boolean) {
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [loading, setLoading] = useState(enabled);
+  const [active, setActive] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+
+  if (active !== enabled) {
+    setActive(enabled);
+    setLoading(enabled);
+  }
 
   useEffect(() => {
     if (!enabled) return;
@@ -146,6 +152,7 @@ function placeHead(route: Route): { title: string; band: string } {
   const heads: Record<string, { title: string; band: string }> = {
     index: { title: 'Setup', band: 'band-setup' },
     project: { title: 'Project', band: 'band-project' },
+    mode: { title: 'Project mode', band: 'band-project' },
     'your-service': { title: 'Your service', band: 'band-service' },
     'server-keys': { title: 'Server keys', band: 'band-keys' },
     activity: { title: 'Activity', band: 'band-activity' },
@@ -184,7 +191,11 @@ function loadingLayout(route: Route): LoadingLayout {
     return route.view.kind === 'offer' ? 'offer' : 'rows';
   }
   if (route.view === 'index') return 'setup';
-  if (route.view === 'project' || route.view === 'your-service') {
+  if (
+    route.view === 'project' ||
+    route.view === 'your-service' ||
+    route.view === 'mode'
+  ) {
     return 'sections';
   }
   return 'rows';
@@ -715,6 +726,15 @@ export function Console({
     return isConsoleView(stored) ? stored : null;
   });
   const [sheet, setSheet] = useState<'projects' | 'account' | null>(null);
+  const [topMenu, setTopMenu] = useState<'view' | 'messages' | null>(null);
+  const setViewMenu = useCallback(
+    (open: boolean) => setTopMenu(open ? 'view' : null),
+    [],
+  );
+  const setMessagesMenu = useCallback(
+    (open: boolean) => setTopMenu(open ? 'messages' : null),
+    [],
+  );
 
   // The view is a local view switch only. It never writes to a project.
   const view = chosenView ?? defaultConsoleView(projects);
@@ -796,7 +816,12 @@ export function Console({
                   <b>Hummingbird</b>
                   <span>Creator console</span>
                 </div>
-                <ConsoleViewSwitch view={view} onChange={changeView} />
+                <ConsoleViewSwitch
+                  view={view}
+                  onChange={changeView}
+                  open={topMenu === 'view'}
+                  onOpenChange={setViewMenu}
+                />
                 <div className="sp" />
                 <a className="f-guide" href="/guide">
                   Guide
@@ -923,7 +948,12 @@ export function Console({
               <b>Hummingbird</b>
               <span>Creator console</span>
             </div>
-            <ConsoleViewSwitch view={view} onChange={changeView} />
+            <ConsoleViewSwitch
+              view={view}
+              onChange={changeView}
+              open={topMenu === 'view'}
+              onOpenChange={setViewMenu}
+            />
             <div className="sp" />
             <div
               className={project ? 'f-chip' : 'f-chip mut'}
@@ -942,6 +972,11 @@ export function Console({
             <a className="f-guide" href="/guide">
               Guide
             </a>
+            <ConsoleMessages
+              plan={servicePlan}
+              open={topMenu === 'messages'}
+              onOpenChange={setMessagesMenu}
+            />
             <div
               className="f-who"
               role="button"
@@ -968,19 +1003,6 @@ export function Console({
                     : ''
                 }`}
               >
-                <SignInNotice />
-                <ServicePlanBanner plan={servicePlan} />
-                {project && !loading && !error ? (
-                  <ProjectHeader
-                    project={project}
-                    navigate={navigate}
-                    plan={servicePlan}
-                    onChanged={() => {
-                      reload();
-                      reloadServicePlan();
-                    }}
-                  />
-                ) : null}
                 <div className="view" key={viewKey}>
                   <PageSheetContext.Provider value>
                     {content}

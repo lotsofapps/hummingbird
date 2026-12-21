@@ -1,4 +1,4 @@
-<!-- design:locked:5faa124 2026-12-20 -->
+<!-- design:locked:fc13502 2026-12-21 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -167,8 +167,9 @@ A new creator sees:
 
 ## Setup
 
-- A short index of four small pages, one question each, each with its state in plain words:
-  `Project`, `Your service`, `Server keys`, `Activity`. No tables, no routes on the index.
+- A short index of five small pages, one question each, each with its state in plain words:
+  `Project`, `Project mode`, `Your service`, `Server keys`, `Activity`. No tables, no routes on
+  the index.
 - Every page under Setup opens with the trail `← Back · Setup / <page>` above its title
   (the Setup index with `← Back · Setup`); the trail is the way back.
 - Project: name, buyer-facing name, the offer options the plan editor reads — currencies,
@@ -176,6 +177,12 @@ A new creator sees:
   with one row per option, add and remove controls, inline validation and a clear empty
   state, `Rename`, and `Archive project` at the bottom as a two-step act that names what
   buyers lose.
+- Project mode: the project status badge (Sandbox, Live or Archived), the on-sale line
+  (`On sale` or `Not selling — <reason>` with a `Settings` link), a paused notice when selling
+  is paused, and the project mode switch. In Sandbox status, `Go live` promotes directly and
+  is disabled with its reason and a plan link when blocked. In Live status, `Switch to
+  sandbox` opens the selling-offers confirm and alarm dialogs. An archived project has no
+  switch.
 - Your service: the creator endpoint URL the platform calls, which offers use it, when it
   last changed, `Test`, `Replace`, `Remove`. Saving asks the service for metadata first and
   writes nothing when it does not answer; `Test` asks again; a refused removal names the
@@ -200,7 +207,11 @@ A new creator sees:
 
 - One header on every page: the bird-and-word lockup with `Creator console` under the
   wordmark, the Sandbox / Live env picker directly beside the brand, and the project name,
-  `Guide` and account chip on the right.
+  `Guide`, `Messages` and account chip on the right.
+- The signed-in `Messages` control is mono uppercase like `Guide` and carries a count badge
+  when messages exist. It opens a paper popover with each service-plan notice and the
+  temporary sign-in notice, or `No messages.` when there are none. It closes on Escape or an
+  outside click, and only one top-bar menu is open at a time.
 - The env picker button shows the current view with a colour swatch and opens a menu with the
   Sandbox and Live rows, each with a short description and `Current` on the active row.
   Choosing the other row switches the view; choosing the current row only closes the menu,
@@ -220,9 +231,9 @@ A new creator sees:
 - No submenus, no settings sections.
 - Desktop: a 184 px left rail, the current page an orange block. At 760 and below the same
   three collapse to one scrolling row of tabs under the wordmark, still an orange block.
-- A system notice sits on charcoal above the orange title. Page-level controls (counts,
-  filters, search, primary actions) sit on a charcoal deck under the title. Setup's index
-  and Project have no deck.
+- Every page opens with its trail and title first in the orange band; no notice, banner or
+  header sits above it. Page-level controls (counts, filters, search, primary actions) sit
+  on a charcoal deck under the title. Setup's index, Project and Project mode have no deck.
 - Every console page except sign-in opens its orange band with one trail that answers
   "where am I" and is the way back. It leads with `← Back` (a button that steps through
   browser history; disabled and a lighter tint when there is no previous page), a centered
@@ -258,6 +269,7 @@ A new creator sees:
 | Offers | tag | rail |
 | Setup | sliders | rail |
 | Project | folder | Setup row |
+| Project mode | swap arrows | Setup row |
 | Your service | server | Setup row |
 | Server keys | key | Setup row |
 | Activity | pulse | Setup row |
@@ -365,9 +377,14 @@ A new creator sees:
 - Re-locked again on 2026-12-20 to the compact sign-in card with the decorative world-map
   graphic, without the band title, mono card label, default copy or side block lists
   (`<!-- design:locked:5faa124 2026-12-20 -->`).
-- Structure A stands: the project is a header switch. B (a project page first) is dropped.
+- Re-locked again on 2026-12-21 to open every console page with its trail and title first,
+  move service-plan and sign-in notices into the top-bar Messages popover, and move the
+  project status and mode switch from the header to Setup / Project mode
+  (`<!-- design:locked:fc13502 2026-12-21 -->`).
+- Structure A stands: project status lives on the Setup / Project mode page, not in the header.
+  B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
-  Offers, Offer, Plans, Setup, Project, Your service, Server keys, Activity.
+  Offers, Offer, Plans, Setup, Project, Project mode, Your service, Server keys, Activity.
 - The icons are a first sheet and may be redrawn before implementation; the term map is
   fixed.
 - Create and edit sheets (new offer, issue key, rename, coupon) are named and drawn as the

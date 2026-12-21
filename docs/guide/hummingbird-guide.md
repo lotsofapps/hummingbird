@@ -850,8 +850,9 @@ has any live project, otherwise **Sandbox**.
 #### Switch a project between sandbox and live
 
 A project can move between `sandbox` and `live` status in both directions. This
-is a project action, separate from the console view picker beside the brand. The dashboard project
-header shows one status badge (Sandbox, Live or Archived) beside a status switch:
+is a project action, separate from the console view picker beside the brand. The dashboard
+**Setup / Project mode** page shows one status badge (Sandbox, Live or Archived) beside a
+status switch, with an on-sale line and a paused notice when selling is paused:
 
 - In sandbox status, **Go live** switches the project directly. It is disabled
   with the reason and a **Choose a plan** link when the service plan is not

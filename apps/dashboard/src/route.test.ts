@@ -28,7 +28,13 @@ describe('dashboard routes', () => {
       place: 'setup',
       view: 'index',
     });
-    for (const view of ['project', 'your-service', 'server-keys', 'activity']) {
+    for (const view of [
+      'project',
+      'mode',
+      'your-service',
+      'server-keys',
+      'activity',
+    ]) {
       expect(routeFromPath(`/setup/${view}`)).toEqual({
         place: 'setup',
         view,
@@ -44,6 +50,7 @@ describe('dashboard routes', () => {
       '/offers/offer%201',
       '/setup',
       '/setup/project',
+      '/setup/mode',
       '/setup/your-service',
       '/setup/server-keys',
       '/setup/activity',
