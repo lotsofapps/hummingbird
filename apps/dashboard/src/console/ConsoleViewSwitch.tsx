@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { ProjectMode } from '@hummingbird/contracts';
+import { placeTopBarMenu } from './menuPlacement';
 
 const useIsomorphicLayoutEffect =
   typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -51,16 +52,7 @@ export function ConsoleViewSwitch({
       const picker = root.current;
       const trigger = button.current;
       if (!node || !picker || !trigger) return;
-      const margin = 16;
-      const width = node.getBoundingClientRect().width;
-      const viewport = document.documentElement.clientWidth;
-      const maxLeft = Math.max(margin, viewport - margin - width);
-      const left = Math.min(
-        Math.max(margin, trigger.getBoundingClientRect().left),
-        maxLeft,
-      );
-      node.style.left = `${left - picker.getBoundingClientRect().left}px`;
-      node.style.right = 'auto';
+      placeTopBarMenu(node, picker, trigger);
     };
     place();
     items.current[currentIndex]?.focus();
