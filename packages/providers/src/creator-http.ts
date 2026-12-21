@@ -229,6 +229,17 @@ const requestReachable: Requester = async (url, options, body): Promise<void> =>
     const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
     const req = send(url, options, (response) => {
       response.resume();
+      const status = response.statusCode;
+      if (status === 401 || status === 403) {
+        reject(
+          new CreatorRequestError(
+            'http_status',
+            'creator endpoint rejected the endpoint secret',
+            status,
+          ),
+        );
+        return;
+      }
       resolve();
     });
     req.on('error', (error) => {
@@ -576,7 +587,15 @@ export function createCreatorService(
       } catch (error) {
         // The reason is the caller's to name; the branch is logged so a save
         // that refused is never silent.
-        logAnswer(input.runId, 'probe', 'unreachable');
+        const rejected =
+          error instanceof CreatorRequestError &&
+          error.kind === 'http_status' &&
+          (error.status === 401 || error.status === 403);
+        logAnswer(
+          input.runId,
+          'probe',
+          rejected ? 'secret_rejected' : 'unreachable',
+        );
         throw error;
       }
       logAnswer(input.runId, 'probe', 'reachable');

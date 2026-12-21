@@ -6079,6 +6079,55 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'shows the endpoint secret rejected error when a save is refused',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service',
+        {
+          written,
+          replies: {
+            '/v1/connections/connection_1': {
+              status: 422,
+              body: {
+                code: 'endpoint_secret_rejected',
+                message: 'endpoint secret rejected',
+              },
+            },
+          },
+        },
+      );
+      try {
+        await visible(
+          page.getByText('creator.example/metadata', { exact: false }).first(),
+          'the endpoint',
+        );
+        await page.getByRole('button', { name: 'Replace' }).click();
+        const sheet = page.locator('.sheet');
+        await visible(sheet, 'endpoint sheet');
+        const url = sheet.getByLabel('URL', { exact: true });
+        await url.fill('https://moved.example/api');
+        await sheet.getByRole('button', { name: 'Save endpoint' }).click();
+        const alert = sheet.locator('.error-note');
+        await visible(alert, 'save error');
+        const alertText = await text(alert);
+        expect(alertText).toContain('could not save');
+        expect(alertText).toContain('endpoint secret rejected');
+        expect(await page.locator('.sheet').count()).toBe(1);
+        expect(failures.filter((failure) => !failure.includes('422'))).toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'tests every platform call and shows each check as passed or failed',
     { timeout: 120_000 },
     async () => {

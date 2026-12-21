@@ -865,7 +865,8 @@ availability outcomes `available`, `unavailable`, `not_answering`,
 `endpoint_secret_rejected`, `wrong_status` or `invalid_response`; checkout
 outcomes `answered`, `wrong_status` or `not_answering`. A failed check is
 reported in `checks`, not as an HTTP error. Test writes nothing. The save-time
-probe still counts any HTTP answer as reachable.
+probe refuses a 401 or 403 with `422 endpoint_secret_rejected` and message
+`endpoint secret rejected`; any other HTTP answer is reachable.
 
 ## Creator endpoint contract
 
@@ -880,7 +881,7 @@ The platform asks on each offer page load with no cache. Any timeout, transport
 error, non-2xx answer or invalid body means the offer is not available with the
 reason `the seller's service is not answering`. The optional `reason` is shown
 to the buyer and is at most 200 characters. The reachability probe uses the
-same route with `product_ref: "probe"`.
+same route with `product_ref: "probe"`; a 401 or 403 answer refuses the save.
 
 Public checkout and Direct sale tickets make no reservation. `POST
 v1/availability` is the only creator check for the ticket-link path, made on

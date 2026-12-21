@@ -5,11 +5,12 @@ import {
   type EndpointTestView,
   type ProjectMode,
 } from '@hummingbird/contracts';
-import type {
-  CreatorRequestContext,
-  CreatorService,
-  EndpointAvailabilityOutcome,
-  EndpointUrlOutcome,
+import {
+  CreatorRequestError,
+  type CreatorRequestContext,
+  type CreatorService,
+  type EndpointAvailabilityOutcome,
+  type EndpointUrlOutcome,
 } from '@hummingbird/providers/commerce';
 
 /** The tenant's own endpoint, as a save needs to see it before replacing it. */
@@ -90,6 +91,14 @@ export class CreatorEndpointUnreachableError extends Error {
   constructor(message = 'creator endpoint did not answer') {
     super(message);
     this.name = 'CreatorEndpointUnreachableError';
+  }
+}
+
+/** The candidate answered 401 or 403, rejecting the endpoint secret. */
+export class CreatorEndpointSecretRejectedError extends Error {
+  constructor(message = 'endpoint secret rejected') {
+    super(message);
+    this.name = 'CreatorEndpointSecretRejectedError';
   }
 }
 
@@ -272,9 +281,16 @@ export function createCreatorEndpointUseCases({
           ...requestContext(context),
           runId: input.runId,
         });
-      } catch {
+      } catch (error) {
         // The reason is the caller's to name, never the secret, and the store
-        // is untouched: nothing is written when the candidate does not answer.
+        // is untouched: nothing is written when the candidate does not answer
+        // or rejects the endpoint secret.
+        if (
+          error instanceof CreatorRequestError &&
+          error.kind === 'http_status' &&
+          (error.status === 401 || error.status === 403)
+        )
+          throw new CreatorEndpointSecretRejectedError();
         throw new CreatorEndpointUnreachableError();
       }
       const id = await store.saveCreatorEndpoint({

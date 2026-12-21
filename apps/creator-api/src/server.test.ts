@@ -32,6 +32,7 @@ import {
 } from '@hummingbird/application/session';
 import type { CreatorService } from '@hummingbird/providers';
 import {
+  CreatorRequestError,
   createCreatorService,
   noCreatorEndpoints,
 } from '@hummingbird/providers';
@@ -2007,6 +2008,48 @@ describe('creator-api server', () => {
       endpointUrl: 'https://old.example/api',
       endpointSecret: 'old-token',
     });
+  });
+
+  it('refuses a save whose endpoint rejects the endpoint secret and keeps the old one', async () => {
+    for (const status of [401, 403]) {
+      const connections = inMemoryConnections();
+      const existing = await connections.provisionCreator({
+        creatorId: 'creator-1',
+        projectId,
+        endpointUrl: 'https://old.example/api',
+        bearerToken: 'old-token',
+        actorId: 'operator-1',
+      });
+      const probeEndpoint = vi.fn(async () => {
+        throw new CreatorRequestError(
+          'http_status',
+          'creator endpoint rejected the endpoint secret',
+          status,
+        );
+      });
+      server = creatorServer(connections, { probeEndpoint });
+      const response = await server.inject({
+        method: 'PUT',
+        url: `/v1/connections/${existing}?project_id=${projectId}`,
+        headers: { authorization: 'Bearer creator-key' },
+        payload: {
+          project_id: projectId,
+          endpoint_url: 'https://new.example/api',
+        },
+      });
+      expect(response.statusCode).toBe(422);
+      expect(response.json()).toMatchObject({
+        code: 'endpoint_secret_rejected',
+        message: 'endpoint secret rejected',
+      });
+      expect(probeEndpoint).toHaveBeenCalledTimes(1);
+      await expect(
+        connections.forCreatorEndpoint('creator-1', projectId, existing),
+      ).resolves.toEqual({
+        endpointUrl: 'https://old.example/api',
+        endpointSecret: 'old-token',
+      });
+    }
   });
 
   it("hides another tenant's endpoint from read, save and remove", async () => {

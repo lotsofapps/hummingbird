@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { CreatorRequestError } from '@hummingbird/providers/commerce';
 import {
   CreatorEndpointInUseError,
   CreatorEndpointNotFoundError,
+  CreatorEndpointSecretRejectedError,
   CreatorEndpointUnreachableError,
   classifyAvailability,
   classifyCheckout,
@@ -95,6 +97,40 @@ describe('creator endpoint guard', () => {
     });
     expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
     expect(endpointStore.removeCreatorEndpoint).not.toHaveBeenCalled();
+  });
+
+  it('refuses a save whose candidate rejects the endpoint secret and writes nothing', async () => {
+    for (const status of [401, 403]) {
+      const endpointStore = store();
+      const probeEndpoint = vi.fn(async () => {
+        throw new CreatorRequestError(
+          'http_status',
+          'creator endpoint rejected the endpoint secret',
+          status,
+        );
+      });
+      const useCases = createCreatorEndpointUseCases({
+        store: endpointStore,
+        creator: { probeEndpoint, testEndpoint: noTest() },
+        newSecret: () => 'generated-secret-1',
+      });
+
+      const error = await useCases
+        .save({
+          creatorId: 'creator-1',
+          projectId: 'project-1',
+          actorId: 'creator-1',
+          connectionId: 'connection-1',
+          endpointUrl: 'https://new.example/api',
+        })
+        .catch((failure: unknown) => failure);
+
+      expect(error).toBeInstanceOf(CreatorEndpointSecretRejectedError);
+      expect(error).toMatchObject({ message: 'endpoint secret rejected' });
+      expect(probeEndpoint).toHaveBeenCalledTimes(1);
+      expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
+      expect(endpointStore.removeCreatorEndpoint).not.toHaveBeenCalled();
+    }
   });
 
   it('replaces the URL with the stored secret and returns no secret', async () => {
