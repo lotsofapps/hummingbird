@@ -1743,6 +1743,8 @@ body:has(.hb) { padding-bottom: 0; }
 .hb .error-note .clab { font-family: var(--hb-mono); font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--hb-ink); }
 .hb .error-note p { margin: 6px 0 0; font-family: var(--hb-ui); font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--hb-ink); }
 .hb .error-note > p:first-child { margin-top: 0; }
+.hb .error-note .note-detail, .hb .done-note .note-detail { font-weight: 400; }
+.hb .error-note .note-said, .hb .done-note .note-said { font-weight: 400; font-style: italic; }
 .hb .done-note {
   margin-top: 12px; background: var(--hb-paper); border: 1px solid var(--hb-ink);
   border-left: 5px solid var(--hb-orange); padding: 12px 14px; color: var(--hb-ink);

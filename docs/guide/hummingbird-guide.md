@@ -1029,19 +1029,33 @@ mode headers. When Provider checkout is enabled in a mode config with a
 `checkout_url`, it also sends a GET to that URL. Every call uses the creator
 client's 5-second deadline. The response is `200 {"checks":[...]}`; each check
 has `kind` (`availability` or `checkout`), `mode`, `passed`, `outcome`, a plain
-`message`, and `status` or `reason` when present.
+`message`, optional `diagnosis`, `serviceMessage` and `cause`, and `status` or
+`reason` when present.
 
 - Availability passes only for a 2xx JSON body `{"available": true}`.
 - `{"available": false, "reason"}` reports `unavailable` with the seller's
-  reason.
-- No answer or a timeout reports `not_answering`.
-- A 401 or 403 reports `endpoint_secret_rejected`.
+  reason, and says the endpoint is reachable but the offer is not on sale.
+- No answer reports `not_answering`, with `cause` naming a timeout, DNS
+  failure, connection failure, TLS failure, blocked host or unknown.
+- A 401 or 403 reports `endpoint_secret_rejected`. The diagnosis says the
+  creator service's `HUMMINGBIRD_ENDPOINT_SECRET` is unset or differs from the
+  saved secret, and how to make them match.
 - Other non-2xx answers report `wrong_status` with the code, for example 404
-  for no availability route or 500 for a service error.
+  for no availability route (check the endpoint URL path) or 5xx for a service
+  error.
 - A 2xx body that is not a valid availability answer reports
-  `invalid_response`.
-- A checkout URL passes for HTTP 200-399 and reports `wrong_status` for other
-  statuses or `not_answering` when it does not answer.
+  `invalid_response` and says the body is not an availability answer.
+- A checkout URL passes for HTTP 200-399. A 4xx answer that asks for the
+  order's details is also reachable: a checkout page only opens with the
+  order's details, so a plain GET is not a real order. The check passes with
+  outcome `answered` and message `Reachable`. Other statuses report
+  `wrong_status` (404 means no checkout page at that URL) or `not_answering`,
+  with a diagnosis.
+- When the service sent a readable message, the check carries it as
+  `serviceMessage` in the console as `Service said: “…”`. The read is bounded
+  to 16 KiB, HTML is reduced to text, JSON error fields are read, and query
+  values, the Authorization header, the endpoint secret and secret-looking
+  values are removed.
 
 Failures are reported in `checks`, not as an HTTP error.
 `DELETE /v1/connections/:id?project_id=<project_id>` is refused with `409` and
@@ -1592,10 +1606,15 @@ remain only for orders already in `pending_confirmation`.
   Both write nothing. Check the public HTTPS URL, TLS certificate, endpoint
   secret, and wake a sleeping staging service.
 - Test reports each call as its own check; a failed check does not make the
-  route fail. Read the check's `outcome`, `status` or `reason` and plain
-  `message` to see whether availability was unavailable, rejected the endpoint
-  secret, returned another status, returned an invalid body, or a checkout URL
-  did not answer. Save refuses only a rejected endpoint secret or no answer and
+  route fail. Each failed check shows a plain diagnosis and what to do, plus
+  the service's own words when readable. Availability 401/403 means the saved
+  secret and the service's `HUMMINGBIRD_ENDPOINT_SECRET` differ; 404 means no
+  availability route at that URL; 5xx means a service error; `invalid_response`
+  means the body is not an availability answer; `not_answering` names the cause
+  when known. Checkout 404 means no checkout page at that URL; 401/403 means the
+  page refused a public visit; 5xx means a service error. A checkout 4xx that
+  asks for the order's details counts as reachable, because a plain GET is not
+  a real order. Save refuses only a rejected endpoint secret or no answer and
   does not check availability, other statuses, or checkout URLs.
 - A response larger than 16 KiB or slower than 5 seconds fails the call. Keep
   the answer small and answer quickly.

@@ -16,6 +16,8 @@ export class CreatorRequestError extends Error {
     readonly kind: CreatorFailureKind,
     message: string,
     readonly status?: number | undefined,
+    readonly causeCode?: string | undefined,
+    readonly responseText?: string | undefined,
   ) {
     super(message);
     this.name = 'CreatorRequestError';
@@ -61,21 +63,32 @@ export type ReservationService = {
 export type AvailabilityCheck =
   { available: true } | { available: false; reason: string | null };
 
+/** Why a service did not answer; named when the client can tell. */
+export type EndpointFailureCause =
+  'timeout' | 'dns' | 'connection' | 'tls' | 'unsafe_host' | 'unknown';
+
 /** What the test availability call received, before plain wording is chosen. */
 export type EndpointAvailabilityOutcome =
-  | { outcome: 'answered'; body: unknown }
-  | { outcome: 'status'; status: number }
-  | { outcome: 'invalid_response' }
-  | { outcome: 'not_answering' };
+  | { outcome: 'answered'; body: unknown; serviceMessage?: string }
+  | { outcome: 'status'; status: number; serviceMessage?: string }
+  | { outcome: 'invalid_response'; serviceMessage?: string }
+  | { outcome: 'not_answering'; cause?: EndpointFailureCause };
 
 /** What a checkout URL check received. */
 export type EndpointUrlOutcome =
-  { outcome: 'answered'; status: number } | { outcome: 'not_answering' };
+  | { outcome: 'answered'; status: number; serviceMessage?: string }
+  | { outcome: 'not_answering'; cause?: EndpointFailureCause };
 
 export type EndpointTestOutcome = {
   availability: EndpointAvailabilityOutcome;
   checkoutUrls: EndpointUrlOutcome[];
 };
+
+export {
+  bodyServiceMessage,
+  extractServiceMessage,
+  sanitizeServiceMessage,
+} from './creator-service-message.js';
 
 export type CreatorService = ReservationService & {
   checkAvailability(

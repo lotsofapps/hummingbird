@@ -776,6 +776,7 @@ describe('creator HTTP client', () => {
       availability: {
         outcome: 'answered',
         body: { available: false, reason: 'sold out' },
+        serviceMessage: 'sold out',
       },
       checkoutUrls: [
         { outcome: 'answered', status: 200 },
@@ -858,7 +859,7 @@ describe('creator HTTP client', () => {
             bearerToken: 'secret-token',
           }),
         ).resolves.toEqual({
-          availability: { outcome: 'status', status },
+          availability: { outcome: 'status', status, serviceMessage: 'no' },
           checkoutUrls: [],
         });
       } finally {
@@ -898,7 +899,10 @@ describe('creator HTTP client', () => {
           bearerToken: 'secret-token',
         }),
       ).resolves.toEqual({
-        availability: { outcome: 'invalid_response' },
+        availability: {
+          outcome: 'invalid_response',
+          serviceMessage: 'not json',
+        },
         checkoutUrls: [],
       });
     } finally {
@@ -937,8 +941,176 @@ describe('creator HTTP client', () => {
         checkoutUrls: ['https://pay.example/checkout'],
       }),
     ).resolves.toEqual({
-      availability: { outcome: 'not_answering' },
-      checkoutUrls: [{ outcome: 'not_answering' }],
+      availability: { outcome: 'not_answering', cause: 'connection' },
+      checkoutUrls: [{ outcome: 'not_answering', cause: 'connection' }],
+    });
+  });
+
+  it('reads bounded, cleaned service messages and hides secrets and query values', async () => {
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on('end', () => {
+        if (request.url?.startsWith('/checkout')) {
+          response.writeHead(400, { 'content-type': 'text/html' });
+          response.end(
+            '<!doctype html><html><head><style>body{}</style></head><body><h1>Open this page from the store</h1><p>The link was missing the order details.</p><script>alert(1)</script></body></html>',
+          );
+          return;
+        }
+        if (request.url?.startsWith('/missing')) {
+          response.writeHead(404, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ error: 'checkout page missing' }));
+          return;
+        }
+        response.writeHead(401, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            error: `Authorization: Bearer secret-token https://pay.example/checkout?order_id=123&token=abc secret=topsecret ${'x'.repeat(20 * 1024)}`,
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const { port } = server.address() as AddressInfo;
+    try {
+      const service = createCreatorService(
+        {
+          forCreatorConnection: vi.fn(async () => ({
+            endpointUrl: `http://127.0.0.1:${port}/creator`,
+            bearerToken: 'secret-token',
+          })),
+        },
+        {
+          allowlist: parseCreatorEndpointAllowlist(`http://127.0.0.1:${port}`),
+        },
+      );
+      const result = await service.testEndpoint({
+        endpointUrl: `http://127.0.0.1:${port}/creator`,
+        bearerToken: 'secret-token',
+        checkoutUrls: [
+          `http://127.0.0.1:${port}/checkout?order_id=123`,
+          `http://127.0.0.1:${port}/missing`,
+        ],
+      });
+      expect(result.availability).toMatchObject({
+        outcome: 'status',
+        status: 401,
+      });
+      const availabilityMessage =
+        result.availability.outcome === 'status'
+          ? result.availability.serviceMessage
+          : undefined;
+      expect(availabilityMessage).toBeDefined();
+      expect(availabilityMessage!.length).toBeLessThanOrEqual(240);
+      expect(availabilityMessage).toContain('[redacted]');
+      expect(availabilityMessage).not.toContain('secret-token');
+      expect(availabilityMessage).not.toContain('order_id');
+      expect(availabilityMessage).not.toContain('topsecret');
+      expect(result.checkoutUrls[0]).toMatchObject({
+        outcome: 'answered',
+        status: 400,
+      });
+      const checkoutMessage =
+        result.checkoutUrls[0]?.outcome === 'answered'
+          ? result.checkoutUrls[0].serviceMessage
+          : undefined;
+      expect(checkoutMessage).toContain('Open this page from the store');
+      expect(checkoutMessage).toContain('missing the order details');
+      expect(checkoutMessage).not.toContain('alert');
+      expect(checkoutMessage).not.toContain('body');
+      expect(result.checkoutUrls[1]).toEqual({
+        outcome: 'answered',
+        status: 404,
+        serviceMessage: 'checkout page missing',
+      });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('names known failure causes for availability and checkout', async () => {
+    const failures: Array<{
+      cause: 'timeout' | 'dns' | 'tls' | 'connection';
+      fail: () => Promise<never>;
+    }> = [
+      {
+        cause: 'timeout',
+        fail: async () => {
+          throw new Error('creator request timed out');
+        },
+      },
+      {
+        cause: 'dns',
+        fail: async () => {
+          const error = new Error('getaddrinfo ENOTFOUND creator.example');
+          Object.assign(error, { code: 'ENOTFOUND' });
+          throw error;
+        },
+      },
+      {
+        cause: 'tls',
+        fail: async () => {
+          const error = new Error('self signed certificate');
+          Object.assign(error, { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+          throw error;
+        },
+      },
+      {
+        cause: 'connection',
+        fail: async () => {
+          const error = new Error('connect ECONNREFUSED 93.184.216.34:443');
+          Object.assign(error, { code: 'ECONNREFUSED' });
+          throw error;
+        },
+      },
+    ];
+    for (const { cause, fail } of failures) {
+      const service = createCreatorService(
+        {
+          forCreatorConnection: vi.fn(async () => ({
+            endpointUrl: 'https://creator.example/api',
+            bearerToken: 'secret-token',
+          })),
+        },
+        {
+          resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+          request: vi.fn(fail),
+          urlRequest: vi.fn(fail),
+        },
+      );
+      await expect(
+        service.testEndpoint({
+          endpointUrl: 'https://creator.example/api',
+          bearerToken: 'secret-token',
+          checkoutUrls: ['https://pay.example/checkout'],
+        }),
+      ).resolves.toEqual({
+        availability: { outcome: 'not_answering', cause },
+        checkoutUrls: [{ outcome: 'not_answering', cause }],
+      });
+    }
+
+    const blocked = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'http://127.0.0.1/api',
+          bearerToken: 'secret-token',
+        })),
+      },
+      { request: vi.fn(), urlRequest: vi.fn() },
+    );
+    await expect(
+      blocked.testEndpoint({
+        endpointUrl: 'http://127.0.0.1/api',
+        bearerToken: 'secret-token',
+        checkoutUrls: ['http://127.0.0.1/checkout'],
+      }),
+    ).resolves.toEqual({
+      availability: { outcome: 'not_answering', cause: 'unsafe_host' },
+      checkoutUrls: [{ outcome: 'not_answering', cause: 'unsafe_host' }],
     });
   });
 });

@@ -1352,7 +1352,14 @@ function YourServiceSection({
           : 'Live checkout URL';
     const mode =
       check.kind === 'availability' && check.mode ? ` · ${check.mode}` : '';
-    return `${name}${mode} · ${check.passed ? 'Passed' : 'Failed'}`;
+    const state = check.passed
+      ? check.kind === 'checkout' &&
+        check.status !== undefined &&
+        check.status >= 400
+        ? 'Reachable'
+        : 'Passed'
+      : 'Failed';
+    return `${name}${mode} · ${state}`;
   }
 
   async function removeEndpoint() {
@@ -1433,12 +1440,16 @@ function YourServiceSection({
                     key={`${check.kind}-${check.mode ?? ''}-${index}`}
                     label={checkLabel(check)}
                     message={check.message}
+                    diagnosis={check.diagnosis}
+                    serviceMessage={check.serviceMessage}
                   />
                 ) : (
                   <ErrorAlert
                     key={`${check.kind}-${check.mode ?? ''}-${index}`}
                     label={checkLabel(check)}
                     message={check.message}
+                    diagnosis={check.diagnosis}
+                    serviceMessage={check.serviceMessage}
                   />
                 ),
               )}

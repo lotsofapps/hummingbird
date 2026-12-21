@@ -6167,6 +6167,9 @@ describe('dashboard visual', () => {
                     outcome: 'wrong_status',
                     status: 404,
                     message: 'The live checkout URL returned status 404.',
+                    diagnosis:
+                      "No checkout page exists at this URL. Check the checkout URL in the project's mode settings.",
+                    serviceMessage: 'checkout page missing',
                   },
                 ],
               },
@@ -6220,6 +6223,8 @@ describe('dashboard visual', () => {
         expect(alertText).toContain(
           'the live checkout url returned status 404.',
         );
+        expect(alertText).toContain('no checkout page exists at this url.');
+        expect(alertText).toContain('service said: “checkout page missing”');
         expect(await answered.page.content()).not.toContain('Answered · 200');
         expect(
           await answered.page
@@ -6282,6 +6287,97 @@ describe('dashboard visual', () => {
         ).toEqual([]);
       } finally {
         await failed.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows diagnosis and the service words for endpoint test checks',
+    { timeout: 120_000 },
+    async () => {
+      const { page } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service',
+        {
+          replies: {
+            '/v1/connections/connection_1/test': {
+              status: 200,
+              body: {
+                checks: [
+                  {
+                    kind: 'availability',
+                    mode: 'live',
+                    passed: false,
+                    outcome: 'endpoint_secret_rejected',
+                    status: 401,
+                    message: 'Endpoint secret rejected (401).',
+                    diagnosis:
+                      "The creator service rejected the endpoint secret. Its HUMMINGBIRD_ENDPOINT_SECRET is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the endpoint secret in the console and update the service.",
+                    serviceMessage: 'invalid endpoint secret',
+                  },
+                  {
+                    kind: 'checkout',
+                    mode: 'sandbox',
+                    passed: true,
+                    outcome: 'answered',
+                    status: 400,
+                    message:
+                      'The sandbox checkout URL is reachable (status 400); the page asks for the order details.',
+                    diagnosis:
+                      "A checkout page only opens with the order's details, so a plain GET is not a real order. The URL itself is reachable.",
+                    serviceMessage:
+                      'Open this page from the store The link was missing the order details.',
+                  },
+                  {
+                    kind: 'checkout',
+                    mode: 'live',
+                    passed: false,
+                    outcome: 'wrong_status',
+                    status: 500,
+                    message: 'The live checkout URL returned status 500.',
+                    diagnosis:
+                      'The checkout service answered with a server error (500). Check the checkout page or creator service logs, then try again.',
+                  },
+                ],
+              },
+            },
+          },
+        },
+      );
+      try {
+        await visible(
+          page.getByText('creator.example/metadata', { exact: false }).first(),
+          'the endpoint',
+        );
+        await page.getByRole('button', { name: 'Test', exact: true }).click();
+        await visible(
+          page.getByText('Endpoint secret rejected (401).', { exact: true }),
+          'the availability check',
+        );
+        const alertText = await text(page.locator('.error-note').first());
+        expect(alertText).toContain('availability · live · failed');
+        expect(alertText).toContain('hummingbird_endpoint_secret');
+        expect(alertText).toContain('service said: “invalid endpoint secret”');
+
+        const done = page.locator('.done-note');
+        await visible(done, 'the reachable checkout note');
+        const doneText = await text(done);
+        expect(doneText).toContain('sandbox checkout url · reachable');
+        expect(doneText).toContain(
+          "a checkout page only opens with the order's details",
+        );
+        expect(doneText).toContain(
+          'service said: “open this page from the store the link was missing the order details.”',
+        );
+
+        const liveAlert = page.locator('.error-note').nth(1);
+        const liveText = await text(liveAlert);
+        expect(liveText).toContain('live checkout url · failed');
+        expect(liveText).toContain('server error (500)');
+      } finally {
+        await page.context().close();
       }
     },
   );

@@ -235,6 +235,9 @@ export type EndpointTestCheckOutcome =
   | 'invalid_response'
   | 'answered';
 
+export type EndpointTestFailureCause =
+  'timeout' | 'dns' | 'connection' | 'tls' | 'unsafe_host' | 'unknown';
+
 /** One platform call the endpoint test made, with its plain result. */
 export type EndpointTestCheck = {
   kind: EndpointTestCheckKind;
@@ -242,6 +245,12 @@ export type EndpointTestCheck = {
   passed: boolean;
   outcome: EndpointTestCheckOutcome;
   message: string;
+  /** What the answer means and what to check next. */
+  diagnosis?: string;
+  /** The service's own readable words, cleaned and shortened. */
+  serviceMessage?: string;
+  /** Why the service did not answer, when known. */
+  cause?: EndpointTestFailureCause;
   status?: number;
   reason?: string;
 };
