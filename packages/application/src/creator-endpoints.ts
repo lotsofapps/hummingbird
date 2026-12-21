@@ -351,7 +351,8 @@ function checkoutNotAnswering(
 function needsOrderDetails(serviceMessage: string | undefined): boolean {
   if (!serviceMessage) return false;
   const text = serviceMessage.toLowerCase();
-  if (!/\border (?:details?|information)\b/.test(text)) return false;
+  if (!/\border(?:\s+|['’]s\s+)(?:details?|information)\b/.test(text))
+    return false;
   return /\b(?:missing|required|require|requires|needs?|incomplete|must|provide|include)\b/.test(
     text,
   );

@@ -595,6 +595,33 @@ describe('endpoint test classifier', () => {
     );
   });
 
+  it.each([
+    "The order's details are required",
+    "The order's details are missing",
+    "Please provide the order's details",
+    'The order’s details are required',
+    'The order’s details are missing',
+    'Please provide the order’s details',
+  ])(
+    'treats a 400 asking for the possessive details as reachable: %s',
+    (message) => {
+      const check = classifyCheckout('sandbox', {
+        outcome: 'answered',
+        status: 400,
+        serviceMessage: message,
+      });
+      expect(check).toMatchObject({
+        kind: 'checkout',
+        mode: 'sandbox',
+        passed: true,
+        outcome: 'answered',
+        status: 400,
+        serviceMessage: message,
+      });
+      expect(check.message).toContain('reachable');
+    },
+  );
+
   it('keeps checkout 404 and 5xx as failures with a diagnosis', () => {
     const missing = classifyCheckout('live', {
       outcome: 'answered',
