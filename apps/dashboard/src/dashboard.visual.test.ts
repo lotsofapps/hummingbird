@@ -259,6 +259,8 @@ const stubs: Record<string, unknown> = {
     status: 'active',
     tier: 'studio',
     studio_extra_blocks: 1,
+    paddle_subscription_id: 'sub_1',
+    current_period_end: '2027-01-01T00:00:00.000Z',
     price_minor: 2500,
     currency: 'USD',
     live_service_limit: 15,
@@ -308,6 +310,7 @@ const stubs: Record<string, unknown> = {
   '/v1/orders': [order],
   '/v1/public/config': { buyer_url: null },
   '/v1/claims': [issuedClaim],
+  '/v1/notifications': { email: 'y***@northline.dev' },
   '/v1/entitlements': [entitlement],
   '/v1/audit': [auditEntry, auditEntry2],
 };
@@ -320,6 +323,7 @@ type Case = {
   content: string;
   trail: string;
   parentHref?: string;
+  back?: 'disabled' | 'enabled';
   screenshot?: boolean;
 };
 
@@ -415,6 +419,48 @@ const cases: Case[] = [
     content: '.orow',
     trail: 'Back · Setup / Activity',
     parentHref: '/setup',
+  },
+  {
+    name: 'account',
+    path: '/account',
+    heading: 'Account',
+    level: 2,
+    content: '.srow',
+    trail: 'Back · Account',
+    screenshot: true,
+  },
+  {
+    name: 'account-plan',
+    path: '/account/plan',
+    heading: 'Plan',
+    level: 2,
+    content: '.sect',
+    trail: 'Back · Account / Plan',
+    parentHref: '/account',
+    back: 'enabled',
+    screenshot: true,
+  },
+  {
+    name: 'account-notifications',
+    path: '/account/notifications',
+    heading: 'Notifications',
+    level: 2,
+    content: '.sect',
+    trail: 'Back · Account / Notifications',
+    parentHref: '/account',
+    back: 'enabled',
+    screenshot: true,
+  },
+  {
+    name: 'account-identity',
+    path: '/account/identity',
+    heading: 'Identity',
+    level: 2,
+    content: '.sect',
+    trail: 'Back · Account / Identity',
+    parentHref: '/account',
+    back: 'enabled',
+    screenshot: true,
   },
 ];
 
@@ -896,9 +942,26 @@ describe('dashboard visual', () => {
               `${label}: live view is checked`,
             ).toBe('true');
             await expectTrail(page, testCase.trail, label, {
-              back: 'disabled',
+              back: testCase.back ?? 'disabled',
               parentHref: testCase.parentHref ?? null,
             });
+            if (testCase.path.startsWith('/account')) {
+              expect(
+                await page
+                  .locator('.f-rail .on, .f-rail [aria-current]')
+                  .count(),
+                `${label}: rail has no current item on Account pages`,
+              ).toBe(0);
+              const chip = page.locator('a.f-who');
+              expect(
+                await chip.getAttribute('href'),
+                `${label}: account chip links to the index`,
+              ).toBe('/account');
+              expect(
+                await chip.getAttribute('aria-current'),
+                `${label}: account chip is current`,
+              ).toBe(testCase.path === '/account' ? 'page' : 'true');
+            }
             expect(
               await page.locator('.f-rail button').count(),
               `${label}: rail has no Back button`,
@@ -7437,22 +7500,6 @@ describe('dashboard visual', () => {
         );
         try {
           await visible(page.locator('.sale').first(), 'a sale');
-          await page.getByRole('button', { name: 'Account' }).click();
-          const slots = page.locator('label', {
-            hasText: 'Studio extra blocks',
-          });
-          await visible(slots, 'studio extra blocks');
-          const slotsSize = await slots.evaluate((node) =>
-            parseFloat(getComputedStyle(node).fontSize),
-          );
-          expect(slotsSize).toBeGreaterThanOrEqual(13);
-          const slotsInput = slots.locator('input');
-          const slotsInputSize = await slotsInput.evaluate((node) =>
-            parseFloat(getComputedStyle(node).fontSize),
-          );
-          expect(slotsInputSize).toBeGreaterThanOrEqual(13);
-          await page.getByRole('button', { name: 'Close' }).click();
-
           if (width === 1280) {
             const ring = async (selector: string) => {
               const target = page.locator(selector).first();
@@ -7494,6 +7541,25 @@ describe('dashboard visual', () => {
               });
             }
           }
+          await page
+            .getByRole('link', { name: 'Account', exact: true })
+            .click();
+          await visible(page.locator('.srow').first(), 'account index row');
+          await page.getByRole('link', { name: /^Plan/ }).click();
+          const slots = page.locator('label', {
+            hasText: 'Extra blocks',
+          });
+          await visible(slots, 'extra blocks');
+          const slotsSize = await slots.evaluate((node) =>
+            parseFloat(getComputedStyle(node).fontSize),
+          );
+          expect(slotsSize).toBeGreaterThanOrEqual(13);
+          const slotsInput = page.getByLabel('Extra blocks', { exact: true });
+          await visible(slotsInput, 'extra blocks input');
+          const slotsInputSize = await slotsInput.evaluate((node) =>
+            parseFloat(getComputedStyle(node).fontSize),
+          );
+          expect(slotsInputSize).toBeGreaterThanOrEqual(13);
           expect(failures).toEqual([]);
         } finally {
           await page.context().close();
@@ -8384,9 +8450,9 @@ describe('dashboard visual', () => {
           ).toBe(true);
           const slugLook = await look('.trail.offer-trail .now');
           expect(slugLook.color, `${width}px current slug tone`).toBe(
-            'rgba(25, 26, 27, 0.55)',
+            'rgb(25, 26, 27)',
           );
-          expect(slugLook.weight, `${width}px current slug weight`).toBe('500');
+          expect(slugLook.weight, `${width}px current slug weight`).toBe('600');
           expect(slugLook.size, `${width}px current slug size`).toBe('13px');
           expect(slugLook.spacing, `${width}px current slug spacing`).toBe(
             '1.3px',
@@ -9456,6 +9522,722 @@ describe('dashboard visual', () => {
         expect(plansPage.failures).toEqual([]);
       } finally {
         await plansPage.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'renders the four Account pages at 320 px without overflow',
+    { timeout: 120_000 },
+    async () => {
+      const pages = [
+        ['/account', 'Account'],
+        ['/account/plan', 'Plan'],
+        ['/account/notifications', 'Notifications'],
+        ['/account/identity', 'Identity'],
+      ] as const;
+      for (const [path, title] of pages) {
+        const { page, failures } = await openPage(browser!, 320, origin, path);
+        try {
+          await visible(
+            page.getByRole('heading', {
+              level: 2,
+              name: title,
+              exact: true,
+            }),
+            `${path} heading at 320px`,
+          );
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          );
+          expect(
+            overflow,
+            `${path} at 320px does not overflow`,
+          ).toBeLessThanOrEqual(1);
+          expect(failures, `${path} at 320px has no failures`).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'opens Account pages from the chip and sends Back to the Account index',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of widths) {
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/sales',
+        );
+        try {
+          await visible(page.locator('.sale').first(), `${width}px sale`);
+          const chip = page.locator('a.f-who');
+          expect(await chip.getAttribute('href')).toBe('/account');
+          await chip.click();
+          await visible(
+            page.getByRole('heading', {
+              level: 2,
+              name: 'Account',
+              exact: true,
+            }),
+            `${width}px account index`,
+          );
+          expect(new URL(page.url()).pathname).toBe('/account');
+          expect(await chip.getAttribute('aria-current')).toBe('page');
+          expect(
+            await page.locator('.f-rail .on, .f-rail [aria-current]').count(),
+          ).toBe(0);
+          await page.locator('.slist a[href="/account/plan"]').click();
+          await visible(
+            page.getByRole('heading', {
+              level: 2,
+              name: 'Plan',
+              exact: true,
+            }),
+            `${width}px plan page`,
+          );
+          expect(new URL(page.url()).pathname).toBe('/account/plan');
+          expect(await chip.getAttribute('aria-current')).toBe('true');
+          expect(
+            (await page.locator('.trail').innerText())
+              .replace(/\s+/g, ' ')
+              .trim()
+              .toLowerCase(),
+          ).toBe('back · account / plan');
+          expect(await page.locator('.trail a').getAttribute('href')).toBe(
+            '/account',
+          );
+          await page.locator('.trail-back').click();
+          await visible(
+            page.getByRole('heading', {
+              level: 2,
+              name: 'Account',
+              exact: true,
+            }),
+            `${width}px back at account index`,
+          );
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+
+      for (const [path, title] of [
+        ['/account/plan', 'Plan'],
+        ['/account/notifications', 'Notifications'],
+        ['/account/identity', 'Identity'],
+      ] as const) {
+        const { page, failures } = await openPage(browser!, 1280, origin, path);
+        try {
+          await visible(
+            page.getByRole('heading', {
+              level: 2,
+              name: title,
+              exact: true,
+            }),
+            `${path} direct heading`,
+          );
+          const back = page.getByRole('button', { name: 'Back', exact: true });
+          expect(await back.isDisabled(), `${path} Back is enabled`).toBe(
+            false,
+          );
+          await back.click();
+          await visible(
+            page.getByRole('heading', {
+              level: 2,
+              name: 'Account',
+              exact: true,
+            }),
+            `${path} Back returns to the Account index`,
+          );
+          expect(new URL(page.url()).pathname).toBe('/account');
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'changes the plan, edits Studio extra blocks and checks block counts',
+    { timeout: 120_000 },
+    async () => {
+      for (const width of widths) {
+        const written: { path: string; method: string; body: unknown }[] = [];
+        const { page, failures } = await openPage(
+          browser!,
+          width,
+          origin,
+          '/account/plan',
+          {
+            written,
+            replies: {
+              '/v1/service-plan/change': {
+                status: 200,
+                body: stubs['/v1/service-plan'],
+              },
+            },
+          },
+        );
+        try {
+          await visible(
+            page.getByRole('heading', {
+              level: 2,
+              name: 'Plan',
+              exact: true,
+            }),
+            `${width}px plan`,
+          );
+          const planText = page.locator('.f-main');
+          const footer = page.locator('.pf-sum');
+          const sumText = async () =>
+            (await footer.innerText())
+              .replace(/\s+/g, ' ')
+              .trim()
+              .toLowerCase();
+          const studio = page
+            .locator('.planopt')
+            .filter({ has: page.locator('#plan-studio') });
+          await visible(studio, `${width}px studio option`);
+          expect(
+            (await planText.innerText()).replace(/\s+/g, ' ').toLowerCase(),
+            `${width}px current plan facts`,
+          ).toContain(
+            'current plan studio · $25.00/month active renews 1 january 2027',
+          );
+          expect(await text(planText)).toContain('1 of 15 used · 14 available');
+          expect(await text(studio)).toContain('current plan');
+          expect(await studio.locator('.pprice [data-amt]').innerText()).toBe(
+            '$25',
+          );
+          expect(await sumText()).toBe(
+            'selected studio with 1 extra block · $25.00/month',
+          );
+          const current = page.getByRole('button', {
+            name: 'Current plan',
+            exact: true,
+          });
+          expect(await current.isDisabled()).toBe(true);
+          expect(await page.locator('.pf-note').count()).toBe(0);
+
+          await page
+            .getByRole('button', { name: 'Remove one extra block' })
+            .click();
+          expect(await studio.locator('.pprice [data-amt]').innerText()).toBe(
+            '$20',
+          );
+          expect(await sumText()).toBe(
+            'selected studio · $20.00/month · $5.00 less per month',
+          );
+          expect(await text(page.locator('.pf-note'))).toBe(
+            'downgrades start 1 january 2027. you keep your current capacity until then.',
+          );
+          expect(
+            await page
+              .getByRole('button', {
+                name: 'Remove 1 extra block',
+                exact: true,
+              })
+              .isDisabled(),
+          ).toBe(false);
+
+          await page
+            .getByRole('button', { name: 'Add one extra block' })
+            .click();
+          await page
+            .getByRole('button', { name: 'Add one extra block' })
+            .click();
+          expect(await studio.locator('.pprice [data-amt]').innerText()).toBe(
+            '$30',
+          );
+          expect(await sumText()).toBe(
+            'selected studio with 2 extra blocks · $30.00/month · $5.00 more per month',
+          );
+          expect(await text(page.locator('.pf-note'))).toBe(
+            'upgrades start now. you pay the prorated difference now; charges under $0.70 go on the next bill.',
+          );
+          expect(
+            await page
+              .getByRole('button', { name: 'Add 1 extra block', exact: true })
+              .isDisabled(),
+          ).toBe(false);
+
+          const blocks = page.getByLabel('Extra blocks', { exact: true });
+          await blocks.fill('21');
+          await visible(
+            page.getByText('Enter a whole number from 0 to 20.', {
+              exact: true,
+            }),
+            `${width}px block error`,
+          );
+          expect(await blocks.inputValue()).toBe('2');
+          expect(await sumText()).toBe(
+            'selected studio with 2 extra blocks · $30.00/month · $5.00 more per month',
+          );
+          await blocks.fill('3');
+          expect(
+            await page
+              .getByText('Enter a whole number from 0 to 20.', {
+                exact: true,
+              })
+              .isVisible(),
+          ).toBe(false);
+          expect(await blocks.inputValue()).toBe('3');
+          expect(await sumText()).toBe(
+            'selected studio with 3 extra blocks · $35.00/month · $10.00 more per month',
+          );
+          expect(
+            await page
+              .getByRole('button', { name: 'Add 2 extra blocks', exact: true })
+              .isDisabled(),
+          ).toBe(false);
+
+          await page
+            .locator('.planopt')
+            .filter({ has: page.locator('#plan-starter') })
+            .locator('label.ptext')
+            .click();
+          expect(await sumText()).toBe(
+            'selected starter · $5.00/month · $20.00 less per month',
+          );
+          expect(
+            await page
+              .getByRole('button', {
+                name: 'Downgrade to Starter',
+                exact: true,
+              })
+              .isDisabled(),
+          ).toBe(false);
+          await page
+            .getByRole('button', { name: 'Downgrade to Starter', exact: true })
+            .click();
+          await expect
+            .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+            .toEqual({ tier: 'starter', studio_extra_blocks: 0 });
+          expect(written.at(-1)?.path).toBe('/v1/service-plan/change');
+          expect(failures).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    },
+  );
+
+  it(
+    'shows plan states for an upgrade, restricted plan, grace, pending change and no subscription',
+    { timeout: 120_000 },
+    async () => {
+      const studioPlan = stubs['/v1/service-plan'] as Record<string, unknown>;
+      const starterPlan = {
+        ...studioPlan,
+        tier: 'starter',
+        studio_extra_blocks: 0,
+        price_minor: 500,
+        live_service_limit: 1,
+        live_services: 0,
+        available_live_services: 1,
+        sandbox_limit: 2,
+        sandbox_projects: 0,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const upgrade = await openPage(browser!, 1280, origin, '/account/plan', {
+        overrides: { '/v1/service-plan': starterPlan },
+        written,
+        replies: {
+          '/v1/service-plan/change': { status: 200, body: starterPlan },
+        },
+      });
+      try {
+        await visible(upgrade.page.locator('.pf-sum'), 'starter plan footer');
+        await upgrade.page
+          .locator('.planopt')
+          .filter({ has: upgrade.page.locator('#plan-builder') })
+          .locator('label.ptext')
+          .click();
+        expect(
+          (await upgrade.page.locator('.pf-sum').innerText())
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase(),
+        ).toBe('selected builder · $10.00/month · $5.00 more per month');
+        expect(await text(upgrade.page.locator('.pf-note'))).toContain(
+          'upgrades start now',
+        );
+        await upgrade.page
+          .getByRole('button', { name: 'Upgrade to Builder', exact: true })
+          .click();
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toEqual({ tier: 'builder', studio_extra_blocks: 0 });
+        expect(upgrade.failures).toEqual([]);
+      } finally {
+        await upgrade.page.context().close();
+      }
+
+      const restricted = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/account/plan',
+        {
+          overrides: {
+            '/v1/service-plan': {
+              ...studioPlan,
+              status: 'restricted',
+              restricted_service_count: 2,
+              restricted_services: [
+                {
+                  id: 's1',
+                  name: 'Alpha',
+                  project_id: 'p1',
+                  project_name: 'One',
+                },
+                {
+                  id: 's2',
+                  name: 'Beta',
+                  project_id: 'p2',
+                  project_name: 'Two',
+                },
+              ],
+            },
+          },
+        },
+      );
+      try {
+        const body = restricted.page.locator('.f-main');
+        await visible(body.locator('.planpick'), 'restricted plan picker');
+        expect((await body.innerText()).toLowerCase()).toContain('restricted');
+        expect(
+          (await body.innerText()).replace(/\s+/g, ' ').toLowerCase(),
+        ).toContain(
+          'paused services 2 live services: alpha (one), beta (two) · they return when the plan covers them',
+        );
+        expect(
+          await restricted.page
+            .getByRole('button', { name: 'Current plan', exact: true })
+            .isDisabled(),
+        ).toBe(true);
+        for (const id of ['#plan-starter', '#plan-builder', '#plan-studio']) {
+          expect(await restricted.page.locator(id).isDisabled()).toBe(true);
+        }
+        expect(await text(restricted.page.locator('.pf-note'))).toBe(
+          'the service plan is restricted. the plan cannot be changed right now.',
+        );
+        expect(restricted.failures).toEqual([]);
+      } finally {
+        await restricted.page.context().close();
+      }
+
+      const pastDue = await openPage(browser!, 1280, origin, '/account/plan', {
+        overrides: {
+          '/v1/service-plan': {
+            ...studioPlan,
+            status: 'past_due',
+            grace_ends_at: '2027-01-08T00:00:00.000Z',
+            pending_change: {
+              tier: 'builder',
+              studio_extra_blocks: 0,
+              effective_at: '2027-02-01T00:00:00.000Z',
+            },
+          },
+        },
+      });
+      try {
+        const body = pastDue.page.locator('.f-main');
+        await visible(body.locator('.planpick'), 'past due plan picker');
+        const flat = (await body.innerText())
+          .replace(/\s+/g, ' ')
+          .toLowerCase();
+        expect(flat).toContain('past due');
+        expect(flat).toContain(
+          'grace ends 8 january 2027 · live services keep running until then',
+        );
+        expect(flat).not.toContain('renews 1 january 2027');
+        expect(pastDue.failures).toEqual([]);
+      } finally {
+        await pastDue.page.context().close();
+      }
+
+      const pending = await openPage(browser!, 1280, origin, '/account/plan', {
+        overrides: {
+          '/v1/service-plan': {
+            ...studioPlan,
+            pending_change: {
+              tier: 'builder',
+              studio_extra_blocks: 0,
+              effective_at: '2027-02-01T00:00:00.000Z',
+            },
+          },
+        },
+      });
+      try {
+        const body = pending.page.locator('.f-main');
+        await visible(body.locator('.planpick'), 'pending change plan picker');
+        expect(
+          (await body.innerText()).replace(/\s+/g, ' ').toLowerCase(),
+        ).toContain('renews 1 january 2027 · then builder · $10.00/month');
+        expect(pending.failures).toEqual([]);
+      } finally {
+        await pending.page.context().close();
+      }
+
+      const free = await openPage(browser!, 1280, origin, '/account/plan', {
+        overrides: {
+          '/v1/service-plan': {
+            ...studioPlan,
+            status: 'active',
+            tier: 'free',
+            studio_extra_blocks: 0,
+            price_minor: 0,
+            paddle_subscription_id: null,
+            current_period_end: null,
+            live_service_limit: 0,
+            live_services: 0,
+            available_live_services: 0,
+            sandbox_limit: 1,
+            sandbox_projects: 0,
+          },
+        },
+      });
+      try {
+        const body = free.page.locator('.f-main');
+        await visible(body.locator('.planpick'), 'no subscription plan picker');
+        const flat = (await body.innerText())
+          .replace(/\s+/g, ' ')
+          .toLowerCase();
+        expect(flat).toContain('no subscription free');
+        expect(flat).toContain(
+          'choose a plan to publish live services and sandbox projects.',
+        );
+        expect(flat).not.toContain('what it covers');
+        expect(flat).toContain('choose a plan');
+        expect(
+          (await free.page.locator('.pf-sum').innerText())
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase(),
+        ).toBe('selected starter · $5.00/month');
+        expect(
+          await free.page
+            .getByRole('button', { name: 'Start Starter', exact: true })
+            .isDisabled(),
+        ).toBe(false);
+        expect(await text(free.page.locator('.pf-note'))).toBe(
+          'you will go to checkout to start the plan. nothing is charged until you pay there.',
+        );
+        expect(free.failures).toEqual([]);
+      } finally {
+        await free.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'changes, saves and removes the notification email and signs out',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const edit = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/account/notifications',
+        {
+          written,
+          replies: {
+            '/v1/notifications': {
+              status: 200,
+              body: { email: 'n***@example.com' },
+            },
+          },
+        },
+      );
+      try {
+        const body = edit.page.locator('.f-main');
+        await visible(body.locator('.emailnow'), 'saved notification email');
+        expect(await body.locator('.emailnow').innerText()).toBe(
+          'y***@northline.dev',
+        );
+        expect(await body.innerText()).toContain(
+          'Platform alerts for this account go here. Buyers never see this address.',
+        );
+        await edit.page.getByRole('button', { name: 'Change email' }).click();
+        const field = edit.page.getByLabel('New notification email');
+        await visible(field, 'new notification email field');
+        await field.fill('not-an-email');
+        await edit.page.getByRole('button', { name: 'Save email' }).click();
+        await visible(
+          edit.page.getByText('Enter a valid email address.', { exact: true }),
+          'invalid email error',
+        );
+        expect(written).toEqual([]);
+        await field.fill('new@example.com');
+        await edit.page.getByRole('button', { name: 'Save email' }).click();
+        await visible(
+          edit.page.getByText('Saved as n***@example.com.', { exact: true }),
+          'saved notification email notice',
+        );
+        expect(await body.locator('.emailnow').innerText()).toBe(
+          'n***@example.com',
+        );
+        expect(written).toEqual([
+          {
+            path: '/v1/notifications',
+            method: 'PUT',
+            body: { email: 'new@example.com' },
+          },
+        ]);
+        await edit.page.getByRole('button', { name: 'Remove email' }).click();
+        await visible(
+          edit.page.getByText('Platform alerts will stop.', { exact: true }),
+          'remove confirmation',
+        );
+        await edit.page.getByRole('button', { name: 'Keep email' }).click();
+        expect(await body.locator('.emailnow').innerText()).toBe(
+          'n***@example.com',
+        );
+        expect(written).toHaveLength(1);
+        await edit.page.getByRole('button', { name: 'Change email' }).click();
+        await visible(field, 'edit field before cancel');
+        await edit.page.getByRole('button', { name: 'Cancel' }).click();
+        expect(await body.locator('.emailnow').innerText()).toBe(
+          'n***@example.com',
+        );
+        expect(written).toHaveLength(1);
+        expect(edit.failures).toEqual([]);
+      } finally {
+        await edit.page.context().close();
+      }
+
+      const removeWritten: { path: string; method: string; body: unknown }[] =
+        [];
+      const remove = await openPage(
+        browser!,
+        390,
+        origin,
+        '/account/notifications',
+        {
+          written: removeWritten,
+          replies: {
+            '/v1/notifications': { status: 200, body: { email: null } },
+          },
+        },
+      );
+      try {
+        await visible(remove.page.locator('.emailnow'), 'email before remove');
+        await remove.page.getByRole('button', { name: 'Remove email' }).click();
+        await visible(
+          remove.page.getByText('Platform alerts will stop.', { exact: true }),
+          'remove confirmation at 390px',
+        );
+        await remove.page
+          .getByRole('button', { name: 'Remove email', exact: true })
+          .last()
+          .click();
+        await visible(
+          remove.page.getByText('No email set', { exact: true }),
+          'no email state',
+        );
+        expect(await remove.page.locator('.f-main').innerText()).toContain(
+          'Platform alerts are off. Add an email to receive them.',
+        );
+        expect(
+          await remove.page
+            .getByRole('button', { name: 'Add email', exact: true })
+            .isVisible(),
+        ).toBe(true);
+        expect(removeWritten).toEqual([
+          {
+            path: '/v1/notifications',
+            method: 'PUT',
+            body: { email: null },
+          },
+        ]);
+        expect(remove.failures).toEqual([]);
+      } finally {
+        await remove.page.context().close();
+      }
+
+      const noEmailWritten: {
+        path: string;
+        method: string;
+        body: unknown;
+      }[] = [];
+      const noEmail = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/account/notifications',
+        {
+          overrides: { '/v1/notifications': { email: null } },
+          written: noEmailWritten,
+        },
+      );
+      try {
+        await visible(
+          noEmail.page.getByText('No email set', { exact: true }),
+          'no email initial state',
+        );
+        await noEmail.page.getByRole('button', { name: 'Add email' }).click();
+        const field = noEmail.page.getByLabel('New notification email');
+        await visible(field, 'add email field');
+        await noEmail.page.getByRole('button', { name: 'Cancel' }).click();
+        expect(
+          await noEmail.page
+            .getByRole('button', { name: 'Add email', exact: true })
+            .isVisible(),
+        ).toBe(true);
+        expect(noEmailWritten).toEqual([]);
+        expect(noEmail.failures).toEqual([]);
+      } finally {
+        await noEmail.page.context().close();
+      }
+
+      const identityWritten: {
+        path: string;
+        method: string;
+        body: unknown;
+      }[] = [];
+      const identity = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/account/identity',
+        {
+          overrides: { '/auth/providers': { providers: signInProviders } },
+          written: identityWritten,
+          replies: { '/auth/logout': { status: 200, body: {} } },
+        },
+      );
+      try {
+        const body = identity.page.locator('.f-main');
+        await visible(body.locator('.sect.first'), 'identity section');
+        const flat = (await body.innerText()).replace(/\s+/g, ' ');
+        expect(flat).toContain(
+          'The platform operator uses this ID for your account.',
+        );
+        expect(flat).toContain('Managed by the platform operator.');
+        expect(flat).toContain(
+          'The console does not list your sign-in methods.',
+        );
+        expect(flat).toContain(
+          'Sign out of the creator console. You will need to sign in again.',
+        );
+        await identity.page
+          .getByRole('button', { name: 'Sign out', exact: true })
+          .click();
+        await expect
+          .poll(() => identityWritten, { timeout: 15_000 })
+          .toEqual([{ path: '/auth/logout', method: 'POST', body: null }]);
+        await visible(identity.page.locator('.entry-card'), 'sign-in page');
+        expect(identity.failures).toEqual([]);
+      } finally {
+        await identity.page.context().close();
       }
     },
   );

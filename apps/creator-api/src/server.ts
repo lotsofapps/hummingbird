@@ -2286,6 +2286,19 @@ export function createServer({
     },
   );
 
+  app.get('/v1/notifications', async (request, reply) => {
+    const creatorId = await creatorIdFrom(
+      request.headers.authorization,
+      request.headers.cookie,
+    );
+    if (!creatorId) return unauthorized(reply, 'creator key');
+    try {
+      return await notifications.get(creatorId);
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+
   app.put('/v1/notifications', async (request, reply) => {
     const creatorId = await creatorIdFrom(
       request.headers.authorization,

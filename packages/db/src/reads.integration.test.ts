@@ -837,6 +837,9 @@ suite('Postgres reads integration', () => {
     expect(
       encryption.decrypt(stored.rows[0]!.notification_email_ciphertext!),
     ).toBe('owner@example.com');
+    expect(await settings.getNotificationEmailCiphertext(creatorId)).toBe(
+      stored.rows[0]!.notification_email_ciphertext,
+    );
 
     const audited = await pool.query<{
       action: string;
@@ -864,6 +867,7 @@ suite('Postgres reads integration', () => {
       creatorId,
     ]);
     expect(afterClear.rows[0]!.notification_email_ciphertext).toBeNull();
+    expect(await settings.getNotificationEmailCiphertext(creatorId)).toBeNull();
     const cleared = await pool.query<{ action: string }>(
       `SELECT action FROM audit_log WHERE creator_id = $1
        ORDER BY id DESC LIMIT 1`,

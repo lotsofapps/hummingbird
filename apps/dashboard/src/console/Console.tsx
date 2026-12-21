@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import type {
+  NotificationView,
   ProjectMode,
   ProjectView,
   ServicePlanView,
@@ -29,16 +30,19 @@ import { OffersPage } from './OffersPage';
 import { OfferPage } from './OfferPage';
 import { PlansPage } from './PlansPage';
 import { SetupPage } from './SetupPage';
-import { ServicePlanSummary } from './ServicePlan';
+import {
+  AccountIdentityPage,
+  AccountIndexPage,
+  AccountNotificationsPage,
+  AccountPlanPage,
+} from './AccountPages';
 import {
   BackTrail,
-  DoneNote,
   ErrorNote,
   Field,
   ConsoleBackContext,
   LoadingNote,
   PageSheetContext,
-  QuietHelp,
   Sheet,
   type LoadingLayout,
 } from './ui';
@@ -115,6 +119,7 @@ function useProjects(enabled: boolean) {
 
 function useServicePlan(enabled: boolean) {
   const [plan, setPlan] = useState<ServicePlanView | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -122,10 +127,12 @@ function useServicePlan(enabled: boolean) {
     let current = true;
     api.getServicePlan().then(
       (next) => {
-        if (current) setPlan(next);
+        if (!current) return;
+        setPlan(next);
+        setError(null);
       },
-      () => {
-        if (current) setPlan(null);
+      (failure: unknown) => {
+        if (current) setError(failure);
       },
     );
     return () => {
@@ -134,7 +141,38 @@ function useServicePlan(enabled: boolean) {
   }, [enabled, version]);
 
   const reload = useCallback(() => setVersion((value) => value + 1), []);
-  return { plan, reload };
+  return { plan, error, reload };
+}
+
+function useNotification(enabled: boolean) {
+  const [notification, setNotification] = useState<NotificationView | null>(
+    null,
+  );
+  const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    api.getNotification().then(
+      (next) => {
+        if (!current) return;
+        setNotification(next);
+        setError(null);
+      },
+      (failure: unknown) => {
+        if (current) setError(failure);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [enabled]);
+
+  const remember = useCallback((next: NotificationView) => {
+    setNotification(next);
+    setError(null);
+  }, []);
+  return { notification, error, remember };
 }
 
 function initials(id: string): string {
@@ -148,6 +186,17 @@ function placeHead(route: Route): { title: string; band: string } {
     return route.view.kind === 'plans'
       ? { title: 'Plans', band: 'band-plans' }
       : { title: 'Offers', band: 'band-offers' };
+  }
+  if (route.place === 'account') {
+    const title =
+      route.view === 'index'
+        ? 'Account'
+        : route.view === 'plan'
+          ? 'Plan'
+          : route.view === 'notifications'
+            ? 'Notifications'
+            : 'Identity';
+    return { title, band: '' };
   }
   const heads: Record<string, { title: string; band: string }> = {
     index: { title: 'Setup', band: 'band-setup' },
@@ -163,8 +212,17 @@ function placeHead(route: Route): { title: string; band: string } {
 function trailFor(route: Route): {
   parent?: { label: string; href: string };
   current: string;
+  backTo?: string;
 } {
   if (route.place === 'sales') return { current: 'Sales' };
+  if (route.place === 'account') {
+    if (route.view === 'index') return { current: 'Account' };
+    return {
+      parent: { label: 'Account', href: '/account' },
+      current: placeHead(route).title,
+      backTo: '/account',
+    };
+  }
   if (route.place === 'offers') {
     if (route.view.kind === 'index') return { current: 'Offers' };
     if (route.view.kind === 'plans') {
@@ -189,6 +247,9 @@ function loadingLayout(route: Route): LoadingLayout {
   if (route.place === 'sales') return 'sales';
   if (route.place === 'offers') {
     return route.view.kind === 'offer' ? 'offer' : 'rows';
+  }
+  if (route.place === 'account') {
+    return route.view === 'index' ? 'setup' : 'sections';
   }
   if (route.view === 'index') return 'setup';
   if (
@@ -549,123 +610,11 @@ export function ProjectSheet({
   );
 }
 
-function AccountSheet({
-  creatorId,
-  servicePlan,
-  onServicePlanChanged,
-  onClose,
-  onSignOut,
-}: {
-  creatorId: string;
-  servicePlan: ServicePlanView | null;
-  onServicePlanChanged: () => void;
-  onClose: () => void;
-  onSignOut: () => void;
-}) {
-  const [email, setEmail] = useState('');
-  const [saved, setSaved] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await api.setNotification(email.trim() || null);
-      setSaved(result.email);
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet
-      label="Account"
-      name="Notifications"
-      meta="one address for this account"
-      onClose={onClose}
-    >
-      {servicePlan ? (
-        <ServicePlanSummary
-          plan={servicePlan}
-          onChanged={onServicePlanChanged}
-        />
-      ) : null}
-      <form className="sect first" onSubmit={save}>
-        <div className="k">Notification email</div>
-        <div className="v">
-          <Field label="Email" hint="platform alerts go here, never to buyers">
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-            />
-          </Field>
-          <div className="acts">
-            <button
-              type="submit"
-              className="lnk"
-              disabled={busy}
-              aria-busy={busy || undefined}
-            >
-              {saved ? 'Change email' : 'Save email'}
-            </button>
-            {saved ? (
-              <button
-                type="button"
-                className="lnk"
-                onClick={() => {
-                  setEmail('');
-                  api
-                    .setNotification(null)
-                    .then((result) => setSaved(result.email), setError);
-                }}
-              >
-                Clear
-              </button>
-            ) : null}
-          </div>
-          {saved ? (
-            <DoneNote
-              label="Notification email"
-              message={`Saved as ${saved}`}
-            />
-          ) : null}
-          <ErrorNote error={error} />
-        </div>
-      </form>
-      <div className="sect">
-        <div className="k">
-          Identity
-          <QuietHelp label="Identity" title="Identity">
-            linked by the operator
-          </QuietHelp>
-        </div>
-        <div className="v">{creatorId}</div>
-      </div>
-      <div className="sect">
-        <div className="k" />
-        <div className="v">
-          <div className="acts">
-            <button type="button" className="lnk" onClick={onSignOut}>
-              Sign out
-            </button>
-          </div>
-        </div>
-      </div>
-    </Sheet>
-  );
-}
-
 function ConsoleRail({
   place,
   navigate,
 }: {
-  place: Place;
+  place: Place | null;
   navigate: (next: string) => void;
 }) {
   return (
@@ -716,8 +665,16 @@ export function Console({
   const { creatorId, error: sessionError, setCreatorId } = useSession();
   const signedIn = typeof creatorId === 'string';
   const { projects, loading, error, reload, remember } = useProjects(signedIn);
-  const { plan: servicePlan, reload: reloadServicePlan } =
-    useServicePlan(signedIn);
+  const {
+    plan: servicePlan,
+    error: servicePlanError,
+    reload: reloadServicePlan,
+  } = useServicePlan(signedIn);
+  const {
+    notification,
+    error: notificationError,
+    remember: rememberNotification,
+  } = useNotification(signedIn && route.place === 'account');
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     localStorage.getItem('hb.project'),
   );
@@ -725,7 +682,7 @@ export function Console({
     const stored = localStorage.getItem(CONSOLE_VIEW_STORAGE_KEY);
     return isConsoleView(stored) ? stored : null;
   });
-  const [sheet, setSheet] = useState<'projects' | 'account' | null>(null);
+  const [sheet, setSheet] = useState<'projects' | null>(null);
   const [topMenu, setTopMenu] = useState<'view' | 'messages' | null>(null);
   const setViewMenu = useCallback(
     (open: boolean) => setTopMenu(open ? 'view' : null),
@@ -828,9 +785,16 @@ export function Console({
                 </a>
               </div>
               <div className="f-body">
-                <ConsoleRail place={route.place} navigate={navigate} />
-                <main className="f-main">
-                  <div className={`head ${head.band}`}>
+                <ConsoleRail
+                  place={route.place === 'account' ? null : route.place}
+                  navigate={navigate}
+                />
+                <main
+                  className={`f-main${
+                    route.place === 'account' ? ' account' : ''
+                  }`}
+                >
+                  <div className={head.band ? `head ${head.band}` : 'head'}>
                     <BackTrail {...trailFor(route)} navigate={navigate} />
                     <h2>{head.title}</h2>
                   </div>
@@ -848,23 +812,76 @@ export function Console({
     );
   }
 
-  const place: Place = route.place;
   const head = placeHead(route);
-  const viewKey = `${
+  const routeKey =
     route.place === 'offers'
       ? route.view.kind === 'offer'
         ? `offers:offer:${route.view.id}`
         : `offers:${route.view.kind}`
       : route.place === 'setup'
         ? `setup:${route.view}`
-        : 'sales'
-  }:${project?.id ?? 'no-project'}:${view}`;
+        : route.place === 'account'
+          ? `account:${route.view}`
+          : 'sales';
+  const viewKey =
+    route.place === 'account'
+      ? routeKey
+      : `${routeKey}:${project?.id ?? 'no-project'}:${view}`;
+  const planKey = servicePlan
+    ? `${servicePlan.paddle_subscription_id ?? 'free'}:${
+        servicePlan.tier
+      }:${servicePlan.studio_extra_blocks}:${
+        servicePlan.pending_change?.tier ?? ''
+      }:${servicePlan.pending_change?.studio_extra_blocks ?? ''}:${
+        servicePlan.status
+      }`
+    : 'loading';
 
   let content: ReactNode = null;
-  if (loading) {
+  if (route.place === 'account') {
+    if (route.view === 'index') {
+      content = (
+        <AccountIndexPage
+          plan={servicePlan}
+          planError={servicePlanError}
+          notification={notification}
+          notificationError={notificationError}
+          creatorId={creatorId}
+          navigate={navigate}
+        />
+      );
+    } else if (route.view === 'plan') {
+      content = (
+        <AccountPlanPage
+          key={planKey}
+          plan={servicePlan}
+          loadError={servicePlanError}
+          onChanged={reloadServicePlan}
+          navigate={navigate}
+        />
+      );
+    } else if (route.view === 'notifications') {
+      content = (
+        <AccountNotificationsPage
+          notification={notification}
+          loadError={notificationError}
+          onSaved={rememberNotification}
+          navigate={navigate}
+        />
+      );
+    } else {
+      content = (
+        <AccountIdentityPage
+          creatorId={creatorId}
+          navigate={navigate}
+          onSignOut={signOut}
+        />
+      );
+    }
+  } else if (loading) {
     content = (
       <>
-        <div className={`head ${head.band}`}>
+        <div className={head.band ? `head ${head.band}` : 'head'}>
           <BackTrail {...trailFor(route)} navigate={navigate} />
           <h2>{head.title}</h2>
         </div>
@@ -878,7 +895,7 @@ export function Console({
   } else if (error) {
     content = (
       <>
-        <div className={`head ${head.band}`}>
+        <div className={head.band ? `head ${head.band}` : 'head'}>
           <BackTrail {...trailFor(route)} navigate={navigate} />
           <h2>{head.title}</h2>
         </div>
@@ -977,27 +994,44 @@ export function Console({
               open={topMenu === 'messages'}
               onOpenChange={setMessagesMenu}
             />
-            <div
+            <a
               className="f-who"
-              role="button"
-              tabIndex={0}
+              href="/account"
               aria-label="Account"
-              onClick={() => setSheet('account')}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  setSheet('account');
-                }
+              title="Account"
+              aria-current={
+                route.place === 'account'
+                  ? route.view === 'index'
+                    ? 'page'
+                    : 'true'
+                  : undefined
+              }
+              onClick={(event) => {
+                if (
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                )
+                  return;
+                event.preventDefault();
+                navigate('/account');
               }}
             >
               {initials(creatorId)}
-            </div>
+            </a>
           </div>
           <ConsoleBackContext.Provider value={canGoBack}>
             <div className="f-body">
-              <ConsoleRail place={place} navigate={navigate} />
+              <ConsoleRail
+                place={route.place === 'account' ? null : route.place}
+                navigate={navigate}
+              />
               <main
                 className={`f-main${
+                  route.place === 'account' ? ' account' : ''
+                }${
                   route.place === 'offers' && route.view.kind === 'offer'
                     ? ' offer'
                     : ''
@@ -1024,15 +1058,6 @@ export function Console({
                 reload();
                 reloadServicePlan();
               }}
-            />
-          ) : null}
-          {sheet === 'account' ? (
-            <AccountSheet
-              creatorId={creatorId}
-              servicePlan={servicePlan}
-              onServicePlanChanged={reloadServicePlan}
-              onClose={() => setSheet(null)}
-              onSignOut={signOut}
             />
           ) : null}
         </div>

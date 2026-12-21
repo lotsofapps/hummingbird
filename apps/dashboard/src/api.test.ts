@@ -472,6 +472,27 @@ describe('dashboard API client', () => {
     );
   });
 
+  it('reads and saves the masked notification email', async () => {
+    fetchMock.mockReturnValueOnce(json(200, { email: 'y***@northline.dev' }));
+    expect(await api.getNotification()).toEqual({
+      email: 'y***@northline.dev',
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith('/v1/notifications', {
+      method: 'GET',
+      credentials: 'include',
+      headers: {},
+    });
+
+    fetchMock.mockReturnValueOnce(json(200, { email: null }));
+    expect(await api.setNotification(null)).toEqual({ email: null });
+    expect(fetchMock).toHaveBeenLastCalledWith('/v1/notifications', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: null }),
+    });
+  });
+
   it('completes a 204 response without parsing a body', async () => {
     fetchMock.mockReturnValueOnce(
       Promise.resolve(new Response(null, { status: 204 })),

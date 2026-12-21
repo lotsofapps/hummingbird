@@ -15,10 +15,13 @@ export type OfferView =
 export type SetupView =
   'index' | 'project' | 'mode' | 'your-service' | 'server-keys' | 'activity';
 
+export type AccountView = 'index' | 'plan' | 'notifications' | 'identity';
+
 export type Route =
   | { place: 'sales' }
   | { place: 'offers'; view: OfferView }
-  | { place: 'setup'; view: SetupView };
+  | { place: 'setup'; view: SetupView }
+  | { place: 'account'; view: AccountView };
 
 const setupViews = new Set<SetupView>([
   'project',
@@ -26,6 +29,12 @@ const setupViews = new Set<SetupView>([
   'your-service',
   'server-keys',
   'activity',
+]);
+
+const accountViews = new Set<AccountView>([
+  'plan',
+  'notifications',
+  'identity',
 ]);
 
 function normalize(pathname: string): string {
@@ -58,6 +67,13 @@ export function routeFromPath(path: string): Route {
   if (setup !== null && setupViews.has(setup))
     return { place: 'setup', view: setup };
 
+  if (path === '/account') return { place: 'account', view: 'index' };
+  const account = path.startsWith('/account/')
+    ? (path.slice('/account/'.length) as AccountView)
+    : null;
+  if (account !== null && accountViews.has(account))
+    return { place: 'account', view: account };
+
   return { place: 'sales' };
 }
 
@@ -68,7 +84,10 @@ export function pathForRoute(route: Route): string {
     if (route.view.kind === 'plans') return '/offers/plans';
     return `/offers/${encodeURIComponent(route.view.id)}`;
   }
-  return route.view === 'index' ? '/setup' : `/setup/${route.view}`;
+  if (route.place === 'setup') {
+    return route.view === 'index' ? '/setup' : `/setup/${route.view}`;
+  }
+  return route.view === 'index' ? '/account' : `/account/${route.view}`;
 }
 
 type HistoryState = { hbDepth?: number; hbScroll?: number };

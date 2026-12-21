@@ -502,7 +502,10 @@ function setup(options: FixtureOptions = {}) {
     offers: offersStore,
     reads: {} as CreatorReadStore,
     ledger: { balance: vi.fn() } as unknown as Ledger,
-    notifications: { set: vi.fn(async () => ({ email: null })) },
+    notifications: {
+      get: vi.fn(async () => ({ email: null })),
+      set: vi.fn(async () => ({ email: null })),
+    },
     servicePlan,
     creator: {
       reserve: vi.fn(),

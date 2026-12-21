@@ -55,35 +55,73 @@ describe('console loading states', () => {
   });
 
   it.each([
-    [{ place: 'sales' }, 'Back · Sales', null],
-    [{ place: 'offers', view: { kind: 'index' } }, 'Back · Offers', null],
+    [{ place: 'sales' }, 'Back · Sales', null, true],
+    [{ place: 'offers', view: { kind: 'index' } }, 'Back · Offers', null, true],
     [
       { place: 'offers', view: { kind: 'plans' } },
       'Back · Offers / Plans',
       '/offers',
+      true,
     ],
     [
       { place: 'offers', view: { kind: 'offer', id: 'item_1' } },
       'Back · Offers / item_1',
       '/offers',
+      true,
     ],
-    [{ place: 'setup', view: 'index' }, 'Back · Setup', null],
-    [{ place: 'setup', view: 'project' }, 'Back · Setup / Project', '/setup'],
-    [{ place: 'setup', view: 'mode' }, 'Back · Setup / Project mode', '/setup'],
+    [{ place: 'setup', view: 'index' }, 'Back · Setup', null, true],
+    [
+      { place: 'setup', view: 'project' },
+      'Back · Setup / Project',
+      '/setup',
+      true,
+    ],
+    [
+      { place: 'setup', view: 'mode' },
+      'Back · Setup / Project mode',
+      '/setup',
+      true,
+    ],
     [
       { place: 'setup', view: 'your-service' },
       'Back · Setup / Your service',
       '/setup',
+      true,
     ],
     [
       { place: 'setup', view: 'server-keys' },
       'Back · Setup / Server keys',
       '/setup',
+      true,
     ],
-    [{ place: 'setup', view: 'activity' }, 'Back · Setup / Activity', '/setup'],
-  ] as [Route, string, string | null][])(
+    [
+      { place: 'setup', view: 'activity' },
+      'Back · Setup / Activity',
+      '/setup',
+      true,
+    ],
+    [{ place: 'account', view: 'index' }, 'Back · Account', null, true],
+    [
+      { place: 'account', view: 'plan' },
+      'Back · Account / Plan',
+      '/account',
+      false,
+    ],
+    [
+      { place: 'account', view: 'notifications' },
+      'Back · Account / Notifications',
+      '/account',
+      false,
+    ],
+    [
+      { place: 'account', view: 'identity' },
+      'Back · Account / Identity',
+      '/account',
+      false,
+    ],
+  ] as [Route, string, string | null, boolean][])(
     'shows the Back trail while the session loads for %j',
-    (route, expected, parentHref) => {
+    (route, expected, parentHref, backDisabled) => {
       vi.stubGlobal('localStorage', {
         getItem: () => null,
         setItem: () => undefined,
@@ -97,7 +135,11 @@ describe('console loading states', () => {
         />,
       );
       expect(trailText(html)).toBe(expected);
-      expect(trailHtml(html)).toMatch(/class="trail-back"[^>]*disabled/);
+      if (backDisabled) {
+        expect(trailHtml(html)).toMatch(/class="trail-back"[^>]*disabled/);
+      } else {
+        expect(trailHtml(html)).not.toMatch(/class="trail-back"[^>]*disabled/);
+      }
       const link = trailHtml(html).match(/<a href="([^"]+)"/);
       expect(link?.[1] ?? null).toBe(parentHref);
     },

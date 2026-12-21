@@ -87,7 +87,7 @@ Raw guide files:
 | Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `PATCH /v1/plans/:name`, `DELETE /v1/plans/:name?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
 | Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id`, `GET /v1/items/:id/preview?project_id=`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
 | Creator endpoint | `GET /v1/connections?project_id=`, `POST /v1/connections`, `PUT /v1/connections/:id`, `DELETE /v1/connections/:id?project_id=`, `POST /v1/connections/:id/test?project_id=`, `POST /v1/connections/:id/secret?project_id=` |
-| Profile and notifications | `PUT /v1/profile`, `PUT /v1/notifications` |
+| Profile and notifications | `PUT /v1/profile`, `GET /v1/notifications`, `PUT /v1/notifications` |
 | Coupons | `GET /v1/coupons`, `POST /v1/coupons`, `PATCH /v1/coupons/:id`, `POST /v1/coupons/:id/deactivate` |
 | Direct sale | `POST /v1/tickets`, `POST /v1/items/:id/claim-code`, `POST /v1/items/:id/integration-links`, `GET /v1/items/:id/integration-links?project_id=`, `DELETE /v1/integration-links/:id?project_id=` |
 | Paid notice | `POST /v1/orders/:id/paid-notice` |
@@ -842,8 +842,8 @@ has any live project, otherwise **Sandbox**.
   show a project of the other view.
 - An offer link by item id opens in the item project's view and switches the
   view to match.
-- Account-level pages (service plan, account sheet, Settings, Plans,
-  Connections) are not filtered by view.
+- Account-level pages (Account index and its Plan, Notifications and Identity
+  topic pages, Settings, Plans, Connections) are not filtered by view.
 - Unarchiving a project returns it to Sandbox and the console switches to
   Sandbox view.
 
@@ -2219,11 +2219,13 @@ Alert `type` is `confirmation_pending`, `replacement_unavailable`,
 `resolution_required`, or `payment_amount_mismatch` (retained for existing
 records; a differing paid amount is recorded as an actual, not alerted).
 
-`PUT /v1/notifications` with `{"email":"creator@example.com"}` or
-`{"email":null}` sets the creator account email used for alerts and returns
-`{"email":"creator@example.com"}` (or `{"email":null}`). `400 invalid_request`
-for a bad email; `401 unauthorized`. This is not a buyer email list and is not
-used for buyer recovery.
+`GET /v1/notifications` returns `{"email":"o****@example.com"}` (a masked
+address) or `{"email":null}` for the creator account. `PUT /v1/notifications`
+with `{"email":"owner@example.com"}` or `{"email":null}` sets or clears the
+creator account email used for alerts and returns the same masked form, never
+the stored address. `PUT` returns `400 invalid_request` for a bad email; both
+routes return `401 unauthorized` without a creator session or key. This is not
+a buyer email list and is not used for buyer recovery.
 
 ### Errors and remedies
 
@@ -2479,8 +2481,8 @@ section for body, outcome, and every error. Creator auth; strict body.
 See [Orders, entitlements, and claims API](#orders-entitlements-and-claims-api)
 for `GET /v1/orders`, `GET /v1/orders/:id`, entitlements, claims, claim
 reveal, balance, audit, alerts, and notifications with request and response
-shapes and errors. `GET /v1/notifications` is not defined; `PUT
-/v1/notifications` is the write route.
+shapes and errors. `GET /v1/notifications` reads the masked address or null;
+`PUT /v1/notifications` sets or clears it and returns the masked form.
 
 ### Public buyer endpoints
 

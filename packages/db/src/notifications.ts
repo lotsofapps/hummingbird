@@ -12,6 +12,17 @@ function sha256(value: string): string {
 export class PostgresCreatorSettingsStore implements CreatorSettingsStore {
   constructor(private readonly pool: Pool) {}
 
+  async getNotificationEmailCiphertext(
+    creatorId: string,
+  ): Promise<string | null> {
+    const result = await this.pool.query<{
+      notification_email_ciphertext: string | null;
+    }>(`SELECT notification_email_ciphertext FROM creator WHERE id = $1`, [
+      creatorId,
+    ]);
+    return result.rows[0]?.notification_email_ciphertext ?? null;
+  }
+
   async setNotificationEmail(input: {
     creatorId: string;
     ciphertext: string | null;

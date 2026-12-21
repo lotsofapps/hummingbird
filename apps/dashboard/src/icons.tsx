@@ -18,7 +18,10 @@ export type IconName =
   | 'revoke'
   | 'history'
   | 'create'
-  | 'filter';
+  | 'filter'
+  | 'plan'
+  | 'bell'
+  | 'id';
 
 export function Icon({
   name,
@@ -142,6 +145,23 @@ export function IconSprite() {
         <path d="M3.6 4.9h16.8l-6.6 7.7v6.6l-3.6 1.3v-7.9z" />
         <path d="M4.7 6.1c4.9 1.1 9.7 1.1 14.6 0" />
         <path d="M10 17.2h4" />
+      </symbol>
+      <symbol id="i-plan" viewBox="0 0 24 24">
+        <rect x="3.4" y="5.2" width="17.2" height="13.6" rx="1.6" />
+        <path d="M3.4 9.6h17.2" />
+        <path d="M6.6 14.8h4.6" />
+        <path d="M15.4 14.8h2.2" />
+      </symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24">
+        <path d="M6.2 16.4V11a5.8 5.8 0 0 1 11.6 0v5.4l1.7 1.7H4.5z" />
+        <path d="M10 20.1a2.2 2.2 0 0 0 4 0" />
+        <path d="M12 5.2V3.6" />
+      </symbol>
+      <symbol id="i-id" viewBox="0 0 24 24">
+        <rect x="3.4" y="5.2" width="17.2" height="13.6" rx="1.6" />
+        <circle cx="9" cy="10.9" r="2.1" />
+        <path d="M6.2 15.6h5.6" />
+        <path d="M13.6 10h4.2M13.6 13.4h4.2" />
       </symbol>
     </svg>
   );

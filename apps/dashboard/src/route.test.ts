@@ -42,6 +42,19 @@ describe('dashboard routes', () => {
     }
   });
 
+  it('reads the Account index and three topic pages', () => {
+    expect(routeFromPath('/account')).toEqual({
+      place: 'account',
+      view: 'index',
+    });
+    for (const view of ['plan', 'notifications', 'identity'] as const) {
+      expect(routeFromPath(`/account/${view}`)).toEqual({
+        place: 'account',
+        view,
+      });
+    }
+  });
+
   it('round-trips every route to a path', () => {
     for (const path of [
       '/sales',
@@ -54,6 +67,10 @@ describe('dashboard routes', () => {
       '/setup/your-service',
       '/setup/server-keys',
       '/setup/activity',
+      '/account',
+      '/account/plan',
+      '/account/notifications',
+      '/account/identity',
     ]) {
       expect(pathForRoute(routeFromPath(path))).toBe(path);
     }
@@ -62,5 +79,6 @@ describe('dashboard routes', () => {
   it('lands an unknown path on Sales without inventing a page', () => {
     expect(routeFromPath('/projects')).toEqual({ place: 'sales' });
     expect(routeFromPath('/setup/unknown')).toEqual({ place: 'sales' });
+    expect(routeFromPath('/account/unknown')).toEqual({ place: 'sales' });
   });
 });

@@ -173,7 +173,10 @@ async function startHarness(): Promise<void> {
     offers,
     reads: {} as CreatorReadStore,
     ledger: { balance: async () => null } as unknown as Ledger,
-    notifications: { set: async () => ({ email: null }) },
+    notifications: {
+      get: async () => ({ email: null }),
+      set: async () => ({ email: null }),
+    },
     servicePlan: createServicePlanUseCases({
       store: new PostgresServicePlanStore(pool),
       billing: createUnavailableServicePlanBilling(),
