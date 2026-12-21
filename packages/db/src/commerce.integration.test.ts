@@ -383,6 +383,10 @@ suite('Postgres offer store', () => {
         confirm: async () => 'unknown',
         checkAvailability: async () => ({ available: true }),
         probeEndpoint: async () => {},
+        testEndpoint: async () => ({
+          availability: { outcome: 'not_answering' as const },
+          checkoutUrls: [],
+        }),
       },
       handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
       encryption: createAesGcmEncryption('11'.repeat(32)),

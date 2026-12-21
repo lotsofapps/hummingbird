@@ -3,6 +3,7 @@ import type {
   AuditEntryView,
   CreatorConnectionView,
   CreatorKeyView,
+  EndpointTestCheck,
   ItemView,
   ModeConfigView,
   OfferOptionsView,
@@ -1280,10 +1281,10 @@ function YourServiceSection({
   const [serviceError, setServiceError] = useState<unknown>(null);
   const [serviceNotice, setServiceNotice] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
-  const [testNote, setTestNote] = useState<{
-    ok: boolean;
-    text: string;
-  } | null>(null);
+  const [testChecks, setTestChecks] = useState<EndpointTestCheck[] | null>(
+    null,
+  );
+  const [testFailure, setTestFailure] = useState<string | null>(null);
 
   const header = (
     <SectionHead
@@ -1326,21 +1327,32 @@ function YourServiceSection({
   async function testEndpoint() {
     if (!connection) return;
     setTesting(true);
-    setTestNote(null);
+    setTestChecks(null);
+    setTestFailure(null);
     try {
-      await api.testCreatorEndpoint(project.id, connection.id);
-      setTestNote({ ok: true, text: 'Answered · 200' });
+      const result = await api.testCreatorEndpoint(project.id, connection.id);
+      setTestChecks(result.checks);
     } catch (failure) {
-      setTestNote({
-        ok: false,
-        text:
-          failure instanceof ApiError
-            ? `Failed · ${failure.status} · ${failure.message}`
-            : 'Failed · the platform did not answer',
-      });
+      setTestFailure(
+        failure instanceof ApiError
+          ? `Failed · ${failure.status} · ${failure.message}`
+          : 'Failed · the platform did not answer',
+      );
     } finally {
       setTesting(false);
     }
+  }
+
+  function checkLabel(check: EndpointTestCheck): string {
+    const name =
+      check.kind === 'availability'
+        ? 'Availability'
+        : check.mode === 'sandbox'
+          ? 'Sandbox checkout URL'
+          : 'Live checkout URL';
+    const mode =
+      check.kind === 'availability' && check.mode ? ` · ${check.mode}` : '';
+    return `${name}${mode} · ${check.passed ? 'Passed' : 'Failed'}`;
   }
 
   async function removeEndpoint() {
@@ -1415,13 +1427,22 @@ function YourServiceSection({
                   Test
                 </button>
               </div>
-              {testNote ? (
-                testNote.ok ? (
-                  <DoneNote label="Endpoint test" message={testNote.text} />
+              {testChecks?.map((check, index) =>
+                check.passed ? (
+                  <DoneNote
+                    key={`${check.kind}-${check.mode ?? ''}-${index}`}
+                    label={checkLabel(check)}
+                    message={check.message}
+                  />
                 ) : (
-                  <ErrorAlert message={testNote.text} />
-                )
-              ) : null}
+                  <ErrorAlert
+                    key={`${check.kind}-${check.mode ?? ''}-${index}`}
+                    label={checkLabel(check)}
+                    message={check.message}
+                  />
+                ),
+              )}
+              {testFailure ? <ErrorAlert message={testFailure} /> : null}
             </>
           ) : (
             <>No endpoint yet</>
@@ -1479,9 +1500,10 @@ function YourServiceSection({
           </div>
           <p className="note" data-keep-visible>
             Saving asks your service for availability first and writes nothing
-            when it does not answer. Test asks the same question again. Remove
-            is refused while an offer still names this endpoint, and the page
-            says which offer.
+            when it does not answer. Test checks the availability route and each
+            checkout URL with the saved endpoint secret and reports what each
+            one says. Remove is refused while an offer still names this
+            endpoint, and the page says which offer.
           </p>
         </div>
       </div>

@@ -17,6 +17,7 @@ import type {
   CreateProjectServiceRequest,
   CreatorEndpointSavedView,
   CreatorEndpointSecretView,
+  EndpointTestView,
   CreatorKeysView,
   EntitlementView,
   ItemDetailView,
@@ -335,9 +336,9 @@ export const api = {
       'DELETE',
       `/v1/connections/${encodeURIComponent(id)}?project_id=${projectId}`,
     ),
-  /** Ask the platform to probe the stored endpoint with its stored secret. */
+  /** Ask the platform to test the stored endpoint and its checkout URLs. */
   testCreatorEndpoint: (projectId: string, id: string) =>
-    request<{ reachable: true }>(
+    request<EndpointTestView>(
       'POST',
       `/v1/connections/${encodeURIComponent(id)}/test?project_id=${encodeURIComponent(projectId)}`,
     ),

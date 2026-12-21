@@ -6079,7 +6079,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'tests the stored endpoint and shows the answer or the failure',
+    'tests every platform call and shows each check as passed or failed',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -6093,7 +6093,34 @@ describe('dashboard visual', () => {
           replies: {
             '/v1/connections/connection_1/test': {
               status: 200,
-              body: { reachable: true },
+              body: {
+                checks: [
+                  {
+                    kind: 'availability',
+                    mode: 'live',
+                    passed: true,
+                    outcome: 'available',
+                    message: 'The service answered available.',
+                  },
+                  {
+                    kind: 'checkout',
+                    mode: 'sandbox',
+                    passed: true,
+                    outcome: 'answered',
+                    status: 200,
+                    message:
+                      'The sandbox checkout URL answered with status 200.',
+                  },
+                  {
+                    kind: 'checkout',
+                    mode: 'live',
+                    passed: false,
+                    outcome: 'wrong_status',
+                    status: 404,
+                    message: 'The live checkout URL returned status 404.',
+                  },
+                ],
+              },
             },
           },
           writeDelays: { '/v1/connections/connection_1/test': 800 },
@@ -6121,13 +6148,30 @@ describe('dashboard visual', () => {
           ),
         ).toBe('hb-spin');
         await visible(
-          answered.page.getByText('Answered · 200', { exact: true }),
-          'the test answer',
+          answered.page.getByText('The service answered available.', {
+            exact: true,
+          }),
+          'the availability check',
         );
         const done = answered.page.locator('.done-note');
-        await visible(done, 'the endpoint test done note');
-        expect(await done.getAttribute('role')).toBe('status');
-        expect((await text(done)).toLowerCase()).toContain('endpoint test');
+        await visible(done.first(), 'the endpoint test done note');
+        expect(await done.count()).toBe(2);
+        expect(await done.first().getAttribute('role')).toBe('status');
+        const doneText = (await done.allInnerTexts()).map((value) =>
+          value.toLowerCase(),
+        );
+        expect(doneText[0]).toContain('availability · live · passed');
+        expect(doneText[1]).toContain('sandbox checkout url · passed');
+        const alerts = answered.page.locator('.error-note');
+        await visible(alerts.first(), 'the failed checkout check');
+        expect(await alerts.count()).toBe(1);
+        expect(await alerts.first().getAttribute('role')).toBe('alert');
+        const alertText = await text(alerts.first());
+        expect(alertText).toContain('live checkout url · failed');
+        expect(alertText).toContain(
+          'the live checkout url returned status 404.',
+        );
+        expect(await answered.page.content()).not.toContain('Answered · 200');
         expect(
           await answered.page
             .getByRole('button', { name: 'Test', exact: true })
@@ -6153,10 +6197,10 @@ describe('dashboard visual', () => {
         {
           replies: {
             '/v1/connections/connection_1/test': {
-              status: 422,
+              status: 503,
               body: {
-                code: 'endpoint_unreachable',
-                message: 'creator endpoint did not answer',
+                code: 'unavailable',
+                message: 'Service unavailable',
               },
             },
           },
@@ -6173,20 +6217,19 @@ describe('dashboard visual', () => {
           .getByRole('button', { name: 'Test', exact: true })
           .click();
         await visible(
-          failed.page.getByText(
-            'Failed · 422 · creator endpoint did not answer',
-            { exact: true },
-          ),
+          failed.page.getByText('Failed · 503 · Service unavailable', {
+            exact: true,
+          }),
           'the test failure',
         );
         const testAlert = failed.page.locator('.error-note');
         await visible(testAlert, 'the test failure alert');
         expect(await testAlert.getAttribute('role')).toBe('alert');
         expect(await text(testAlert)).toContain(
-          'failed · 422 · creator endpoint did not answer',
+          'failed · 503 · service unavailable',
         );
         expect(
-          failed.failures.filter((failure) => !failure.includes('422')),
+          failed.failures.filter((failure) => !failure.includes('503')),
         ).toEqual([]);
       } finally {
         await failed.page.context().close();

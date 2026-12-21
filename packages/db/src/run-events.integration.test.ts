@@ -95,6 +95,10 @@ suite('db run events integration', () => {
       confirm: async () => 'consumed',
       checkAvailability: async () => ({ available: true }),
       probeEndpoint: async () => {},
+      testEndpoint: async () => ({
+        availability: { outcome: 'not_answering' as const },
+        checkoutUrls: [],
+      }),
     };
     const useCases = createCommerceUseCases({
       store,

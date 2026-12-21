@@ -3,8 +3,17 @@ import {
   CreatorEndpointInUseError,
   CreatorEndpointNotFoundError,
   CreatorEndpointUnreachableError,
+  classifyAvailability,
+  classifyCheckout,
   createCreatorEndpointUseCases,
 } from './creator-endpoints.js';
+
+function noTest() {
+  return vi.fn(async () => ({
+    availability: { outcome: 'not_answering' as const },
+    checkoutUrls: [],
+  }));
+}
 
 function store(overrides: Record<string, unknown> = {}) {
   return {
@@ -26,7 +35,7 @@ describe('creator endpoint guard', () => {
     const probeEndpoint = vi.fn(async () => {});
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint },
+      creator: { probeEndpoint, testEndpoint: noTest() },
       newSecret: () => 'generated-secret-1',
     });
 
@@ -62,7 +71,7 @@ describe('creator endpoint guard', () => {
     });
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint },
+      creator: { probeEndpoint, testEndpoint: noTest() },
       newSecret: () => 'generated-secret-1',
     });
 
@@ -93,7 +102,7 @@ describe('creator endpoint guard', () => {
     const probeEndpoint = vi.fn(async () => {});
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint },
+      creator: { probeEndpoint, testEndpoint: noTest() },
       newSecret: () => 'must-not-be-used',
     });
 
@@ -125,7 +134,7 @@ describe('creator endpoint guard', () => {
     const probeEndpoint = vi.fn(async () => {});
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint },
+      creator: { probeEndpoint, testEndpoint: noTest() },
       newSecret: () => 'generated-secret-2',
     });
 
@@ -157,7 +166,7 @@ describe('creator endpoint guard', () => {
     const probeEndpoint = vi.fn(async () => {});
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint },
+      creator: { probeEndpoint, testEndpoint: noTest() },
     });
 
     await expect(
@@ -171,71 +180,107 @@ describe('creator endpoint guard', () => {
     expect(probeEndpoint).not.toHaveBeenCalled();
   });
 
-  it('probes the stored endpoint with its stored secret and writes nothing', async () => {
-    const endpointStore = store();
-    const probeEndpoint = vi.fn(async () => {});
+  it('tests the stored endpoint with its secret, mode context and checkout URLs', async () => {
+    const endpointStore = store({
+      projectContext: vi.fn(async () => ({
+        mode: 'sandbox' as const,
+        params: { env: 'test' },
+        serviceUrl: 'https://sandbox.example/api',
+        checkoutUrls: [
+          { mode: 'sandbox' as const, url: 'https://pay.example/sandbox' },
+          { mode: 'live' as const, url: 'https://pay.example/live' },
+        ],
+      })),
+    });
+    const testEndpoint = vi.fn(async () => ({
+      availability: { outcome: 'answered' as const, body: { available: true } },
+      checkoutUrls: [
+        { outcome: 'answered' as const, status: 200 },
+        { outcome: 'answered' as const, status: 404 },
+      ],
+    }));
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint },
+      creator: {
+        probeEndpoint: vi.fn(async () => {}),
+        testEndpoint,
+      },
     });
 
     await expect(
-      useCases.probe({
+      useCases.test({
         creatorId: 'creator-1',
         projectId: 'project-1',
         connectionId: 'connection-1',
       }),
-    ).resolves.toEqual({ reachable: true });
-    expect(probeEndpoint).toHaveBeenCalledWith({
+    ).resolves.toEqual({
+      checks: [
+        {
+          kind: 'availability',
+          mode: 'sandbox',
+          passed: true,
+          outcome: 'available',
+          message: 'The service answered available.',
+        },
+        {
+          kind: 'checkout',
+          mode: 'sandbox',
+          passed: true,
+          outcome: 'answered',
+          status: 200,
+          message: 'The sandbox checkout URL answered with status 200.',
+        },
+        {
+          kind: 'checkout',
+          mode: 'live',
+          passed: false,
+          outcome: 'wrong_status',
+          status: 404,
+          message: 'The live checkout URL returned status 404.',
+        },
+      ],
+    });
+    expect(testEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://old.example/api',
       bearerToken: 'old-secret',
+      mode: 'sandbox',
+      params: { env: 'test' },
+      serviceUrl: 'https://sandbox.example/api',
+      checkoutUrls: ['https://pay.example/sandbox', 'https://pay.example/live'],
       runId: undefined,
     });
     expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
     expect(endpointStore.removeCreatorEndpoint).not.toHaveBeenCalled();
   });
 
-  it('answers unreachable when the stored endpoint does not answer', async () => {
+  it('answers not found when the test names another tenant endpoint', async () => {
+    const testEndpoint = vi.fn();
     const useCases = createCreatorEndpointUseCases({
-      store: store(),
+      store: store({ forCreatorEndpoint: vi.fn(async () => null) }),
       creator: {
-        probeEndpoint: vi.fn(async () => {
-          throw new Error('creator request timed out');
-        }),
+        probeEndpoint: vi.fn(async () => {}),
+        testEndpoint,
       },
     });
 
     await expect(
-      useCases.probe({
-        creatorId: 'creator-1',
-        projectId: 'project-1',
-        connectionId: 'connection-1',
-      }),
-    ).rejects.toBeInstanceOf(CreatorEndpointUnreachableError);
-  });
-
-  it('answers not found when the probe names another tenant endpoint', async () => {
-    const probeEndpoint = vi.fn();
-    const useCases = createCreatorEndpointUseCases({
-      store: store({ forCreatorEndpoint: vi.fn(async () => null) }),
-      creator: { probeEndpoint },
-    });
-
-    await expect(
-      useCases.probe({
+      useCases.test({
         creatorId: 'creator-1',
         projectId: 'project-1',
         connectionId: 'connection-of-creator-2',
       }),
     ).rejects.toBeInstanceOf(CreatorEndpointNotFoundError);
-    expect(probeEndpoint).not.toHaveBeenCalled();
+    expect(testEndpoint).not.toHaveBeenCalled();
   });
 
   it('stores a blank display name as no name', async () => {
     const endpointStore = store();
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint: vi.fn(async () => {}) },
+      creator: {
+        probeEndpoint: vi.fn(async () => {}),
+        testEndpoint: noTest(),
+      },
     });
 
     await expect(
@@ -260,7 +305,10 @@ describe('creator endpoint guard', () => {
     });
     const useCases = createCreatorEndpointUseCases({
       store: endpointStore,
-      creator: { probeEndpoint: vi.fn(async () => {}) },
+      creator: {
+        probeEndpoint: vi.fn(async () => {}),
+        testEndpoint: noTest(),
+      },
     });
 
     await expect(
@@ -283,7 +331,10 @@ describe('creator endpoint guard', () => {
           itemSlugs: ['stg-paid-500'],
         })),
       }),
-      creator: { probeEndpoint: vi.fn(async () => {}) },
+      creator: {
+        probeEndpoint: vi.fn(async () => {}),
+        testEndpoint: noTest(),
+      },
     });
 
     await expect(
@@ -294,5 +345,151 @@ describe('creator endpoint guard', () => {
         actorId: 'creator-1',
       }),
     ).rejects.toBeInstanceOf(CreatorEndpointInUseError);
+  });
+});
+
+describe('endpoint test classifier', () => {
+  it.each([
+    [
+      'available',
+      { outcome: 'answered' as const, body: { available: true } },
+      'available',
+      true,
+    ],
+    [
+      'unavailable with reason',
+      {
+        outcome: 'answered' as const,
+        body: { available: false, reason: ' Sold out ' },
+      },
+      'unavailable',
+      false,
+    ],
+    [
+      'unavailable without reason',
+      { outcome: 'answered' as const, body: { available: false } },
+      'unavailable',
+      false,
+    ],
+    [
+      'not answering',
+      { outcome: 'not_answering' as const },
+      'not_answering',
+      false,
+    ],
+    [
+      'secret rejected 401',
+      { outcome: 'status' as const, status: 401 },
+      'endpoint_secret_rejected',
+      false,
+    ],
+    [
+      'secret rejected 403',
+      { outcome: 'status' as const, status: 403 },
+      'endpoint_secret_rejected',
+      false,
+    ],
+    [
+      'wrong status 404',
+      { outcome: 'status' as const, status: 404 },
+      'wrong_status',
+      false,
+    ],
+    [
+      'wrong status 500',
+      { outcome: 'status' as const, status: 500 },
+      'wrong_status',
+      false,
+    ],
+    [
+      'invalid provider response',
+      { outcome: 'invalid_response' as const },
+      'invalid_response',
+      false,
+    ],
+    [
+      'invalid JSON body',
+      { outcome: 'answered' as const, body: { available: 'yes' } },
+      'invalid_response',
+      false,
+    ],
+  ])('classifies availability: %s', (_name, outcome, expected, passed) => {
+    const check = classifyAvailability('live', outcome);
+    expect(check).toMatchObject({
+      kind: 'availability',
+      mode: 'live',
+      passed,
+      outcome: expected,
+    });
+  });
+
+  it('keeps the seller reason and names common status failures', () => {
+    const unavailable = classifyAvailability('live', {
+      outcome: 'answered',
+      body: { available: false, reason: ' Sold out ' },
+    });
+    expect(unavailable.reason).toBe('Sold out');
+    expect(unavailable.message).toContain('Sold out');
+
+    expect(
+      classifyAvailability('sandbox', {
+        outcome: 'status',
+        status: 401,
+      }).message,
+    ).toContain('Endpoint secret rejected (401)');
+    expect(
+      classifyAvailability('sandbox', {
+        outcome: 'status',
+        status: 404,
+      }).message,
+    ).toContain('no availability route');
+    expect(
+      classifyAvailability('sandbox', {
+        outcome: 'status',
+        status: 500,
+      }).message,
+    ).toContain('service error');
+  });
+
+  it.each([
+    [
+      'answered 200',
+      { outcome: 'answered' as const, status: 200 },
+      true,
+      'answered',
+    ],
+    [
+      'answered 302',
+      { outcome: 'answered' as const, status: 302 },
+      true,
+      'answered',
+    ],
+    [
+      'answered 404',
+      { outcome: 'answered' as const, status: 404 },
+      false,
+      'wrong_status',
+    ],
+    [
+      'answered 500',
+      { outcome: 'answered' as const, status: 500 },
+      false,
+      'wrong_status',
+    ],
+    [
+      'not answering',
+      { outcome: 'not_answering' as const },
+      false,
+      'not_answering',
+    ],
+  ])('classifies checkout: %s', (_name, outcome, passed, expected) => {
+    const check = classifyCheckout('live', outcome);
+    expect(check).toMatchObject({
+      kind: 'checkout',
+      mode: 'live',
+      passed,
+      outcome: expected,
+    });
+    expect(check.message).toContain('live checkout URL');
   });
 });

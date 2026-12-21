@@ -512,6 +512,7 @@ function setup(options: FixtureOptions = {}) {
       confirm: vi.fn(),
       checkAvailability: vi.fn(async () => ({ available: true as const })),
       probeEndpoint: vi.fn(),
+      testEndpoint: vi.fn(),
     } as CreatorService,
     connections: {} as ConnectionStore,
     handles: {} as PurchaseHandleSigner,

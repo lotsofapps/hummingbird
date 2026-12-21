@@ -61,6 +61,22 @@ export type ReservationService = {
 export type AvailabilityCheck =
   { available: true } | { available: false; reason: string | null };
 
+/** What the test availability call received, before plain wording is chosen. */
+export type EndpointAvailabilityOutcome =
+  | { outcome: 'answered'; body: unknown }
+  | { outcome: 'status'; status: number }
+  | { outcome: 'invalid_response' }
+  | { outcome: 'not_answering' };
+
+/** What a checkout URL check received. */
+export type EndpointUrlOutcome =
+  { outcome: 'answered'; status: number } | { outcome: 'not_answering' };
+
+export type EndpointTestOutcome = {
+  availability: EndpointAvailabilityOutcome;
+  checkoutUrls: EndpointUrlOutcome[];
+};
+
 export type CreatorService = ReservationService & {
   checkAvailability(
     input: CreatorRequestContext & {
@@ -80,4 +96,16 @@ export type CreatorService = ReservationService & {
       runId?: string | undefined;
     },
   ): Promise<void>;
+  /**
+   * Console test read: the availability call and any configured checkout
+   * URLs, reporting what each one answered without throwing on failure.
+   */
+  testEndpoint(
+    input: CreatorRequestContext & {
+      endpointUrl: string;
+      bearerToken: string;
+      checkoutUrls?: readonly string[] | undefined;
+      runId?: string | undefined;
+    },
+  ): Promise<EndpointTestOutcome>;
 };

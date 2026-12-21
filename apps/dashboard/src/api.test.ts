@@ -43,11 +43,22 @@ describe('dashboard API client', () => {
     });
   });
 
-  it('asks the platform to probe the stored creator endpoint', async () => {
-    fetchMock.mockReturnValueOnce(json(200, { reachable: true }));
-    expect(await api.testCreatorEndpoint('project-1', 'connection-1')).toEqual({
-      reachable: true,
-    });
+  it('asks the platform to test the stored creator endpoint', async () => {
+    const view = {
+      checks: [
+        {
+          kind: 'availability' as const,
+          mode: 'live' as const,
+          passed: true,
+          outcome: 'available' as const,
+          message: 'The service answered available.',
+        },
+      ],
+    };
+    fetchMock.mockReturnValueOnce(json(200, view));
+    expect(await api.testCreatorEndpoint('project-1', 'connection-1')).toEqual(
+      view,
+    );
     expect(fetchMock).toHaveBeenCalledWith(
       '/v1/connections/connection-1/test?project_id=project-1',
       { method: 'POST', credentials: 'include', headers: {} },

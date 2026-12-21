@@ -2153,7 +2153,7 @@ export function createServer({
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
-        return await creatorEndpointUseCases.probe({
+        return await creatorEndpointUseCases.test({
           creatorId,
           projectId: parsed.data.project_id,
           connectionId: request.params.id,
