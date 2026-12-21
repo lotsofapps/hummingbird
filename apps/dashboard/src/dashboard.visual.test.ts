@@ -1976,7 +1976,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'lists the sign-in notice and plan notices in the Messages menu at 390 and 1280 px',
+    'lists the sign-in notice and plan notices in the Messages menu at 390, 1280 and 1440 px',
     { timeout: 180_000 },
     async () => {
       const planWithNotice = {
@@ -1988,7 +1988,7 @@ describe('dashboard visual', () => {
           },
         ],
       };
-      for (const width of widths) {
+      for (const width of [390, 1280, 1440]) {
         const signedIn = await openPage(browser!, width, origin, '/sales', {
           overrides: { '/v1/service-plan': planWithNotice },
         });
@@ -2044,6 +2044,48 @@ describe('dashboard visual', () => {
             panel!.x + panel!.width,
             `${width}px messages menu right edge`,
           ).toBeLessThanOrEqual(width - 16 + 0.01);
+          const frameBox = await signedIn.page.locator('.frame').boundingBox();
+          expect(frameBox, `${width}px frame box`).not.toBeNull();
+          if (width === 1440) {
+            expect(
+              frameBox!.width,
+              '1440px frame is narrower than the window',
+            ).toBeLessThan(width);
+          }
+          expect(
+            panel!.x,
+            `${width}px messages menu inside the frame on the left`,
+          ).toBeGreaterThanOrEqual(frameBox!.x + 16 - 0.01);
+          expect(
+            panel!.x + panel!.width,
+            `${width}px messages menu inside the frame on the right`,
+          ).toBeLessThanOrEqual(frameBox!.x + frameBox!.width - 16 + 0.01);
+          const clipping = await menu.evaluate((element) => {
+            const items = [...element.querySelectorAll('.message-item')];
+            return {
+              panelOverflow: element.scrollWidth - element.clientWidth,
+              textOverflow: items.some(
+                (item) => item.scrollWidth > item.clientWidth + 0.01,
+              ),
+              textPastPanel: items.some(
+                (item) =>
+                  item.getBoundingClientRect().right >
+                  element.getBoundingClientRect().right + 0.01,
+              ),
+            };
+          });
+          expect(
+            clipping.panelOverflow,
+            `${width}px messages menu has no horizontal overflow`,
+          ).toBeLessThanOrEqual(0.01);
+          expect(
+            clipping.textOverflow,
+            `${width}px messages text wraps inside the panel`,
+          ).toBe(false);
+          expect(
+            clipping.textPastPanel,
+            `${width}px messages text stays inside the panel`,
+          ).toBe(false);
 
           await signedIn.page.keyboard.press('Escape');
           expect(await menu.isVisible()).toBe(false);
@@ -5163,10 +5205,10 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'keeps the env picker menu inside the narrow viewport in Live and Sandbox views',
+    'keeps the env picker menu inside the frame in Live and Sandbox views',
     { timeout: 180_000 },
     async () => {
-      for (const width of [760, 390]) {
+      for (const width of [1440, 760, 390]) {
         const { page, failures } = await openPage(
           browser!,
           width,
@@ -5178,6 +5220,14 @@ describe('dashboard visual', () => {
           const switcher = page.locator('[data-console-view-switch]');
           const button = switcher.locator('.env-button');
           const menu = switcher.locator('.env-menu');
+          const frameBox = await page.locator('.frame').boundingBox();
+          expect(frameBox, `${width}px frame box`).not.toBeNull();
+          if (width === 1440) {
+            expect(
+              frameBox!.width,
+              '1440px frame is narrower than the window',
+            ).toBeLessThan(width);
+          }
           const checkMenuInside = async (view: 'live' | 'sandbox') => {
             await button.click();
             await visible(menu, `${width}px ${view} env menu`);
@@ -5191,6 +5241,14 @@ describe('dashboard visual', () => {
               box!.x + box!.width,
               `${width}px ${view} menu right edge`,
             ).toBeLessThanOrEqual(width - 16 + 0.01);
+            expect(
+              box!.x,
+              `${width}px ${view} menu inside the frame on the left`,
+            ).toBeGreaterThanOrEqual(frameBox!.x + 16 - 0.01);
+            expect(
+              box!.x + box!.width,
+              `${width}px ${view} menu inside the frame on the right`,
+            ).toBeLessThanOrEqual(frameBox!.x + frameBox!.width - 16 + 0.01);
             const current = menu.locator('.env-option.on');
             const rowBox = await current.boundingBox();
             expect(rowBox, `${width}px ${view} current row box`).not.toBeNull();
