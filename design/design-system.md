@@ -132,9 +132,11 @@ used for type.
 - Main: no side inset. Band, optional deck and paper run edge to edge in the main column.
   Every console page opens with its trail and title first, with nothing above the band.
 - One level of trail only. Every console page except sign-in puts one trail inside the
-  band, including the three Places (`← Back · Sales`, `← Back · Offers`, `← Back · Setup`)
-  and child pages like `← Back · Offers / <slug>`, `← Back · Offers / Plans` and
-  `← Back · Setup / <page>`. Loading, error, empty and no-project heads use the same trail.
+  band, including the three Places (`← Back · Sales`, `← Back · Offers`, `← Back · Setup`),
+  the Account index (`← Back · Account`) and child pages like `← Back · Offers / <slug>`,
+  `← Back · Offers / Plans`, `← Back · Setup / <page>` and `← Back · Account / <topic>`.
+  Loading, error, empty and no-project heads use the same trail. On Account pages the rail
+  marks no place; the account chip is the only current marker.
 - The sign-in page has no rail, no trail and no band. Its paper column holds a
   compact card (content up to 440 px wide) beside the decorative world-map graphic at
   desktop, stacked in one column at 760 and below.
@@ -157,7 +159,9 @@ used for type.
   on the strip colour with a 3 px orange left border and a `Current` mark. On the right sit
   the project name as plain mono text with no border, the mono `Guide` link with no underline,
   the mono uppercase `Messages` control with a count badge when messages exist, and the ink
-  square with the operator initials. `Messages` opens a paper popover with a 1 px ink border,
+  square with the operator initials. The account chip is a link to `/account`; on Account
+  pages it is the current marker: orange fill, ink initials, a 2 px ink inset ring. It is
+  not a rail item and there is no fourth place. `Messages` opens a paper popover with a 1 px ink border,
   hard offset shadow and square corners listing the notices, or `No messages.` when empty; only
   one top-bar menu is open at a time. The bar still wraps with the same parts.
 - **Rail** (`.f-rail`): three places with icons. The current place is an orange block with ink
@@ -166,9 +170,11 @@ used for type.
   sign-in. It leads with a `← Back` button, a centered dot, then the place (and page where
   there is one): `Sales`, `Offers`, `Offers / <slug>`, `Offers / Plans`, `Setup`, or
   `Setup / <page>`. Back calls browser history and is disabled and a lighter tint on a
-  first page. The place is a link; the current page sits after a slash; clickable words
-  are dark ink and the current crumb a lighter tint, with no permanent underline; hover
-  underlines a link and keyboard focus draws the ink ring.
+  first page; an Account topic opened with no history goes back to the Account index.
+  The place (or `Account`) is a link; the current page sits after a slash; clickable words
+  are dark ink and the current crumb is full ink (`--hb-ink`) at weight 600 (5.73:1 on
+  orange), with no permanent underline; hover underlines a link and keyboard focus draws
+  the ink ring.
 - **Band** (`.head`): flat orange, Anton title. No motif, no mark, no stamp.
 - **Deck** (`.deck`, `.needs`, `.controls`, `.deckctl`): charcoal control row under the band.
   Filters, search, primary buttons, the offer summary and the buy link live here.
@@ -213,6 +219,17 @@ used for type.
   (`#191a1b`) with a rust underline (`--hb-rust-line`); the danger heading is rust
   (`--hb-rust`). Orange is never the colour of those words on cream. Focus is a 2 px ink
   ring at 3 px offset, cream when the control sits on charcoal.
+- **Account pages**: the Account index (`.cols.setuphead` + `.slist` rows), and the Plan,
+  Notifications and Identity pages on paper with no deck. **Plan picker** (`.planpick`,
+  `.planopt`, `.ptext`, `.planx`, `.planfoot`): radio rows with the circle mark in the first
+  column and name, price (right) and description in the second; the checked row is
+  `--hb-cream-2` with a 4 px orange left edge; focus is a 2 px ink outline inside the row;
+  the Studio `Extra blocks` stepper is `−`, a 0–20 number field and `+` on paper with ink
+  borders; the sticky footer on cream has a 2 px ink top rule, the `Selected …` summary, one
+  `.btn`, and a note (rust for an error). **Email field**: `.field` with a mono label, an
+  ink-bordered input on paper and a `.note.err` in rust. **Confirm in place**: a Barlow
+  sentence before the destructive `.lnk` and a quiet `Cancel` link. Plan (card),
+  Notifications (bell) and Identity (ID badge) join the icon set: 22 symbols.
 - **Icons**: 24 grid, 1.5 stroke, round caps, no fill, `currentColor`. One term, one icon; the
   map is in `ux.md`. Sizes: 16 rail, 14 row/action, 12 inline. Idle is 62% ink on cream.
 - **App icon**: the approved designer hummingbird silhouette alone, one flat ink `#191a1b` on a
@@ -249,7 +266,10 @@ used for type.
 - The band's title is the page `h2`; every page keeps one `h1` only in the doc pages.
 - Icons are decorative (`aria-hidden` via the sprite use); the label is the text beside them.
 - Tap targets on mobile are at least 40 px high (rail links 44 px, buttons 38 px with the
-  row padding around them).
+  row padding around them). On Account pages at 760 and below the account chip, the trail
+  Back and link, and `.lnk` text actions extend an invisible 40 px tap area, `.btn` is
+  44 px high, and the stepper buttons and number field are 44 px. A disabled `.btn` keeps
+  its label; its muted text on cream-2 is exempt from the text rule as an inactive control.
 - No text under 13 px. Placeholder text meets the same floor and stays inside its field.
 - Reduced motion: travel becomes a 120 ms crossfade; skeleton bones, status marks, busy
   spinners and the sign-in world-map trace rest; layout does not move.
@@ -273,6 +293,9 @@ used for type.
   and [`1280-on-cream-and-charcoal.png`](../docs/evidence/design-kit-app-icon-designer/1280-on-cream-and-charcoal.png).
 - The term-to-icon map was checked against `ux.md`; `Reveal code` uses the eye icon and
   `Reissue` is not a term.
+- The four Account kit pages were rendered at 1280 and 390 on 2026-12-21 and checked for
+  overflow, for the open Messages popover sitting inside its frame, and for contrast:
+  [`docs/evidence/design-kit-account/`](../docs/evidence/design-kit-account/).
 
 ## Open
 
@@ -325,4 +348,10 @@ used for type.
 - Re-locked again on 2026-12-21 to drop the system notice above the band, add the top-bar
   Messages popover, and open every console page with its trail and title first
   (`<!-- design:locked:fc13502 2026-12-21 -->`).
+- Re-locked again on 2026-12-21 to the Account pages: the account chip is a link to the
+  Account index and the only current marker on Account pages (orange fill, ink inset ring);
+  the trail's current crumb is full ink at weight 600; Account adds the plan picker rows,
+  Studio extra-block stepper and sticky footer, the masked email field with its error note,
+  the in-place confirm, the three new icon symbols, and 40 px mobile tap areas for the chip,
+  trail and text actions (`<!-- design:locked:PENDING 2026-12-21 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

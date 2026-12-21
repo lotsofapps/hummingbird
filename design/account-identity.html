@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account / Identity · Hummingbird</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <!-- Hummingbird design kit — icons (v3, locked 2026-12-10)
+       24 grid, 1.5 stroke, round caps, no fill, currentColor.
+       Use: <svg class="ic ic-16"><use href="icons.svg#i-sales"/></svg>
+       One term, one icon. The map is in ux.md.
+       Redrawn 2026-12-11 as old objects in the kit's hand; the term map is unchanged. -->
+
+  <symbol id="i-sales" viewBox="0 0 24 24">
+    <path d="M6.3 3.5h11.4v16.7l-1.6-1-1.6 1-1.6-1-1.6 1-1.6-1-1.6 1-1.8-1.1z"/>
+    <path d="M9 6.4h6M9 9.4h6M9 12.4h3.6"/>
+    <path d="M9 15.5h6" stroke-dasharray="1.2 1.8"/>
+  </symbol>
+
+  <symbol id="i-offers" viewBox="0 0 24 24">
+    <path d="M20.4 5.3v5.4a1.8 1.8 0 0 1-.5 1.3l-8 8a1.8 1.8 0 0 1-2.5 0l-4.7-4.7a1.8 1.8 0 0 1 0-2.5l8-8a1.8 1.8 0 0 1 1.3-.5h5.4a1 1 0 0 1 1 1z"/>
+    <circle cx="17.6" cy="7.6" r="1.25"/>
+  </symbol>
+
+  <symbol id="i-setup" viewBox="0 0 24 24">
+    <rect x="3.6" y="4.4" width="16.8" height="15.2" rx="1.4"/>
+    <path d="M6.2 8.3h11.6M6.2 12.1h11.6M6.2 15.9h11.6"/>
+    <circle cx="10.2" cy="8.3" r="1.4"/>
+    <circle cx="14.6" cy="12.1" r="1.4"/>
+    <circle cx="8.6" cy="15.9" r="1.4"/>
+  </symbol>
+
+  <symbol id="i-plan" viewBox="0 0 24 24">
+    <rect x="3.4" y="5.2" width="17.2" height="13.6" rx="1.6"/>
+    <path d="M3.4 9.6h17.2"/>
+    <path d="M6.6 14.8h4.6"/>
+    <path d="M15.4 14.8h2.2"/>
+  </symbol>
+
+  <symbol id="i-bell" viewBox="0 0 24 24">
+    <path d="M6.2 16.4V11a5.8 5.8 0 0 1 11.6 0v5.4l1.7 1.7H4.5z"/>
+    <path d="M10 20.1a2.2 2.2 0 0 0 4 0"/>
+    <path d="M12 5.2V3.6"/>
+  </symbol>
+
+  <symbol id="i-id" viewBox="0 0 24 24">
+    <rect x="3.4" y="5.2" width="17.2" height="13.6" rx="1.6"/>
+    <circle cx="9" cy="10.9" r="2.1"/>
+    <path d="M6.2 15.6h5.6"/>
+    <path d="M13.6 10h4.2M13.6 13.4h4.2"/>
+  </symbol>
+
+  <symbol id="i-project" viewBox="0 0 24 24">
+    <path d="M3.5 8.2V6.3a1.5 1.5 0 0 1 1.5-1.5h3.6l1.8 1.9h7.6a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>
+    <path d="M3.5 9.5h17"/>
+    <circle cx="16.6" cy="12.6" r="1.1"/>
+    <path d="M8 12.6h5.8"/>
+  </symbol>
+
+  <symbol id="i-service" viewBox="0 0 24 24">
+    <rect x="3.9" y="4" width="16.2" height="6.8" rx="1.2"/>
+    <rect x="3.9" y="13.2" width="16.2" height="6.8" rx="1.2"/>
+    <path d="M7.2 7.4h2M12.2 7.4h2"/>
+    <path d="M7.2 16.6h6.6"/>
+    <circle cx="17" cy="16.6" r=".9"/>
+  </symbol>
+
+  <symbol id="i-keys" viewBox="0 0 24 24">
+    <ellipse cx="12" cy="5.9" rx="3.1" ry="3.3"/>
+    <ellipse cx="12" cy="5.9" rx="1.1" ry="1.2"/>
+    <path d="M12 9.2v11.4"/>
+    <path d="M12 13.8h3.4v2.3H12"/>
+    <path d="M12 18.3h2.2v1.9H12"/>
+    <path d="M10.7 9.2h2.6"/>
+  </symbol>
+
+  <symbol id="i-activity" viewBox="0 0 24 24">
+    <path d="M3.2 4.9c5.9-.5 11.8-.5 17.6 0M3.2 19.1c5.9.5 11.8.5 17.6 0"/>
+    <path d="M3.2 12h3.2l2-4.4 3 8.8 2.4-5.8 1.6 3.4h5.4"/>
+  </symbol>
+
+  <symbol id="i-claim" viewBox="0 0 24 24">
+    <path d="M3.4 8.4a2 2 0 0 1 2-2h13.2a2 2 0 0 1 2 2v1.4a1.6 1.6 0 0 0 0 3.2v1.4a2 2 0 0 1-2 2H5.4a2 2 0 0 1-2-2v-1.4a1.6 1.6 0 0 0 0-3.2z"/>
+    <path d="M13.9 6.6v10.8" stroke-dasharray="1.4 2"/>
+    <path d="M6.1 10.3h4.8M6.1 13.3h3.6"/>
+  </symbol>
+
+  <symbol id="i-access" viewBox="0 0 24 24">
+    <circle cx="12" cy="10.6" r="7.2"/>
+    <path d="M12 3.4v1.6M18.6 10.6h-1.6M5.4 10.6h1.6M16.7 5.9l-1.1 1.1M7.3 5.9l1.1 1.1"/>
+    <path d="M12 10.6 15.4 7.3"/>
+    <circle cx="12" cy="10.6" r=".9"/>
+    <path d="M9.8 17.8h4.4l1 2.6H8.8z"/>
+  </symbol>
+
+  <symbol id="i-delivery" viewBox="0 0 24 24">
+    <path d="M20.8 3.8 3.4 10.9l6.5 2.5 2.5 6.5z"/>
+    <path d="M20.8 3.8 9.9 13.4"/>
+    <path d="M2.8 20.4c1.8.2 3.3-.3 4.5-1.5" stroke-dasharray="1.2 1.8"/>
+  </symbol>
+
+  <symbol id="i-buy" viewBox="0 0 24 24">
+    <path d="M9.4 14.6 14.7 9.3"/>
+    <path d="M12.3 7.6 14.2 5.7a3.5 3.5 0 0 1 4.9 4.9l-1.9 1.9"/>
+    <path d="M11.7 16.4l-1.9 1.9a3.5 3.5 0 0 1-4.9-4.9l1.9-1.9"/>
+  </symbol>
+
+  <symbol id="i-copy" viewBox="0 0 24 24">
+    <rect x="9" y="3.4" width="11" height="13" rx="1.4"/>
+    <path d="M5.3 6.9h8.5l3.5 3.5v9.2a1.5 1.5 0 0 1-1.5 1.5H6.8a1.5 1.5 0 0 1-1.5-1.5z"/>
+    <path d="M13.8 6.9v3.5h3.5"/>
+    <path d="M8 14.1h6M8 16.5h4.2"/>
+  </symbol>
+
+  <symbol id="i-reveal" viewBox="0 0 24 24">
+    <path d="M2.8 12s3.5-5.6 9.2-5.6S21.2 12 21.2 12s-3.5 5.6-9.2 5.6S2.8 12 2.8 12z"/>
+    <circle cx="12" cy="12" r="2.7"/>
+    <circle cx="12" cy="12" r=".8"/>
+    <path d="M5.7 7.7 4.8 6.3M9.5 6.2 9 4.7M14.5 6.2l.5-1.5M18.3 7.7l.9-1.4"/>
+  </symbol>
+
+  <symbol id="i-replace" viewBox="0 0 24 24">
+    <path d="M4.1 8.4c4.3-.6 8.7-.5 13.2.2"/>
+    <path d="M14.4 5.4l3.1 3.1-3.1 3.1"/>
+    <path d="M19.9 15.6c-4.3.6-8.7.5-13.2-.2"/>
+    <path d="M9.6 18.6l-3.1-3.1 3.1-3.1"/>
+  </symbol>
+
+  <symbol id="i-remove" viewBox="0 0 24 24">
+    <path d="M12 3.5c2.2 0 4.2.8 5.7 2.3 1.5 1.5 2.3 3.5 2.3 5.7 0 2.2-.8 4.2-2.3 5.7-1.5 1.5-3.5 2.3-5.7 2.3s-4.2-.8-5.7-2.3C4.8 15.7 4 13.7 4 11.5c0-2.2.8-4.2 2.3-5.7C7.8 4.3 9.8 3.5 12 3.5z"/>
+    <path d="M8.6 11.5h6.8"/>
+    <path d="M9.6 16.4 8.2 21l3.8-1.3 3.8 1.3-1.4-4.6"/>
+  </symbol>
+
+  <symbol id="i-revoke" viewBox="0 0 24 24">
+    <path d="M12 3.5c2.2 0 4.2.8 5.7 2.3 1.5 1.5 2.3 3.5 2.3 5.7 0 2.2-.8 4.2-2.3 5.7-1.5 1.5-3.5 2.3-5.7 2.3s-4.2-.8-5.7-2.3C4.8 15.7 4 13.7 4 11.5c0-2.2.8-4.2 2.3-5.7C7.8 4.3 9.8 3.5 12 3.5z"/>
+    <path d="M6 17.5 17.8 5.7"/>
+    <path d="M9.6 16.4 8.2 21l3.8-1.3 3.8 1.3-1.4-4.6"/>
+  </symbol>
+
+  <symbol id="i-history" viewBox="0 0 24 24">
+    <circle cx="12" cy="13" r="7"/>
+    <path d="M10 6h4v1.7h-4z"/>
+    <path d="M10.7 6V4.4a1.3 1.3 0 0 1 2.6 0V6"/>
+    <path d="M12 9.1v3.8l2.5 1.5"/>
+  </symbol>
+
+  <symbol id="i-create" viewBox="0 0 24 24">
+    <path d="M12 4.3v15.4M4.3 12h15.4"/>
+    <path d="M10.7 4.3h2.6M10.7 19.7h2.6M4.3 10.7v2.6M19.7 10.7v2.6"/>
+  </symbol>
+
+  <symbol id="i-filter" viewBox="0 0 24 24">
+    <path d="M3.6 4.9h16.8l-6.6 7.7v6.6l-3.6 1.3v-7.9z"/>
+    <path d="M4.7 6.1c4.9 1.1 9.7 1.1 14.6 0"/>
+    <path d="M10 17.2h4"/>
+  </symbol>
+</svg>
+<div class="hb-page">
+<div class="statewrap">
+<div class="cap"><b>1</b>Account / Identity<span>The opaque account ID, one plain row for sign-in and one row for sign out. The two helper sentences stay visible under the ID and the sign-in row.</span></div><div class="frame"><div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console</span></div><div class="env-picker" role="group" aria-label="Console view"><button type="button" class="env-button" aria-haspopup="menu" aria-expanded="false"><span class="env-swatch live" aria-hidden="true"></span>Live<i class="env-caret" aria-hidden="true">▾</i></button></div><div class="sp"></div><div class="f-chip">Northline <i>▾</i></div><a class="f-guide" href="#">Guide</a><div class="messages-picker"><button type="button" class="f-messages" aria-haspopup="dialog" aria-expanded="false">Messages <span class="messages-count">1</span></button><div class="messages-menu" role="dialog" aria-label="Messages" tabindex="-1" hidden></div></div><a class="f-who" href="account.html" aria-label="Account" title="Account" aria-current="true">CR</a></div><div class="f-body"><nav class="f-rail"><a href="sales.html"><svg class="ic ic-16" aria-hidden="true" focusable="false"><use href="#i-sales"></use></svg>Sales</a><a href="offers.html"><svg class="ic ic-16" aria-hidden="true" focusable="false"><use href="#i-offers"></use></svg>Offers</a><a href="setup.html"><svg class="ic ic-16" aria-hidden="true" focusable="false"><use href="#i-setup"></use></svg>Setup</a></nav><main class="f-main"><div class="head"><div class="trail offer-trail"><button type="button" class="trail-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"></path></svg>Back</button><span class="dot" aria-hidden="true">·</span><a href="account.html">Account</a><span class="sep" aria-hidden="true">/</span><span class="now">Identity</span></div><h2>Identity</h2></div><div class="sect first"><div class="k">Account ID</div><div class="v"><span class="mono">creator_7e2f4c1a-9b3d-4e6a-8f10-2c5d6a7b8e9f</span><div class="mut">The platform operator uses this ID for your account.</div></div></div><div class="sect"><div class="k">Sign-in</div><div class="v">Managed by the platform operator.<div class="mut">The console does not list your sign-in methods.</div></div></div><div class="sect"><div class="k">Sign out</div><div class="v">Sign out of the creator console. You will need to sign in again.<div class="acts"><button type="button" class="lnk">Sign out</button></div></div></div></main></div></div>
+</div>
+</div>
+</body>
+</html>

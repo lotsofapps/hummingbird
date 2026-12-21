@@ -8,7 +8,7 @@
 
 Locked with `design-system.md` and `ux.md` on 2026-12-11.
 This folder holds the three locked documents, the approved function map and the parts they
-name, ready to use: tokens, CSS, an icon set, ten page mocks, four documentation pages and a
+name, ready to use: tokens, CSS, an icon set, fourteen page mocks, four documentation pages and a
 sheet of components. `explanations.md` is the approved quiet-explanation record; the three
 locked documents point at it and carry the lock.
 
@@ -19,11 +19,11 @@ locked documents point at it and carry the lock.
 - `explanations.md` — the approved quiet-explanation design: hide each explanatory sentence behind a small orange `?`, the one tap rule, what stays visible, and the console inventory. Approved 2026-12-19.
 - `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
 - `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
-- `components.css` — the 1200 px frame, header, 184 px rail, notice, flat orange band, dark control deck, flush paper, table, live pane, offer head, sign-in entry, index and section rows, actions, steps, sheets, icons, and the 760 breakpoint (top tab bar).
-- `icons.svg` — the sprite. 19 symbols, one per term in the map in `ux.md`.
+- `components.css` — the 1200 px frame, header with the env picker, `Messages` popover and account chip link, 184 px rail, notice, flat orange band, trail, dark control deck, flush paper, table, live pane, offer head, sign-in entry, index and section rows, plan picker and sticky plan footer, email field, actions, steps, sheets, icons, and the 760 breakpoint (top tab bar).
+- `icons.svg` — the sprite. 22 symbols, one per term in the map in `ux.md`.
 - `app-icon.svg` — the app mark: the approved designer hummingbird silhouette alone, one flat ink `#191a1b`, on a transparent background; no tile, disc, ring, ticks, grid or gradient. `app-icon-maskable.svg` is the same shape scaled for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `hummingbird-shape.svg` — the raw bird shape, separate from the locked app icon: no background, `currentColor`, cropped to the bird. `hummingbird-shape-4096.png` is the same shape at 3704×4096, transparent, ink `#191a1b`.
-- `sales.html`, `offers.html`, `offer.html`, `plans.html`, `setup.html`, `project.html`, `your-service.html`, `server-keys.html`, `activity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works.
+- `sales.html`, `offers.html`, `offer.html`, `plans.html`, `setup.html`, `project.html`, `your-service.html`, `server-keys.html`, `activity.html`, `account.html`, `account-plan.html`, `account-notifications.html`, `account-identity.html` — one file per page, each linking the two stylesheets and inlining the sprite so a `file://` preview works. The four Account pages are drawn to the 2026-12-21 header (env picker, `Messages` popover, account chip link) and the locked Account rules; the earlier page files keep their earlier header markup and notice strips, and `design-system.md` and `ux.md` win where they differ.
 - `login.html` — the earlier kit drawing of the sign-in entry: the provider set, the handoff, the four callback errors, the no-provider line and the Sales landing. The shipped sign-in is now the compact card with the decorative world-map graphic described in `ux.md` and `design-system.md`; its screenshots are in `docs/evidence/dashboard-sign-in/`.
 - `mock-sales.html` — the proposed login landing: returning and new creator, two states on one page. It uses the kit's tokens and components; it is a mock, not a locked page.
 - `mock-offers.html` — the Offers concept: the index, one live offer, and a plan sheet with a version-change confirm over Plans. Same kit; a mock, not a locked page.
@@ -31,7 +31,7 @@ locked documents point at it and carry the lock.
 - `index.html` — the pack: page links, palette, type.
 - `function-map.html` — the approved map as a page: the three places, the units, and the state words.
 - `components.html` — every part, drawn at 900 px, with its class names, including the sheet.
-- `icons.html` — all 19 terms and the app icon on one sheet.
+- `icons.html` — all 22 terms and the app icon on one sheet.
 - `doc.css` — styles for the four documentation pages only. Not part of the product.
 
 Open `index.html` in a browser to see the pack.
@@ -46,10 +46,10 @@ Open `index.html` in a browser to see the pack.
 
 ## Rules that hold across the pack
 
-- Three places: Sales, Offers, Setup. No fourth.
+- Three places: Sales, Offers, Setup. No fourth. Account is an overlay area reached from the header account chip, with its own index and three topic pages; on Account pages the chip is the only current marker.
 - One live pane per page at most, and it holds the live object a person acts on. A sheet is not a pane.
 - A sheet is a cream panel over charcoal, with square corners, one primary action, and `Close` or Esc. It never carries a trail.
-- A trail is one level: place as a link, faint slash, page in ink. It is the way back.
+- A trail is one level: place (or Account) as a link, faint slash, page in ink. It is the way back.
 - Read pages never edit setup; setup pages never show live data.
 - Only what `docs/spec.md` has. No invented content, states or numbers.
 - Orange is for the current place, the primary action and the thing that needs a person. It is never small body text on paper.
@@ -97,6 +97,13 @@ Open `index.html` in a browser to see the pack.
 - Re-locked on 2026-12-21 to remove the system notice above the band and open every
   console page with its trail and title first
   (`<!-- design:locked:66c3e8f 2026-12-21 -->`).
+- Re-locked on 2026-12-21 to replace the account sheet with the Account pages: the header
+  account chip opens the Account index and three topic pages, Account / Plan, Account /
+  Notifications and Account / Identity, each with its own trail back to Account. Adds the
+  plan picker, sticky plan footer and email field to `components.css`, Plan (card),
+  Notifications (bell) and Identity (ID badge) to the icon set, and the four Account pages
+  to the kit. Rendered at 1280, 390 and 320 and checked for overflow, focus, tap areas and
+  contrast (`<!-- design:locked:PENDING 2026-12-21 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).
