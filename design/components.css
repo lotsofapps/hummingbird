@@ -1188,7 +1188,7 @@ code.claim-code, .claim-code {
   line-height: 1; letter-spacing: 0;
 }
 .messages-menu {
-  position: absolute; top: calc(100% + 4px); left: auto; right: 0; z-index: 5;
+  position: absolute; top: calc(100% + 4px); left: 0; right: auto; z-index: 5;
   width: min(340px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 88px); overflow-y: auto;
@@ -1402,7 +1402,6 @@ a.f-who[aria-current]:hover { background: var(--hb-orange-2); }
   .lnk { position: relative; }
   .lnk::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 40px; transform: translateY(-50%); }
   .btn { min-height: 44px; }
-  .messages-menu { right: -40px; }
 }
 @media (max-width: 360px) {
   .head h2 { font-size: 30px; }
