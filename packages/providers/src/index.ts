@@ -14,6 +14,9 @@ export {
   type CreatorFailureKind,
   CreatorRequestError,
   type CreatorService,
+  type EndpointAvailabilityOutcome,
+  type EndpointTestOutcome,
+  type EndpointUrlOutcome,
   type ReservationService,
   type ReserveInput,
 } from './commerce.js';

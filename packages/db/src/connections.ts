@@ -70,6 +70,7 @@ export type ConnectionStore = CreatorConnectionReader & {
     mode: 'sandbox' | 'live';
     params: Record<string, string>;
     serviceUrl: string | null;
+    checkoutUrls: Array<{ mode: 'sandbox' | 'live'; url: string }>;
   }>;
 };
 
@@ -324,15 +325,34 @@ export class PostgresConnectionStore implements ConnectionStore {
       [creatorId, projectId],
     );
     const row = result.rows[0];
-    if (!row) return { mode: 'live' as const, params: {}, serviceUrl: null };
+    if (!row)
+      return {
+        mode: 'live' as const,
+        params: {},
+        serviceUrl: null,
+        checkoutUrls: [],
+      };
     const mode =
       row.status === 'live' ? ('live' as const) : ('sandbox' as const);
     const config = normalizeProjectConfig(row.config);
     const active = config[mode];
+    const checkoutUrls: Array<{
+      mode: 'sandbox' | 'live';
+      url: string;
+    }> = [];
+    for (const configMode of ['sandbox', 'live'] as const) {
+      const modeConfig = config[configMode];
+      if (
+        modeConfig.payment_paths.includes('provider_checkout') &&
+        modeConfig.checkout_url
+      )
+        checkoutUrls.push({ mode: configMode, url: modeConfig.checkout_url });
+    }
     return {
       mode,
       params: active.params,
       serviceUrl: active.service_url,
+      checkoutUrls,
     };
   }
 

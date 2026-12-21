@@ -222,11 +222,16 @@ function fixture(
     async () => ({ available: true }),
   );
   const probeEndpoint = vi.fn<CreatorService['probeEndpoint']>(async () => {});
+  const testEndpoint = vi.fn<CreatorService['testEndpoint']>(async () => ({
+    availability: { outcome: 'not_answering' as const },
+    checkoutUrls: [],
+  }));
   const reservationCalls: CreatorService = {
     reserve,
     confirm,
     checkAvailability,
     probeEndpoint,
+    testEndpoint,
   };
   const creator = reservationCalls satisfies CreatorService;
   const encryption = createAesGcmEncryption('11'.repeat(32));

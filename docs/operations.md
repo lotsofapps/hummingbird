@@ -847,17 +847,26 @@ The route writes the same `operator_connection_audit` row the provisioning CLI
 writes. On staging, with an operator token and the API reachable, provisioning a
 creator connection no longer needs SQL or a database shell.
 
-The dashboard's `Test` action asks the platform to probe the stored endpoint:
+The dashboard's `Test` action asks the platform to test every call it makes for
+the project:
 
 ```
 POST /v1/connections/<connection-id>/test?project_id=<project-id>
 Authorization: Bearer <creator API key or session cookie>
 ```
 
-The platform sends `{"product_ref":"probe"}` to `POST <endpoint>/v1/availability`
-with the stored bearer. It answers `200 {"reachable": true}` when the endpoint
-answers, whatever its HTTP status, and `422 endpoint_unreachable` when it does
-not. The probe writes nothing.
+The platform sends `{"product_ref":"probe", ...active mode context}` to
+`POST <endpoint>/v1/availability` (or the active mode's `service_url` override)
+with the stored bearer, and sends a GET to each checkout URL where Provider
+checkout is enabled. Every call uses the same guard, resolution, 5-second
+deadline and response cap as an offer load. It answers
+`200 {"checks": [...]}` with one plain passed or failed result per call:
+availability outcomes `available`, `unavailable`, `not_answering`,
+`endpoint_secret_rejected`, `wrong_status` or `invalid_response`; checkout
+outcomes `answered`, `wrong_status` or `not_answering`. A failed check is
+reported in `checks`, not as an HTTP error. Test writes nothing. The save-time
+probe refuses a 401 or 403 with `422 endpoint_secret_rejected` and message
+`endpoint secret rejected`; any other HTTP answer is reachable.
 
 ## Creator endpoint contract
 
@@ -872,7 +881,7 @@ The platform asks on each offer page load with no cache. Any timeout, transport
 error, non-2xx answer or invalid body means the offer is not available with the
 reason `the seller's service is not answering`. The optional `reason` is shown
 to the buyer and is at most 200 characters. The reachability probe uses the
-same route with `product_ref: "probe"`.
+same route with `product_ref: "probe"`; a 401 or 403 answer refuses the save.
 
 Public checkout and Direct sale tickets make no reservation. `POST
 v1/availability` is the only creator check for the ticket-link path, made on

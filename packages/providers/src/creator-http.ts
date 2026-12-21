@@ -12,6 +12,8 @@ import {
   CreatorRequestError,
   type CreatorRequestContext,
   type CreatorService,
+  type EndpointAvailabilityOutcome,
+  type EndpointUrlOutcome,
 } from './commerce.js';
 import {
   type CreatorEndpointAllowlist,
@@ -34,6 +36,10 @@ type Requester = (
   options: Parameters<typeof httpsRequest>[1] & { lookup: LookupFunction },
   body: object,
 ) => Promise<unknown>;
+type UrlRequester = (
+  url: URL,
+  options: Parameters<typeof httpsRequest>[1] & { lookup: LookupFunction },
+) => Promise<number>;
 
 const timeoutMs = 5_000;
 /**
@@ -223,6 +229,17 @@ const requestReachable: Requester = async (url, options, body): Promise<void> =>
     const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
     const req = send(url, options, (response) => {
       response.resume();
+      const status = response.statusCode;
+      if (status === 401 || status === 403) {
+        reject(
+          new CreatorRequestError(
+            'http_status',
+            'creator endpoint rejected the endpoint secret',
+            status,
+          ),
+        );
+        return;
+      }
       resolve();
     });
     req.on('error', (error) => {
@@ -265,6 +282,29 @@ const requestJson: Requester = async (url, options, body): Promise<unknown> =>
     req.end(JSON.stringify(body));
   });
 
+const requestUrlStatus: UrlRequester = async (url, options): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
+    const req = send(url, options, (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    req.on('error', (error) => {
+      reject(
+        options.signal?.aborted
+          ? new CreatorRequestError('timeout', 'creator request timed out')
+          : error,
+      );
+    });
+    const timeout = options.timeout ?? timeoutMs;
+    req.setTimeout(timeout, () =>
+      req.destroy(
+        new CreatorRequestError('timeout', 'creator request timed out'),
+      ),
+    );
+    req.end();
+  });
+
 function creatorContextHeaders(context: CreatorRequestContext): {
   mode: 'sandbox' | 'live';
   params: Record<string, string>;
@@ -290,16 +330,16 @@ function creatorContextBody(context: CreatorRequestContext): {
   return { mode, params };
 }
 
-async function resolveAndRequest(
+async function withPinnedLookup<T>(
   url: URL,
-  token: string,
-  body: object,
-  runId: string | undefined,
-  resolveHost: Resolver,
-  request: Requester,
   allowPrivate: boolean,
-  context: CreatorRequestContext = {},
-): Promise<unknown> {
+  resolveHost: Resolver,
+  run: (
+    lookup: LookupFunction,
+    signal: AbortSignal,
+    timeout: number,
+  ) => Promise<T>,
+): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -342,17 +382,41 @@ async function resolveAndRequest(
     };
     const timeout = Math.max(1, deadline - Date.now());
     try {
-      return await request(
+      return await run(lookupPinned, controller.signal, timeout);
+    } catch (error) {
+      throw networkFailure(error);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveAndRequest(
+  url: URL,
+  token: string,
+  body: object,
+  runId: string | undefined,
+  resolveHost: Resolver,
+  request: Requester,
+  allowPrivate: boolean,
+  context: CreatorRequestContext = {},
+): Promise<unknown> {
+  return withPinnedLookup(
+    url,
+    allowPrivate,
+    resolveHost,
+    (lookup, signal, timeout) =>
+      request(
         url,
         {
           method: 'POST',
           agent: false,
-          signal: controller.signal,
+          signal,
           timeout,
           maxHeaderSize: 8 * 1024,
           rejectUnauthorized: true,
           servername: isIP(url.hostname) ? undefined : url.hostname,
-          lookup: lookupPinned,
+          lookup,
           headers: {
             authorization: `Bearer ${token}`,
             'content-type': 'application/json',
@@ -362,13 +426,43 @@ async function resolveAndRequest(
           },
         },
         body,
-      );
-    } catch (error) {
-      throw networkFailure(error);
-    }
-  } finally {
-    clearTimeout(timer);
+      ),
+  );
+}
+
+async function resolveUrlStatus(
+  url: URL,
+  resolveHost: Resolver,
+  request: UrlRequester,
+  allowPrivate: boolean,
+): Promise<number> {
+  return withPinnedLookup(
+    url,
+    allowPrivate,
+    resolveHost,
+    (lookup, signal, timeout) =>
+      request(url, {
+        method: 'GET',
+        agent: false,
+        signal,
+        timeout,
+        maxHeaderSize: 8 * 1024,
+        rejectUnauthorized: true,
+        servername: isIP(url.hostname) ? undefined : url.hostname,
+        lookup,
+        headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+      }),
+  );
+}
+
+function availabilityFailure(error: unknown): EndpointAvailabilityOutcome {
+  if (error instanceof CreatorRequestError) {
+    if (error.kind === 'http_status' && error.status !== undefined)
+      return { outcome: 'status', status: error.status };
+    if (error.kind === 'invalid_response')
+      return { outcome: 'invalid_response' };
   }
+  return { outcome: 'not_answering' };
 }
 
 export type CreatorAnswerLog = (line: Record<string, unknown>) => void;
@@ -380,6 +474,8 @@ export type CreatorServiceOptions = {
   request?: Requester;
   /** Test seam for the save-time reachability read. */
   reachableRequest?: Requester;
+  /** Test seam for checkout URL status reads. */
+  urlRequest?: UrlRequester;
   /** Records the answer the creator gave, with the run id that asked. */
   log?: CreatorAnswerLog;
 };
@@ -392,6 +488,7 @@ export function createCreatorService(
   const resolveHost = options.resolveHost ?? resolvePublicAddresses;
   const request = options.request ?? requestJson;
   const reachableRequest = options.reachableRequest ?? requestReachable;
+  const urlRequest = options.urlRequest ?? requestUrlStatus;
 
   function logAnswer(
     runId: string | undefined,
@@ -407,15 +504,19 @@ export function createCreatorService(
     });
   }
 
-  function safeBase(endpointUrl: string): URL {
-    const base = new URL(endpointUrl);
+  function safeUrl(raw: string, message: string): URL {
+    const url = new URL(raw);
     if (
-      base.username ||
-      base.password ||
-      (base.protocol !== 'https:' && !allowlist.allows(base.origin))
+      url.username ||
+      url.password ||
+      (url.protocol !== 'https:' && !allowlist.allows(url.origin))
     )
-      throw new CreatorRequestError('unsafe_host', 'unsafe creator endpoint');
-    return base;
+      throw new CreatorRequestError('unsafe_host', message);
+    return url;
+  }
+
+  function safeBase(endpointUrl: string): URL {
+    return safeUrl(endpointUrl, 'unsafe creator endpoint');
   }
 
   function creatorUrl(endpoint: string, path: string): URL {
@@ -486,10 +587,63 @@ export function createCreatorService(
       } catch (error) {
         // The reason is the caller's to name; the branch is logged so a save
         // that refused is never silent.
-        logAnswer(input.runId, 'probe', 'unreachable');
+        const rejected =
+          error instanceof CreatorRequestError &&
+          error.kind === 'http_status' &&
+          (error.status === 401 || error.status === 403);
+        logAnswer(
+          input.runId,
+          'probe',
+          rejected ? 'secret_rejected' : 'unreachable',
+        );
         throw error;
       }
       logAnswer(input.runId, 'probe', 'reachable');
+    },
+    async testEndpoint(input) {
+      let availability: EndpointAvailabilityOutcome;
+      try {
+        const endpointUrl =
+          input.serviceUrl !== undefined &&
+          input.serviceUrl !== null &&
+          input.serviceUrl !== ''
+            ? input.serviceUrl
+            : input.endpointUrl;
+        const base = safeUrl(endpointUrl, 'unsafe creator endpoint');
+        const url = availabilityUrl(base);
+        const body = await resolveAndRequest(
+          url,
+          input.bearerToken,
+          {
+            product_ref: probeProductRef,
+            ...creatorContextBody(input),
+          },
+          input.runId,
+          resolveHost,
+          request,
+          allowlist.allows(url.origin),
+          input,
+        );
+        availability = { outcome: 'answered', body };
+      } catch (error) {
+        availability = availabilityFailure(error);
+      }
+      const checkoutUrls: EndpointUrlOutcome[] = [];
+      for (const rawUrl of input.checkoutUrls ?? []) {
+        try {
+          const url = safeUrl(rawUrl, 'unsafe checkout url');
+          const status = await resolveUrlStatus(
+            url,
+            resolveHost,
+            urlRequest,
+            allowlist.allows(url.origin),
+          );
+          checkoutUrls.push({ outcome: 'answered', status });
+        } catch {
+          checkoutUrls.push({ outcome: 'not_answering' });
+        }
+      }
+      return { availability, checkoutUrls };
     },
     async reserve(input) {
       const json = await post(

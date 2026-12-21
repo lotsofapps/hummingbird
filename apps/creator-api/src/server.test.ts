@@ -32,6 +32,7 @@ import {
 } from '@hummingbird/application/session';
 import type { CreatorService } from '@hummingbird/providers';
 import {
+  CreatorRequestError,
   createCreatorService,
   noCreatorEndpoints,
 } from '@hummingbird/providers';
@@ -327,7 +328,12 @@ function inMemoryConnections(
         : null;
     },
     async projectContext() {
-      return { mode: 'live' as const, params: {}, serviceUrl: null };
+      return {
+        mode: 'live' as const,
+        params: {},
+        serviceUrl: null,
+        checkoutUrls: [],
+      };
     },
   };
 }
@@ -358,6 +364,10 @@ function creatorServer(
       confirm: vi.fn(),
       checkAvailability: vi.fn(async () => ({ available: true as const })),
       probeEndpoint: vi.fn(),
+      testEndpoint: vi.fn(async () => ({
+        availability: { outcome: 'not_answering' as const },
+        checkoutUrls: [],
+      })),
       ...creator,
     } as CreatorService,
     connections,
@@ -394,6 +404,10 @@ function app(
       confirm: vi.fn(),
       checkAvailability: vi.fn(async () => ({ available: true as const })),
       probeEndpoint: vi.fn(),
+      testEndpoint: vi.fn(async () => ({
+        availability: { outcome: 'not_answering' as const },
+        checkoutUrls: [],
+      })),
     } satisfies CreatorService,
     connections: inMemoryConnections(),
     handles: {} as PurchaseHandleSigner,
@@ -1702,20 +1716,25 @@ describe('creator-api server', () => {
       endpointSecret: body.endpoint_secret,
     });
 
-    // The next probe sends only the new endpoint secret.
-    probeEndpoint.mockImplementation(async () => {});
+    // The next test sends only the new endpoint secret.
+    const testEndpoint = vi.fn(async () => ({
+      availability: { outcome: 'answered' as const, body: { available: true } },
+      checkoutUrls: [],
+    }));
+    server = creatorServer(connections, { testEndpoint });
     const reachable = await server.inject({
       method: 'POST',
       url: `/v1/connections/${existing}/test?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
     expect(reachable.statusCode).toBe(200);
-    expect(probeEndpoint).toHaveBeenCalledWith({
+    expect(testEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://creator.example/api',
       bearerToken: body.endpoint_secret,
       mode: 'live',
       params: {},
       serviceUrl: null,
+      checkoutUrls: [],
       runId: undefined,
     });
   });
@@ -1752,7 +1771,7 @@ describe('creator-api server', () => {
     });
   });
 
-  it('probes a stored creator endpoint with its stored token and writes nothing', async () => {
+  it('tests a stored creator endpoint with its stored secret and reports every check', async () => {
     const connections = inMemoryConnections();
     const connectionId = await connections.provisionCreator({
       creatorId: 'creator-1',
@@ -1761,22 +1780,73 @@ describe('creator-api server', () => {
       bearerToken: 'token-1',
       actorId: 'operator-1',
     });
-    const probeEndpoint = vi.fn(async () => {});
-    server = creatorServer(connections, { probeEndpoint });
+    const scoped: ConnectionStore = {
+      ...connections,
+      async projectContext() {
+        return {
+          mode: 'sandbox' as const,
+          params: { tier: 'pro' },
+          serviceUrl: null,
+          checkoutUrls: [
+            { mode: 'sandbox' as const, url: 'https://pay.example/sandbox' },
+            { mode: 'live' as const, url: 'https://pay.example/live' },
+          ],
+        };
+      },
+    };
+    const testEndpoint = vi.fn(async () => ({
+      availability: {
+        outcome: 'answered' as const,
+        body: { available: false, reason: 'sold out' },
+      },
+      checkoutUrls: [
+        { outcome: 'answered' as const, status: 200 },
+        { outcome: 'answered' as const, status: 404 },
+      ],
+    }));
+    server = creatorServer(scoped, { testEndpoint });
 
-    const reachable = await server.inject({
+    const response = await server.inject({
       method: 'POST',
       url: `/v1/connections/${connectionId}/test?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
-    expect(reachable.statusCode).toBe(200);
-    expect(reachable.json()).toEqual({ reachable: true });
-    expect(probeEndpoint).toHaveBeenCalledWith({
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      checks: [
+        {
+          kind: 'availability',
+          mode: 'sandbox',
+          passed: false,
+          outcome: 'unavailable',
+          message: 'The service answered unavailable: sold out',
+          reason: 'sold out',
+        },
+        {
+          kind: 'checkout',
+          mode: 'sandbox',
+          passed: true,
+          outcome: 'answered',
+          status: 200,
+          message: 'The sandbox checkout URL answered with status 200.',
+        },
+        {
+          kind: 'checkout',
+          mode: 'live',
+          passed: false,
+          outcome: 'wrong_status',
+          status: 404,
+          message: 'The live checkout URL returned status 404.',
+        },
+      ],
+    });
+    expect(testEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'token-1',
-      mode: 'live',
-      params: {},
+      mode: 'sandbox',
+      params: { tier: 'pro' },
       serviceUrl: null,
+      checkoutUrls: ['https://pay.example/sandbox', 'https://pay.example/live'],
       runId: undefined,
     });
     expect(
@@ -1789,22 +1859,66 @@ describe('creator-api server', () => {
       endpointUrl: 'https://creator.example/api',
       endpointSecret: 'token-1',
     });
+  });
 
-    server = creatorServer(connections, {
-      probeEndpoint: vi.fn(async () => {
-        throw new Error('creator request timed out');
-      }),
+  it('reports a not-answering endpoint as a failed check, not a route error', async () => {
+    const connections = inMemoryConnections();
+    const connectionId = await connections.provisionCreator({
+      creatorId: 'creator-1',
+      projectId,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'token-1',
+      actorId: 'operator-1',
     });
-    const unreachable = await server.inject({
+    const testEndpoint = vi.fn(async () => ({
+      availability: { outcome: 'not_answering' as const },
+      checkoutUrls: [],
+    }));
+    server = creatorServer(connections, { testEndpoint });
+
+    const response = await server.inject({
       method: 'POST',
       url: `/v1/connections/${connectionId}/test?project_id=${projectId}`,
       headers: { authorization: 'Bearer creator-key' },
     });
-    expect(unreachable.statusCode).toBe(422);
-    expect(unreachable.json()).toMatchObject({
-      code: 'endpoint_unreachable',
-      message: 'creator endpoint did not answer',
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      checks: [
+        {
+          kind: 'availability',
+          mode: 'live',
+          passed: false,
+          outcome: 'not_answering',
+          message: 'The service is not answering.',
+        },
+      ],
     });
+  });
+
+  it('answers 404 when testing an unknown or foreign endpoint', async () => {
+    const connections = inMemoryConnections();
+    const foreign = await connections.provisionCreator({
+      creatorId: 'creator-2',
+      projectId,
+      endpointUrl: 'https://other.example/api',
+      bearerToken: 'other-token',
+      actorId: 'operator-1',
+    });
+    const testEndpoint = vi.fn();
+    server = creatorServer(connections, { testEndpoint });
+    for (const id of [
+      foreign,
+      '00000000-0000-4000-8000-000000000999',
+      'not-a-uuid',
+    ]) {
+      const response = await server.inject({
+        method: 'POST',
+        url: `/v1/connections/${id}/test?project_id=${projectId}`,
+        headers: { authorization: 'Bearer creator-key' },
+      });
+      expect(response.statusCode).toBe(404);
+    }
+    expect(testEndpoint).not.toHaveBeenCalled();
   });
 
   it('says which build is serving, so a rollout can be proved', async () => {
@@ -1822,6 +1936,10 @@ describe('creator-api server', () => {
         confirm: vi.fn(),
         checkAvailability: vi.fn(async () => ({ available: true as const })),
         probeEndpoint: vi.fn(),
+        testEndpoint: vi.fn(async () => ({
+          availability: { outcome: 'not_answering' as const },
+          checkoutUrls: [],
+        })),
       } as CreatorService,
       connections: inMemoryConnections(),
       handles: {} as PurchaseHandleSigner,
@@ -1890,6 +2008,48 @@ describe('creator-api server', () => {
       endpointUrl: 'https://old.example/api',
       endpointSecret: 'old-token',
     });
+  });
+
+  it('refuses a save whose endpoint rejects the endpoint secret and keeps the old one', async () => {
+    for (const status of [401, 403]) {
+      const connections = inMemoryConnections();
+      const existing = await connections.provisionCreator({
+        creatorId: 'creator-1',
+        projectId,
+        endpointUrl: 'https://old.example/api',
+        bearerToken: 'old-token',
+        actorId: 'operator-1',
+      });
+      const probeEndpoint = vi.fn(async () => {
+        throw new CreatorRequestError(
+          'http_status',
+          'creator endpoint rejected the endpoint secret',
+          status,
+        );
+      });
+      server = creatorServer(connections, { probeEndpoint });
+      const response = await server.inject({
+        method: 'PUT',
+        url: `/v1/connections/${existing}?project_id=${projectId}`,
+        headers: { authorization: 'Bearer creator-key' },
+        payload: {
+          project_id: projectId,
+          endpoint_url: 'https://new.example/api',
+        },
+      });
+      expect(response.statusCode).toBe(422);
+      expect(response.json()).toMatchObject({
+        code: 'endpoint_secret_rejected',
+        message: 'endpoint secret rejected',
+      });
+      expect(probeEndpoint).toHaveBeenCalledTimes(1);
+      await expect(
+        connections.forCreatorEndpoint('creator-1', projectId, existing),
+      ).resolves.toEqual({
+        endpointUrl: 'https://old.example/api',
+        endpointSecret: 'old-token',
+      });
+    }
   });
 
   it("hides another tenant's endpoint from read, save and remove", async () => {
@@ -3593,6 +3753,10 @@ describe('creator-api server', () => {
       confirm: vi.fn(),
       checkAvailability: vi.fn(async () => ({ available: true as const })),
       probeEndpoint: vi.fn(),
+      testEndpoint: vi.fn(async () => ({
+        availability: { outcome: 'not_answering' as const },
+        checkoutUrls: [],
+      })),
     } satisfies CreatorService,
   ): FastifyInstance {
     return createServer({
@@ -5829,6 +5993,10 @@ describe('operator support recovery', () => {
         confirm: vi.fn(),
         checkAvailability: vi.fn(async () => ({ available: true as const })),
         probeEndpoint: vi.fn(),
+        testEndpoint: vi.fn(async () => ({
+          availability: { outcome: 'not_answering' as const },
+          checkoutUrls: [],
+        })),
       } satisfies CreatorService,
       connections: inMemoryConnections(),
       handles: createPurchaseHandleSigner('v1', '33'.repeat(32)),
@@ -5974,6 +6142,10 @@ describe('creator alert and notification routes', () => {
         confirm: vi.fn(),
         checkAvailability: vi.fn(async () => ({ available: true as const })),
         probeEndpoint: vi.fn(),
+        testEndpoint: vi.fn(async () => ({
+          availability: { outcome: 'not_answering' as const },
+          checkoutUrls: [],
+        })),
       } satisfies CreatorService,
       connections: inMemoryConnections(),
       handles: {} as PurchaseHandleSigner,
@@ -6357,6 +6529,7 @@ describe('off-platform ticket routes', () => {
       confirm: fail(),
       checkAvailability: fail(),
       probeEndpoint: fail(),
+      testEndpoint: fail(),
     };
   }
 
@@ -6365,6 +6538,7 @@ describe('off-platform ticket routes', () => {
     expect(creator.confirm).not.toHaveBeenCalled();
     expect(creator.checkAvailability).not.toHaveBeenCalled();
     expect(creator.probeEndpoint).not.toHaveBeenCalled();
+    expect(creator.testEndpoint).not.toHaveBeenCalled();
   }
 
   function ticketStore(overrides: Record<string, unknown> = {}) {

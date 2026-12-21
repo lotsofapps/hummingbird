@@ -706,7 +706,12 @@ describe('creator HTTP client', () => {
       confirmationKey: 'c-1',
     });
     await service.checkAvailability({ ...context, productRef: 'product-1' });
-    expect(calls).toHaveLength(4);
+    await service.testEndpoint({
+      ...context,
+      endpointUrl: 'https://creator.example/api',
+      bearerToken: 'secret-token',
+    });
+    expect(calls).toHaveLength(5);
     for (const call of calls) {
       expect(call.options.headers).toMatchObject({
         'x-hummingbird-mode': 'sandbox',
@@ -720,5 +725,220 @@ describe('creator HTTP client', () => {
         params: { tier: 'test', region: 'eu' },
       });
     }
+  });
+
+  it('tests availability with the stored secret and mode context, then checks checkout URLs with GET', async () => {
+    const calls: Array<{
+      url: URL;
+      options: RequestOptions;
+      body?: object;
+    }> = [];
+    const request = vi.fn(
+      async (url: URL, options: RequestOptions, body: object) => {
+        calls.push({ url, options, body });
+        return { available: false, reason: 'sold out' };
+      },
+    );
+    const urlRequest = vi.fn(
+      async (url: URL, options: RequestOptions): Promise<number> => {
+        calls.push({ url, options });
+        return url.pathname === '/live' ? 404 : 200;
+      },
+    );
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'https://creator.example/api',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+        urlRequest,
+      },
+    );
+
+    await expect(
+      service.testEndpoint({
+        endpointUrl: 'https://creator.example/api',
+        serviceUrl: 'https://override.example/api',
+        bearerToken: 'secret-token',
+        mode: 'sandbox',
+        params: { tier: 'test' },
+        checkoutUrls: [
+          'https://pay.example/sandbox',
+          'https://pay.example/live',
+        ],
+        runId: 'run-1',
+      }),
+    ).resolves.toEqual({
+      availability: {
+        outcome: 'answered',
+        body: { available: false, reason: 'sold out' },
+      },
+      checkoutUrls: [
+        { outcome: 'answered', status: 200 },
+        { outcome: 'answered', status: 404 },
+      ],
+    });
+    expect(calls[0]).toMatchObject({
+      url: expect.objectContaining({
+        hostname: 'override.example',
+        pathname: '/api/v1/availability',
+      }),
+      options: {
+        method: 'POST',
+        rejectUnauthorized: true,
+        headers: {
+          authorization: 'Bearer secret-token',
+          'x-hummingbird-mode': 'sandbox',
+          'x-hummingbird-params': JSON.stringify({ tier: 'test' }),
+          'x-run-id': 'run-1',
+        },
+      },
+      body: {
+        product_ref: 'probe',
+        mode: 'sandbox',
+        params: { tier: 'test' },
+      },
+    });
+    expect(calls[1]).toMatchObject({
+      url: expect.objectContaining({
+        hostname: 'pay.example',
+        pathname: '/sandbox',
+      }),
+      options: {
+        method: 'GET',
+        rejectUnauthorized: true,
+        agent: false,
+      },
+    });
+    expect(calls[1]?.options.headers).not.toHaveProperty('authorization');
+    expect(calls[2]).toMatchObject({
+      url: expect.objectContaining({
+        hostname: 'pay.example',
+        pathname: '/live',
+      }),
+      options: { method: 'GET' },
+    });
+  });
+
+  it.each([401, 403, 404, 500])(
+    'reports availability HTTP status %i from the test call',
+    async (status) => {
+      const server = createServer((request, response) => {
+        request.resume();
+        request.on('end', () => {
+          response.writeHead(status, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ error: 'no' }));
+        });
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = server.address() as AddressInfo;
+      try {
+        const service = createCreatorService(
+          {
+            forCreatorConnection: vi.fn(async () => ({
+              endpointUrl: `http://127.0.0.1:${port}/creator`,
+              bearerToken: 'secret-token',
+            })),
+          },
+          {
+            allowlist: parseCreatorEndpointAllowlist(
+              `http://127.0.0.1:${port}`,
+            ),
+          },
+        );
+        await expect(
+          service.testEndpoint({
+            endpointUrl: `http://127.0.0.1:${port}/creator`,
+            bearerToken: 'secret-token',
+          }),
+        ).resolves.toEqual({
+          availability: { outcome: 'status', status },
+          checkoutUrls: [],
+        });
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+  );
+
+  it('reports a 2xx availability body that is not JSON as invalid_response', async () => {
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on('end', () => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end('not json');
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const { port } = server.address() as AddressInfo;
+    try {
+      const service = createCreatorService(
+        {
+          forCreatorConnection: vi.fn(async () => ({
+            endpointUrl: `http://127.0.0.1:${port}/creator`,
+            bearerToken: 'secret-token',
+          })),
+        },
+        {
+          allowlist: parseCreatorEndpointAllowlist(`http://127.0.0.1:${port}`),
+        },
+      );
+      await expect(
+        service.testEndpoint({
+          endpointUrl: `http://127.0.0.1:${port}/creator`,
+          bearerToken: 'secret-token',
+        }),
+      ).resolves.toEqual({
+        availability: { outcome: 'invalid_response' },
+        checkoutUrls: [],
+      });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('reports an unreachable test call and checkout URL as not_answering', async () => {
+    const request = vi.fn(async () => {
+      const error = new Error('connect ECONNREFUSED 93.184.216.34:443');
+      Object.assign(error, { code: 'ECONNREFUSED' });
+      throw error;
+    });
+    const urlRequest = vi.fn(async () => {
+      throw new Error('socket hang up');
+    });
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'https://creator.example/api',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request,
+        urlRequest,
+      },
+    );
+
+    await expect(
+      service.testEndpoint({
+        endpointUrl: 'https://creator.example/api',
+        bearerToken: 'secret-token',
+        checkoutUrls: ['https://pay.example/checkout'],
+      }),
+    ).resolves.toEqual({
+      availability: { outcome: 'not_answering' },
+      checkoutUrls: [{ outcome: 'not_answering' }],
+    });
   });
 });
