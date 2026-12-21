@@ -308,7 +308,10 @@ suite('fake-buyer server', () => {
       offers: new PostgresOfferStore(pool),
       reads: new PostgresCreatorReadStore(pool),
       ledger: new PostgresLedger(pool),
-      notifications: { set: async () => ({ email: null }) },
+      notifications: {
+        get: async () => ({ email: null }),
+        set: async () => ({ email: null }),
+      },
       servicePlan,
       creator,
       connections,

@@ -349,7 +349,10 @@ function creatorServer(
     offers: options.offers ?? offers(),
     reads: options.reads ?? emptyReads(),
     ledger: { balance: vi.fn() } as unknown as Ledger,
-    notifications: { set: vi.fn(async () => ({ email: null })) },
+    notifications: {
+      get: vi.fn(async () => ({ email: null })),
+      set: vi.fn(async () => ({ email: null })),
+    },
     creator: {
       reserve: vi.fn(),
       confirm: vi.fn(),
@@ -383,6 +386,7 @@ function app(
     reads,
     ledger,
     notifications: {
+      get: vi.fn(async () => ({ email: null })),
       set: vi.fn(async () => ({ email: null })),
     },
     creator: {
@@ -1809,7 +1813,10 @@ describe('creator-api server', () => {
       offers: offers(),
       reads: emptyReads(),
       ledger: { balance: vi.fn() } as unknown as Ledger,
-      notifications: { set: vi.fn(async () => ({ email: null })) },
+      notifications: {
+        get: vi.fn(async () => ({ email: null })),
+        set: vi.fn(async () => ({ email: null })),
+      },
       creator: {
         reserve: vi.fn(),
         confirm: vi.fn(),
@@ -3594,6 +3601,7 @@ describe('creator-api server', () => {
       reads: emptyReads(),
       ledger: { balance: vi.fn() } as unknown as Ledger,
       notifications: {
+        get: vi.fn(async () => ({ email: null })),
         set: vi.fn(async () => ({ email: null })),
       },
       creator,
@@ -4991,6 +4999,7 @@ function purchaseServer(
     reads: emptyReads(),
     ledger: { balance: vi.fn() } as unknown as Ledger,
     notifications: {
+      get: vi.fn(async () => ({ email: null })),
       set: vi.fn(async () => ({ email: null })),
     },
     creator: {
@@ -5812,6 +5821,7 @@ describe('operator support recovery', () => {
       reads: emptyReads(),
       ledger: { balance: vi.fn() } as unknown as Ledger,
       notifications: {
+        get: vi.fn(async () => ({ email: null })),
         set: vi.fn(async () => ({ email: null })),
       },
       creator: {
@@ -5973,7 +5983,13 @@ describe('creator alert and notification routes', () => {
   }
 
   it('lists the authenticated creator alerts newest first', async () => {
-    server = serverWith({ set: vi.fn(async () => ({ email: null })) }, [alert]);
+    server = serverWith(
+      {
+        get: vi.fn(async () => ({ email: null })),
+        set: vi.fn(async () => ({ email: null })),
+      },
+      [alert],
+    );
     const response = await server.inject({
       method: 'GET',
       url: `/v1/alerts?limit=10&project_id=${projectId}`,
@@ -5996,6 +6012,7 @@ describe('creator alert and notification routes', () => {
 
   it('binds and clears the notification email for the authenticated creator', async () => {
     const notifications = {
+      get: vi.fn(async () => ({ email: 'o****@example.com' })),
       set: vi.fn(async () => ({ email: 'o****@example.com' })),
     };
     server = serverWith(notifications);
@@ -6021,8 +6038,40 @@ describe('creator alert and notification routes', () => {
     expect(notifications.set).toHaveBeenLastCalledWith('creator-1', null);
   });
 
+  it('reads the masked notification email for the authenticated creator', async () => {
+    const notifications = {
+      get: vi.fn(async () => ({ email: 'o****@example.com' })),
+      set: vi.fn(async () => ({ email: null })),
+    };
+    server = serverWith(notifications);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/notifications',
+      headers: { authorization: 'Bearer creator-key' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ email: 'o****@example.com' });
+    expect(notifications.get).toHaveBeenCalledWith('creator-1');
+    expect(JSON.stringify(response.json())).not.toContain('owner');
+  });
+
+  it('requires a creator key to read the notification email', async () => {
+    const notifications = {
+      get: vi.fn(async () => ({ email: null })),
+      set: vi.fn(async () => ({ email: null })),
+    };
+    server = serverWith(notifications);
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/notifications',
+    });
+    expect(response.statusCode).toBe(401);
+    expect(notifications.get).not.toHaveBeenCalled();
+  });
+
   it('rejects a malformed notification email without storing it', async () => {
     const notifications = {
+      get: vi.fn(async () => ({ email: null })),
       set: vi.fn(async () => ({ email: null })),
     };
     server = serverWith(notifications);

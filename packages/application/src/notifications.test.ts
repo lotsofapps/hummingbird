@@ -14,6 +14,9 @@ function fixture() {
     setNotificationEmail: vi.fn<CreatorSettingsStore['setNotificationEmail']>(
       async () => {},
     ),
+    getNotificationEmailCiphertext: vi.fn<
+      CreatorSettingsStore['getNotificationEmailCiphertext']
+    >(async () => null),
   };
   return {
     store,
@@ -41,6 +44,19 @@ describe('notification email', () => {
     expect(written.ciphertext).not.toContain('owner@example.com');
     expect(encryption.decrypt(written.ciphertext!)).toBe('owner@example.com');
     expect(written.now).toEqual(now);
+  });
+
+  it('reads the stored address masked and returns null when unset', async () => {
+    const f = fixture();
+    await f.useCases.set('creator-1', 'owner@example.com');
+    const ciphertext =
+      f.store.setNotificationEmail.mock.calls[0]![0].ciphertext!;
+    f.store.getNotificationEmailCiphertext.mockResolvedValue(ciphertext);
+    expect(await f.useCases.get('creator-1')).toEqual({
+      email: 'o****@example.com',
+    });
+    f.store.getNotificationEmailCiphertext.mockResolvedValue(null);
+    expect(await f.useCases.get('creator-1')).toEqual({ email: null });
   });
 
   it('clears the address when the creator sets null', async () => {

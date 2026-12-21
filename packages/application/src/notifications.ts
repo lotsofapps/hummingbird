@@ -7,6 +7,7 @@ export type CreatorSettingsStore = {
     ciphertext: string | null;
     now: Date;
   }): Promise<void>;
+  getNotificationEmailCiphertext(creatorId: string): Promise<string | null>;
 };
 
 export type NotificationDependencies = {
@@ -33,6 +34,11 @@ export function createNotificationUseCases({
   now = () => new Date(),
 }: NotificationDependencies) {
   return {
+    async get(creatorId: string): Promise<NotificationView> {
+      const ciphertext = await store.getNotificationEmailCiphertext(creatorId);
+      if (ciphertext === null) return { email: null };
+      return { email: maskEmail(encryption.decrypt(ciphertext)) };
+    },
     async set(
       creatorId: string,
       email: string | null,

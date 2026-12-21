@@ -1939,3 +1939,409 @@ body:has(.hb) { padding-bottom: 0; }
 @media (prefers-reduced-motion: reduce) {
   .hb .loading-note { animation: interruptible 120ms ease-out !important; }
 }
+
+/* ---------- Account pages (locked design 2026-12-21) ---------- */
+.hb [hidden] {
+  display: none !important;
+}
+.hb .vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.hb a.f-who {
+  text-decoration: none;
+  cursor: pointer;
+}
+.hb a.f-who:hover {
+  background: var(--hb-char);
+}
+.hb a.f-who[aria-current] {
+  background: var(--hb-orange);
+  color: var(--hb-ink);
+  box-shadow: inset 0 0 0 2px var(--hb-ink);
+}
+.hb a.f-who[aria-current]:hover {
+  background: var(--hb-orange-2);
+}
+.hb .trail.offer-trail .now {
+  color: var(--hb-ink);
+  font-weight: 600;
+}
+
+.hb .account .planpick {
+  margin: 0;
+  padding: 0;
+  background: var(--hb-paper);
+}
+.hb .account .planpick fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.hb .account .planopt {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: start;
+  padding: 15px 32px 15px 28px;
+  border-bottom: 1px solid var(--hb-rule-soft);
+  cursor: pointer;
+}
+.hb .account .planopt:first-of-type {
+  border-top: 1px solid var(--hb-rule-soft);
+}
+.hb .account .planopt > input[type='radio'] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+.hb .account .planopt > .mark {
+  grid-column: 1;
+  grid-row: 1;
+  margin-top: 4px;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--hb-ink);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.hb .account .planopt > input:checked ~ .mark::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hb-ink);
+}
+.hb .account .planopt > input:disabled ~ .mark,
+.hb .account .planopt > input:disabled ~ .ptext {
+  cursor: not-allowed;
+}
+.hb .account .planopt:has(> input:disabled) {
+  cursor: default;
+}
+.hb .account .planopt > .ptext {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: baseline;
+}
+.hb .account .ptext .pname {
+  grid-column: 1;
+  grid-row: 1;
+  font-family: var(--hb-cond);
+  font-weight: 700;
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--hb-ink);
+}
+.hb .account .ptext .pname .st {
+  margin-left: 8px;
+  vertical-align: 2px;
+}
+.hb .account .ptext .pprice {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  white-space: nowrap;
+  font-family: var(--hb-cond);
+  font-weight: 700;
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--hb-ink);
+}
+.hb .account .ptext .pprice span {
+  margin-left: 2px;
+  font-family: var(--hb-mono);
+  font-weight: 400;
+  font-size: 13px;
+  letter-spacing: 0;
+  color: var(--hb-ink-2);
+}
+.hb .account .ptext .pprice span[data-amt] {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+.hb .account .ptext .pdesc {
+  grid-column: 1 / span 2;
+  grid-row: 2;
+  font-family: var(--hb-ui);
+  font-size: 15px;
+  color: var(--hb-ink-2);
+}
+.hb .account .planopt:hover:not(:has(> input:disabled)) {
+  background: rgba(222, 211, 184, 0.5);
+}
+.hb .account .planopt:has(> input:checked) {
+  background: var(--hb-cream-2);
+  box-shadow: inset 4px 0 0 var(--hb-orange);
+}
+.hb .account .planopt:has(> input:focus-visible) {
+  outline: 2px solid var(--hb-ink);
+  outline-offset: -4px;
+}
+.hb .account .planx {
+  display: none;
+  grid-column: 2;
+  grid-row: 2;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.hb .account .planopt:has(> input:checked) .planx {
+  display: flex;
+}
+.hb .account .planx-lab {
+  margin-right: 6px;
+  font-family: var(--hb-cond);
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--hb-ink-2);
+}
+.hb .account .planx .step {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--hb-ink);
+  border-radius: 0;
+  background: var(--hb-paper);
+  color: var(--hb-ink);
+  font-family: var(--hb-cond);
+  font-weight: 700;
+  font-size: 24px;
+  line-height: 1;
+}
+.hb .account .planx .step:hover:not(:disabled) {
+  background: var(--hb-orange);
+}
+.hb .account .planx .step:disabled {
+  color: var(--hb-muted);
+  border-color: var(--hb-rule);
+  background: transparent;
+  cursor: not-allowed;
+}
+.hb .account .planx .step:focus-visible {
+  outline: 2px solid var(--hb-ink);
+  outline-offset: 2px;
+}
+.hb .account .planx .stepn {
+  width: 56px;
+  height: 38px;
+  padding: 0;
+  text-align: center;
+  border: 1px solid var(--hb-ink);
+  border-radius: 0;
+  background: var(--hb-paper);
+  color: var(--hb-ink);
+  font-family: var(--hb-cond);
+  font-weight: 700;
+  font-size: 18px;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.hb .account .planx .stepn:disabled {
+  border-color: var(--hb-rule);
+  color: var(--hb-muted);
+}
+.hb .account .planx .stepn::-webkit-inner-spin-button,
+.hb .account .planx .stepn::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.hb .account .planx .stepn:focus-visible {
+  outline: 2px solid var(--hb-ink);
+  outline-offset: 2px;
+}
+.hb .account .planx .stepn[aria-invalid='true'] {
+  border-color: var(--hb-rust);
+  box-shadow: inset 0 0 0 1px var(--hb-rust);
+}
+.hb .account .planx-note {
+  flex-basis: 100%;
+  font-family: var(--hb-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--hb-ink-2);
+}
+.hb .account .planx-err {
+  flex-basis: 100%;
+  font-family: var(--hb-ui);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--hb-rust);
+}
+.hb .account .planfoot {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 16px 32px 20px;
+  border-top: 2px solid var(--hb-ink);
+  background: var(--hb-cream);
+}
+.hb .account .planfoot .pf-lab {
+  margin-right: 6px;
+  font-family: var(--hb-mono);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--hb-muted);
+}
+.hb .account .planfoot .pf-sum {
+  min-width: 0;
+}
+.hb .account .planfoot .pf-sum b {
+  font-family: var(--hb-cond);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 0.03em;
+  color: var(--hb-ink);
+}
+.hb .account .planfoot .pf-sum .nw {
+  white-space: nowrap;
+}
+.hb .account .planfoot .acts {
+  margin-left: auto;
+}
+.hb .account .planfoot .pf-note {
+  flex-basis: 100%;
+  margin: 0;
+  max-width: 76ch;
+  font-family: var(--hb-ui);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--hb-ink-2);
+}
+.hb .account .planfoot .pf-note:empty {
+  display: none;
+}
+.hb .account .planfoot .pf-note.err {
+  color: var(--hb-rust);
+  font-weight: 600;
+}
+.hb .account .emailnow {
+  font-family: var(--hb-ui);
+  font-weight: 600;
+  font-size: 17px;
+  color: var(--hb-ink);
+  overflow-wrap: anywhere;
+}
+.hb .account .sect .v .acts {
+  margin-top: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.hb .account .sect .v .field {
+  margin-top: 0;
+  max-width: 420px;
+}
+.hb .account .sect .v .note[hidden] {
+  display: none;
+}
+.hb .account .sect .v .note {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+}
+.hb .account .note.err {
+  color: var(--hb-rust);
+  font-weight: 600;
+}
+.hb .account .confirmq {
+  margin-right: 6px;
+  font-family: var(--hb-ui);
+  font-size: 15px;
+  color: var(--hb-ink-2);
+}
+
+@media (max-width: 760px) {
+  .hb .account .planopt {
+    padding: 14px 16px 14px 14px;
+    column-gap: 10px;
+  }
+  .hb .account .ptext .pname .st {
+    margin-left: 6px;
+  }
+  .hb .account .planfoot {
+    padding: 14px 16px 18px;
+  }
+  .hb .account .planfoot .acts {
+    margin-left: 0;
+  }
+  .hb .account .planx .step {
+    width: 44px;
+    height: 44px;
+  }
+  .hb .account .planx .stepn {
+    height: 44px;
+  }
+  .hb a.f-who {
+    position: relative;
+  }
+  .hb a.f-who::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+  .hb .trail.offer-trail .trail-back::after,
+  .hb .trail.offer-trail a::after {
+    content: '';
+    position: absolute;
+    left: -4px;
+    right: -4px;
+    top: 50%;
+    height: 40px;
+    transform: translateY(-50%);
+  }
+  .hb .lnk {
+    position: relative;
+  }
+  .hb .lnk::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 40px;
+    transform: translateY(-50%);
+  }
+  .hb .btn {
+    min-height: 44px;
+  }
+}
+@media (max-width: 360px) {
+  .hb .head h2 {
+    font-size: 30px;
+  }
+}

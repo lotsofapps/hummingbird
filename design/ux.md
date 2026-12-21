@@ -1,4 +1,4 @@
-<!-- design:locked:fc13502 2026-12-21 -->
+<!-- design:locked:b7d7854 2026-12-21 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -37,7 +37,7 @@ mocks were retired and removed; git history holds them.
 |---|---|
 | Today | The Sales head and the sale list |
 | Claims and Entitlements | Inside a sale |
-| Alerts | Facts inside a sale; the notification email is in the account sheet |
+| Alerts | Facts inside a sale; the notification email is in Account / Notifications |
 | Shop | Nothing; its parts have real homes |
 | Projects dialog as a gate | The header switch sheet; renaming and archiving are in Setup > Project |
 | Plans tab inside an offer | A Plans page under Offers |
@@ -203,6 +203,66 @@ A new creator sees:
 - Activity: the audit log for the project, with a limit control and one sheet per entry.
 - No pane anywhere in Setup: these are settings, not live objects.
 
+## Account
+
+- The account chip in the header is a link to the Account index. Account is an overlay area,
+  not a sheet and not a fourth place: the rail keeps its three words, and on every Account
+  page no rail item is current.
+- The chip is the only current marker on Account pages: an orange square with an ink inset
+  ring. On the index it carries `aria-current="page"`; on a topic page `aria-current="true"`.
+- Four small pages, one topic each: the index, Plan, Notifications, Identity. Routes:
+  `/account`, `/account/plan`, `/account/notifications`, `/account/identity`. Account pages
+  have no charcoal deck and carry no sheet; they open band then paper.
+- Account index: trail `← Back · Account`, title `Account`. A two-column list (`Topic`,
+  `Summary`) with one row per topic, its icon and its state in plain words: Plan (`Studio ·
+  $25.00/month · Active`), Notifications (`Email set · y***@northline.dev`, or `No email
+  set`), Identity (`Account ID creator_7e2f4c1a…`). Each row opens its topic page.
+- Account / Plan: trail `← Back · Account / Plan`, title `Plan`. Facts first, then the plan
+  picker. Facts: `Current plan` (tier, effective monthly price, status stamp `Active`,
+  `Past due` or `Restricted`); `Renews <date>` (or `Grace ends <date> · live services keep
+  running until then` when past due; `Renews <date> · then <tier> · <price>/month` when a
+  change is scheduled); `Paused services` when any live services are paused (count, names and
+  `· they return when the plan covers them`); with no subscription, `No subscription`, stamp
+  `Free` and `Choose a plan to publish live services and sandbox projects.` Group `What it
+  covers`: `Live services` used of limit and available, `Sandbox projects` used of limit, and
+  `Extra blocks` when there are any (`N Studio block · adds 5 live services and 1 sandbox
+  project`). Group `Change plan` (or `Choose a plan` with no subscription): three radio rows,
+  Starter, Builder and Studio, each with its monthly price and its live-service and
+  sandbox-project counts; the current plan carries the stamp `Current plan`. Studio opens an
+  `Extra blocks` stepper inside its row: minus, a whole number 0–20, plus, with the note
+  `$5.00/month each · adds 5 live services and 1 sandbox project`; the Studio price always
+  shows the effective price for its blocks. The checked row is `--hb-cream-2` with a 4 px
+  orange left edge; focus draws the ink ring inside the row. A sticky footer under the list
+  reads `Selected <tier> [with N extra block(s)] · <price>/month` (with `· <amount> more per
+  month` or `· <amount> less per month` when it differs) and holds one action:
+  `Upgrade to <tier>`, `Downgrade to <tier>`, `Add N extra block(s)`, `Remove N extra
+  block(s)`, `Start <tier>` with no subscription, or `Current plan` disabled when the
+  selection matches. Its note: upgrades `Upgrades start now. You pay the prorated difference
+  now; charges under $0.70 go on the next bill.`; downgrades `Downgrades start <renew date>.
+  You keep your current capacity until then.`; no subscription `You will go to checkout to
+  start the plan. Nothing is charged until you pay there.`; restricted `The service plan is
+  restricted. The plan cannot be changed right now.` A bad block count prints `Enter a whole
+  number from 0 to 20.` by the stepper and restores the last valid value. In `Restricted`
+  the picker is disabled. Plan notices never sit on the page; they live in the header
+  `Messages` popover.
+- Account / Notifications: trail `← Back · Account / Notifications`, title `Notifications`.
+  One section `Notification email` shows the saved address masked (first character, then at
+  least three `*`, then the domain: `y***@northline.dev`) with the sentence `Platform alerts
+  for this account go here. Buyers never see this address.` visible under it, and the actions
+  `Change email` and `Remove email`. `Change email` (`Add email` when none) opens an inline
+  field labelled `New notification email` with `Save email` and `Cancel`; an invalid address
+  shows `Enter a valid email address.` under the field, and a save shows `Saved as
+  <masked>.` `Remove email` asks once in place: `Platform alerts will stop.` with `Remove
+  email` (rust) and `Keep email`. With no address the section reads `No email set` and
+  `Platform alerts are off. Add an email to receive them.` The API returns only the masked
+  address; reading it needs `GET /v1/notifications` beside `PUT /v1/notifications`.
+- Account / Identity: trail `← Back · Account / Identity`, title `Identity`. Rows:
+  `Account ID` with the opaque id and the sentence `The platform operator uses this ID for
+  your account.` visible under it; `Sign-in` with `Managed by the platform operator.` and the
+  sentence `The console does not list your sign-in methods.` visible under it; `Sign out`
+  with `Sign out of the creator console. You will need to sign in again.` and the `Sign out`
+  action. The two helper sentences stay visible on the topic pages; they are not behind `?`.
+
 ## Header and sheets
 
 - One header on every page: the bird-and-word lockup with `Creator console` under the
@@ -218,8 +278,8 @@ A new creator sees:
   as do Escape and an outside click.
 - The project name opens the project switch sheet. It lists the creator's projects and offers
   `New project`. It does not rename or archive; those live in Setup > Project.
-- The account chip opens the account sheet: the notification email (one address for the whole
-  account, where platform alerts go) and `Sign out`.
+- The account chip links to the Account index; the account pages are in Account above.
+  It is not a sheet.
 - A sheet is a cream panel over a charcoal scrim. It has square corners, one primary action,
   and closes with `Close` or Esc. A sheet never carries a trail and never becomes a page.
 
@@ -233,14 +293,18 @@ A new creator sees:
   three collapse to one scrolling row of tabs under the wordmark, still an orange block.
 - Every page opens with its trail and title first in the orange band; no notice, banner or
   header sits above it. Page-level controls (counts, filters, search, primary actions) sit
-  on a charcoal deck under the title. Setup's index, Project and Project mode have no deck.
+  on a charcoal deck under the title. Setup's index, Project and Project mode and the four
+  Account pages have no deck.
 - Every console page except sign-in opens its orange band with one trail that answers
   "where am I" and is the way back. It leads with `← Back` (a button that steps through
   browser history; disabled and a lighter tint when there is no previous page), a centered
   dot, then the trail: `Sales` on Sales, `Offers` on the Offers list, `Offers / <slug>` on
-  an offer, `Offers / Plans` on Plans, `Setup` on the Setup index, and `Setup / <page>` on
-  a Setup section. The place is a link in dark ink; the current page is a lighter tint;
-  the slash is faint. One level only: place, then page; the rail carries no Back control.
+  an offer, `Offers / Plans` on Plans, `Setup` on the Setup index, `Setup / <page>` on a
+  Setup section, `Account` on the Account index, and `Account / Plan`, `Account /
+  Notifications` or `Account / Identity` on an Account topic. The place (or `Account`) is a
+  link in dark ink; the current page is full ink, weight 600; the slash is faint. One level
+  only: place (or Account), then page; the rail carries no Back control. An Account topic
+  page opened directly with no history sends Back to the Account index.
   Clickable trail words have no permanent underline and show underline on hover and a
   focus ring on keyboard focus. Loading, error, empty and no-project heads show the same
   trail for their page. Sign-in has no trail.
@@ -268,6 +332,9 @@ A new creator sees:
 | Sales | receipt | rail |
 | Offers | tag | rail |
 | Setup | sliders | rail |
+| Plan | card | Account row |
+| Notifications | bell | Account row |
+| Identity | ID badge | Account row |
 | Project | folder | Setup row |
 | Project mode | swap arrows | Setup row |
 | Your service | server | Setup row |
@@ -302,7 +369,8 @@ A new creator sees:
 - No dashboard, no KPI cards, no empty chart.
 - Explanatory sentences are quiet. Hide each one by default behind a small
   orange `?` on the text it explains. NOTICE, status, errors, and archive and
-  consequence warnings stay visible. The one interaction rule for every quiet
+  consequence warnings stay visible. The two Account helper sentences stay
+  visible on their topic pages. The one interaction rule for every quiet
   `?`, desktop and mobile, is in [`explanations.md`](explanations.md).
 
 ## Pane placement
@@ -381,10 +449,20 @@ A new creator sees:
   move service-plan and sign-in notices into the top-bar Messages popover, and move the
   project status and mode switch from the header to Setup / Project mode
   (`<!-- design:locked:fc13502 2026-12-21 -->`).
+- Re-locked again on 2026-12-21 to turn the account sheet into the Account pages: the header
+  account chip opens an index with a Summary of each topic's state and three topic pages,
+  Account / Plan, Account / Notifications and Account / Identity, each with its own trail
+  back to Account; the chip is the only current marker on those pages. The trail's current
+  crumb is full ink. Plan facts, the plan picker with a Studio extra-block stepper and a
+  sticky footer, the masked notification email with inline change, remove and validation,
+  and the two helper sentences shown on the Notifications and Identity pages replace the
+  sheet. Account adds three terms and icons: Plan (card), Notifications (bell), Identity (ID
+  badge) (`<!-- design:locked:b7d7854 2026-12-21 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
-  Offers, Offer, Plans, Setup, Project, Project mode, Your service, Server keys, Activity.
+  Offers, Offer, Plans, Setup, Project, Project mode, Your service, Server keys, Activity,
+  Account, Account / Plan, Account / Notifications, Account / Identity.
 - The icons are a first sheet and may be redrawn before implementation; the term map is
   fixed.
 - Create and edit sheets (new offer, issue key, rename, coupon) are named and drawn as the

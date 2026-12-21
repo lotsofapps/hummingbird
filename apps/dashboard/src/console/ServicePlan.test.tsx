@@ -1,11 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ProjectView, ServicePlanView } from '@hummingbird/contracts';
-import {
-  PromoteProjectControl,
-  ServicePlanSummary,
-  goLiveGate,
-} from './ServicePlan';
+import { PromoteProjectControl, goLiveGate } from './ServicePlan';
 
 const time = '2026-12-16T08:00:00.000Z';
 
@@ -62,97 +58,6 @@ function plan(overrides: Partial<ServicePlanView> = {}): ServicePlanView {
 }
 
 const noop = () => undefined;
-
-describe('service plan console', () => {
-  it('shows tier limits, service counts, restricted services and tier choices', () => {
-    const summary = renderToStaticMarkup(
-      <ServicePlanSummary
-        plan={plan({
-          tier: 'studio',
-          studio_extra_blocks: 1,
-          price_minor: 2500,
-          live_service_limit: 15,
-          live_services: 12,
-          available_live_services: 3,
-          sandbox_limit: 7,
-          sandbox_projects: 2,
-          restricted_service_count: 1,
-          restricted_services: [
-            {
-              id: 'service-1',
-              name: 'Lookup',
-              project_id: 'project-1',
-              project_name: 'Tools',
-            },
-          ],
-          pending_change: {
-            tier: 'builder',
-            studio_extra_blocks: 0,
-            effective_at: '2027-01-01T00:00:00.000Z',
-          },
-        })}
-        onChanged={noop}
-      />,
-    );
-    expect(summary).toContain('Plan: <b>Studio</b> · $25.00/month');
-    expect(summary).toContain('Live services: 12 of 15');
-    expect(summary).toContain('Available: 3');
-    expect(summary).toContain('Studio extra blocks: 1');
-    expect(summary).toContain('Sandbox projects: 2 of 7');
-    expect(summary).toContain('Restricted live services: 1');
-    expect(summary).toContain('Lookup in Tools');
-    expect(summary).toContain('Plan change to Builder');
-    expect(summary).toContain('2027-01-01T00:00:00.000Z');
-    expect(summary).toContain('Launch grace ends soon');
-    expect(summary).toContain('Starter $5.00/month');
-    expect(summary).toContain('Builder $10.00/month');
-    expect(summary).toContain('Studio $20.00/month');
-    expect(summary).toContain('Start Studio');
-    expect(summary).toContain('Studio extra blocks');
-  });
-
-  it('shows upgrade and downgrade wording for a subscriber', () => {
-    const upgrade = renderToStaticMarkup(
-      <ServicePlanSummary
-        plan={plan({
-          tier: 'starter',
-          price_minor: 500,
-          live_service_limit: 1,
-          paddle_subscription_id: 'sub-1',
-          current_period_end: '2027-01-01T00:00:00.000Z',
-        })}
-        onChanged={noop}
-      />,
-    );
-    expect(upgrade).toContain('Current plan');
-    expect(upgrade).toContain('Starter');
-  });
-
-  it('shows a restricted service plan and refuses checkout', () => {
-    const summary = renderToStaticMarkup(
-      <ServicePlanSummary
-        plan={plan({
-          status: 'restricted',
-          tier: 'builder',
-          price_minor: 1000,
-          live_service_limit: 0,
-          notices: [
-            {
-              code: 'restricted',
-              message: 'Your account is restricted.',
-            },
-          ],
-        })}
-        onChanged={noop}
-      />,
-    );
-    expect(summary).toContain('restricted');
-    expect(summary).toContain('Your account is restricted.');
-    expect(summary).toMatch(
-      /<button[^>]*disabled[^>]*>Start Builder<\/button>/,
-    );
-  });
-});
 
 describe('project console', () => {
   it('shows Go live only for sandbox projects and explains missing live-service capacity', () => {

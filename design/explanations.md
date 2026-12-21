@@ -4,7 +4,11 @@ Status: approved by Ian Luo on 2026-12-19 and implemented in the dashboard on
 2026-12-19. The implementation changes presentation only; it does not change the
 product spec or any other locked design decision. On 2026-12-20 the offer edit,
 new offer wizard, and coupon sheet moved from the old pill-style `HelpToggle` to
-this quiet `?` rule as well.
+this quiet `?` rule as well. On 2026-12-21 the two Account helper sentences moved
+out of `?` onto the Account topic pages: they show under the email on Account /
+Notifications and under the Account ID and Sign-in rows on Account / Identity
+(owner decision 2026-12-21). Plan and sign-in notices sit in the console
+`Messages` popover.
 
 The creator console currently shows many always-visible explanation sentences.
 Those sentences stay in the product. They become quiet: hidden until a person
@@ -268,8 +272,8 @@ These places also show always-visible explanation or hint text. The same quiet
 | Offer options sheet | three uppercase letters per row, like USD; the unit buyers see; seconds; each row shows what buyers see; optional; each cost comes from the plan | Hide behind `?` on each list label |
 | Issue key sheet | your service · no offer edits | Hide behind `?` on Scope |
 | Issue key sheet | the console never shows it again | Stays visible. Shown once. |
-| Account sheet | platform alerts go here, never to buyers | Hide behind `?` on Email |
-| Account sheet | linked by the operator | Hide behind `?` on Identity |
+| Account / Notifications | platform alerts go here, never to buyers | Stays visible under the email. |
+| Account / Identity | linked by the operator | Stays visible under the ID. |
 | New project sheet | New projects start in Sandbox. Creating one switches the console to Sandbox view. | Hide behind `?` on the name field label |
 | Switch project sheet | Showing Live/Sandbox projects only… | Stays visible. This is view status. |
 | Plan sheet | credits per call | Hide behind `?` on Operation costs |

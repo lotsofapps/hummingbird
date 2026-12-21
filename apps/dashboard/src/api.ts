@@ -396,6 +396,7 @@ export const api = {
       'GET',
       `/v1/alerts?project_id=${projectId}&limit=${limit}`,
     ),
+  getNotification: () => request<NotificationView>('GET', '/v1/notifications'),
   setNotification: (email: string | null) =>
     request<NotificationView>('PUT', '/v1/notifications', { email }),
   /** The creator-wide name the buyer page shows; blank clears it. */

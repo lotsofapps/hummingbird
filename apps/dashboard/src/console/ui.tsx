@@ -351,10 +351,12 @@ export const ConsoleBackContext = createContext(false);
 export function BackTrail({
   parent,
   current,
+  backTo,
   navigate,
 }: {
   parent?: { label: string; href: string };
   current: string;
+  backTo?: string;
   navigate: (next: string) => void;
 }) {
   const canGoBack = useContext(ConsoleBackContext);
@@ -363,8 +365,11 @@ export function BackTrail({
       <button
         type="button"
         className="trail-back"
-        onClick={() => window.history.back()}
-        disabled={!canGoBack}
+        onClick={() => {
+          if (canGoBack) window.history.back();
+          else if (backTo) navigate(backTo);
+        }}
+        disabled={!canGoBack && !backTo}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M15 4l-8 8 8 8" />
