@@ -69,10 +69,12 @@ describe('offer preview', () => {
   });
 
   it('uses the slug when the display name is missing or blank', () => {
-    const { name: _defaultName, ...withoutName } = draft.display_metadata;
     for (const name of [undefined, '   ']) {
-      const display_metadata =
-        name === undefined ? withoutName : { ...withoutName, name };
+      const display_metadata: ItemView['display_metadata'] = {
+        ...draft.display_metadata,
+      };
+      if (name === undefined) delete display_metadata.name;
+      else display_metadata.name = name;
       const html = renderToStaticMarkup(
         <OfferPreview
           item={{ ...draft, display_metadata }}
