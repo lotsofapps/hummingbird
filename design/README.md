@@ -1,4 +1,4 @@
-<!-- design:locked:87ad93b 2026-12-22 -->
+<!-- design:locked:60f08a4 2026-12-22 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -115,7 +115,7 @@ Open `index.html` in a browser to see the pack.
 - Re-locked on 2026-12-22 to place quiet `?` marks on the label line in `components.css`,
   and to record the offer edit Name (slug) and optional Display name fields, the
   one-option-per-plan offer editor picker, and the new offer wizard Name and Display name
-  labels. No kit HTML page was redrawn (`<!-- design:locked:ITEM381CONTENT 2026-12-22 -->`).
+  labels. No kit HTML page was redrawn (`<!-- design:locked:60f08a4 2026-12-22 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

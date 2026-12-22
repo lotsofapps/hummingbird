@@ -1,4 +1,4 @@
-<!-- design:locked:87ad93b 2026-12-22 -->
+<!-- design:locked:60f08a4 2026-12-22 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -616,7 +616,7 @@ covering inputs, buttons or links; row height does not change. On the
 - Re-locked again on 2026-12-22 to make the offer Name the editable slug with an optional
   Display name defaulting to the slug, show one option per plan in the offer editor using
   the offer's own version for its current plan, and place quiet `?` marks on the label line
-  (`<!-- design:locked:ITEM381CONTENT 2026-12-22 -->`).
+  (`<!-- design:locked:60f08a4 2026-12-22 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,

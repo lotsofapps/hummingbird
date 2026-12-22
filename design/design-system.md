@@ -1,4 +1,4 @@
-<!-- design:locked:87ad93b 2026-12-22 -->
+<!-- design:locked:60f08a4 2026-12-22 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -540,5 +540,5 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
   total) (`<!-- design:locked:87ad93b 2026-12-22 -->`).
 - Re-locked again on 2026-12-22 to put quiet `?` marks on the label line, not raised,
   and to add the offer edit and new offer wizard Name and Display name labels and the
-  one-option-per-plan offer editor picker (`<!-- design:locked:ITEM381CONTENT 2026-12-22 -->`).
+  one-option-per-plan offer editor picker (`<!-- design:locked:60f08a4 2026-12-22 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
