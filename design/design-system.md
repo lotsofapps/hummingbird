@@ -309,12 +309,17 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 
 14. `.error-note`: orange (`--hb-orange`) fill, 1 px ink border, ink text, padding
     `14px 16px`, margin-top 16 px; label `.clab` in mono 13 px, 600, letter-spacing .14em,
-    uppercase; message in Barlow 15 px, 600, line-height 1.45, 6 px under the label. Inside
-    `.sect .v` it is 10 px under the value and max 560 px wide; inside `.danger` it spans the
-    block. At 760 and below it is 14 px from the value with padding `12px 14px`.
+    uppercase; message in Barlow 15 px, 600, line-height 1.45, 6 px under the label. A
+    diagnosis paragraph `.note-detail` (weight 400) and a service-words paragraph
+    `.note-said` (weight 400, italic) are further Barlow 15 px paragraphs in the same
+    colour, each 6 px under the paragraph before. Inside `.sect .v` it is 10 px under the
+    value and max 560 px wide; inside `.danger` it spans the block. At 760 and below it is
+    14 px from the value with padding `12px 14px`.
 15. `.done-note`: `--hb-paper` fill, 1 px ink border, a 5 px orange left border, padding
     `12px 14px`, margin-top 12 px; same label and message type (message 5 px under the
-    label). Inside `.sect .v` it is 10 px under the value and max 560 px wide.
+    label; `.note-detail` weight 400 and `.note-said` weight 400, italic, each 5 px under
+    the paragraph before). Inside `.sect .v` it is 10 px under the value and max 560 px
+    wide.
 16. A save that works returns the row to its read view and prints `Saved.` in a done note or
     `.note` under the value; the index summary updates. A save that fails keeps the form open
     and prints an `.error-note` with `Could not save` (or the endpoint's own label) and the
@@ -374,9 +379,20 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 26. Archived: the Edit, Remove, Add and Regenerate actions are disabled and the row prints
     `The project is archived.` as a quiet hint. The Archive topic page offers
     `Unarchive project` instead of `Archive project`.
-27. Testing: `Test` keeps its label, is disabled and carries `aria-busy="true"`; the result
-    prints as a done note (`Endpoint test` / `Answered · 200`) or an error note (`Failed ·
-    …`) under the URL, above the actions.
+27. Testing: `Test` keeps its label, is disabled and carries `aria-busy="true"`. The test
+    makes one check per platform call: availability in the project's mode (`live` when the
+    project is live, `sandbox` otherwise), then each checkout URL of a mode with Provider
+    checkout on, sandbox before live. It prints one note per check under the URL, above the
+    actions, each 10 px under the note above it (rules 14 and 15): a done note when the check
+    passes, an error note when it fails. The label (`.clab`) names the check and its state:
+    `Availability · live · Passed` or `Availability · live · Failed` (`sandbox` for a sandbox
+    project), `Sandbox checkout URL · Passed`, `Live checkout URL · Passed`, `Sandbox
+    checkout URL · Reachable` or `Live checkout URL · Reachable` (a 4xx that asks for the
+    order details), or `Sandbox checkout URL · Failed` / `Live checkout URL · Failed`. The
+    message under the label is bold. A diagnosis paragraph `.note-detail` (weight 400) and
+    the service's own words as `.note-said` (weight 400, italic): `Service said: “…”` follow
+    it. A failed request that returns no checks prints one error note without a label:
+    `Failed · <status> · <message>` or `Failed · the platform did not answer`.
 28. Empty: `Not set`, `Not chosen`, `No endpoint yet`, `No services yet`, `No services yet.
     Add the services offers can pick from.`, `No offer uses this endpoint yet.`, and `—`.
 29. At 760 and below: `.mode-ack` is a 40 px row with a 20 px checkbox centred; field and

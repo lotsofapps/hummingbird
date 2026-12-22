@@ -1468,6 +1468,8 @@ a.f-who[aria-current]:hover { background: var(--hb-orange-2); }
 .done-note .clab { font-family: var(--hb-mono); font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--hb-ink); }
 .done-note p { margin: 5px 0 0; font-family: var(--hb-ui); font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--hb-ink); }
 .done-note > p:first-child { margin-top: 0; }
+.error-note .note-detail, .done-note .note-detail { font-weight: 400; }
+.error-note .note-said, .done-note .note-said { font-weight: 400; font-style: italic; }
 
 /* text-action buttons as shipped: plain, no box, orange underline (the kit base .lnk is for links) */
 button.lnk {

@@ -1701,6 +1701,7 @@ export function YourServiceEndpointPage({
       setTestChecks(null);
       setTestFailure(null);
     } catch (failure) {
+      setConfirm(null);
       setRemoveError(failure);
     } finally {
       setBusy(false);

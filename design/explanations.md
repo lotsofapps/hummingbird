@@ -143,8 +143,9 @@ title as the label and the body as the text.
 
 Stays visible on the topic pages: the endpoint actions sentence (`Saving asks
 your service for availability first and writes nothing when it does not
-answer. Test asks the same question again. Remove is refused while an offer
-still names this endpoint, and the page says which offer.`), the regenerate
+answer. Test checks the availability route and each checkout URL with the saved
+endpoint secret and reports what each one says. Remove is refused while an
+offer still names this endpoint, and the page says which offer.`), the regenerate
 note (`Regenerate replaces it in place; the old secret stops working at once.`),
 the generate note (`Generate creates the endpoint and its endpoint secret. The
 secret is shown once. Copy it now — it will not be shown again.`), `Saving a new
@@ -211,11 +212,12 @@ Grouping recorded from the approved Your service mocks:
 
 - **Creator endpoint URL.** The endpoint note hides behind `CREATOR ENDPOINT URL?`.
 - **Actions note stays visible.** It is not folded into the endpoint `?`. The
-  approved closed mocks keep this sentence on the page: `Saving asks your
-  service for availability first and writes nothing when it does not answer.
-  Test asks the same question again. Remove is refused while an offer still
-  names this endpoint, and the page says which offer.` The last clause is a
-  remove consequence, so the whole actions note stays visible.
+  page keeps this sentence visible: `Saving asks your service for availability
+  first and writes nothing when it does not answer. Test checks the
+  availability route and each checkout URL with the saved endpoint secret and
+  reports what each one says. Remove is refused while an offer still names this
+  endpoint, and the page says which offer.` The last clause is a remove
+  consequence, so the whole actions note stays visible.
 - **Services.** The services explanation hides behind `SERVICES?`. The current
   combined note is split: the popover holds `When you create or edit an offer,
   you pick one of these services and the offer uses its current Service URL.

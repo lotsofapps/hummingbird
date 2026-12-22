@@ -1713,7 +1713,9 @@ export class PostgresOfferStore implements OfferStore {
       if (row.linked_offers > 0)
         throw new CommerceError(
           'conflict',
-          `${row.linked_offers} offer(s) use this service. Archive those offers first.`,
+          row.linked_offers === 1
+            ? '1 offer uses this service. Archive that offer first.'
+            : `${row.linked_offers} offers use this service. Archive those offers first.`,
         );
       await client.query(
         `DELETE FROM project_service

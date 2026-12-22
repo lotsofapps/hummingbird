@@ -183,7 +183,9 @@ A new creator sees:
   title, band then paper with no deck.
   - Index summaries: Name (`<name> · buyers see <buyer-facing name>`), Payment
     (`Sandbox: <paths> · Live: <paths>`), Offer options (`N currencies · N units · N validity
-    presets · N operation names`), Archive (`Live` or `Archived`).
+    presets · N operation names`, each count in its singular form when it is one: `1
+    currency`, `1 unit`, `1 validity preset`, `1 operation name`), Archive (`Live` or
+    `Archived`).
   - Name (`/name`): rows `Name` and `Buyer-facing name`, each with its quiet `?`, its value in
     bold and one action, `Rename` or `Change name` (`Add name` when empty). An empty
     buyer-facing name reads `Not set`. The action opens the field in place on the row with
@@ -233,20 +235,34 @@ A new creator sees:
   switch.
 - Your service is an index, like Account and Project: trail `← Back · Setup / Your service`,
   title `Your service`, a two-column list (`Topic`, `Summary`) with three rows: `Endpoint`
-  (`<url> · N offers use it`, or `No endpoint yet`), `Services` (`N services · N linked
-  offer(s)`, or `No services yet`) and `Guide` (`Base URL and auth, endpoint contract, paid
-  notice`). Routes: `/setup/your-service`, `/setup/your-service/endpoint`,
+  (`<url> · N offers use it`, or `1 offer uses it`, or `No endpoint yet`), `Services` (`N
+  services · N linked offers`, with `1 service` and `1 linked offer` when it is one, or `No
+  services yet`) and `Guide` (`Base URL and auth, endpoint contract, paid notice`). Routes: `/setup/your-service`, `/setup/your-service/endpoint`,
   `/setup/your-service/services`, `/setup/your-service/guide`. Each topic page opens with the
   trail `← Back · Setup / Your service / <Topic>` and the topic as its title, band then paper
   with no deck.
   - Endpoint (`/endpoint`): the `Creator endpoint URL` row, with its quiet `?`, shows the URL
     in bold with `Test`, `Replace` and `Remove`, and the visible actions sentence `Saving asks
-    your service for availability first and writes nothing when it does not answer. Test asks
-    the same question again. Remove is refused while an offer still names this endpoint, and
-    the page says which offer.` `Test` keeps its label while it runs (disabled,
-    `aria-busy="true"`) and prints a done note `Endpoint test` / `Answered · 200`, or an error
-    note `Failed · 422 · creator endpoint did not answer` or `Failed · the platform did not
-    answer`. `Replace` opens the `URL` field in place with the read-only `Endpoint secret`
+    your service for availability first and writes nothing when it does not answer. Test
+    checks the availability route and each checkout URL with the saved endpoint secret and
+    reports what each one says. Remove is refused while an offer still names this endpoint,
+    and the page says which offer.` `Test` keeps its label while it runs (disabled,
+    `aria-busy="true"`). It makes one check per platform call: availability in the project's
+    mode (`live` when the project is live, `sandbox` otherwise), then each checkout URL of a
+    mode with Provider checkout on, sandbox before live. Each check prints its own note under
+    the URL, above the actions: a done note when it passes, an error note when it fails. The
+    label names the check and its state: `Availability · live · Passed` or `Availability ·
+    live · Failed` (the mode word is `sandbox` or `live`), `Sandbox checkout URL · Passed`,
+    `Live checkout URL · Passed`, `Sandbox checkout URL · Reachable` or `Live checkout URL ·
+    Reachable` (a 4xx that asks for the order details), or `Sandbox checkout URL · Failed` /
+    `Live checkout URL · Failed`. The message under the label is bold, for example `The
+    service answered available.`, `The sandbox checkout URL answered with status 200.`, `The
+    sandbox checkout URL is reachable (status 400); the page asks for the order details.`,
+    `Endpoint secret rejected (401).` or `The live checkout URL returned status 404.` A
+    diagnosis follows in regular weight and the service's own words in italic as `Service
+    said: “…”`. When the request returns no checks, one error note prints without a label:
+    `Failed · <status> · <message>` or `Failed · the platform did not answer`. `Replace` opens
+    the `URL` field in place with the read-only `Endpoint secret`
     field (`Secret stored — write-only`), the note `Saving a new URL keeps the stored endpoint
     secret.` and `Save endpoint` / `Cancel`. An empty URL prints `Enter an endpoint URL.`; a
     URL that is not HTTPS without credentials prints `Creator endpoint must be HTTPS without
@@ -254,8 +270,9 @@ A new creator sees:
     `Changed` time follows. A failed save keeps the form open and prints `Could not save the
     endpoint` / `creator endpoint did not answer`. `Remove` asks once in place: `Remove <url>
     from <name>?` with `Remove endpoint` (rust) and `Keep endpoint`; while an offer names the
-    endpoint, removal is refused with `Could not remove the endpoint` / `an item still names
-    this endpoint: <names>`. With no endpoint the row reads `No endpoint yet` with `Add
+    endpoint, removal is refused in place on the row: the confirm closes and one error note
+    under the actions reads `Could not remove the endpoint` / `an item still names this
+    endpoint: <names>`. With no endpoint the row reads `No endpoint yet` with `Add
     endpoint`; `Add endpoint` opens the URL field with the read-only Endpoint secret field
     reading `Generated by Hummingbird · stored write-only`, the note `Generate creates the
     endpoint and its endpoint secret. The secret is shown once. Copy it now — it will not be
@@ -265,7 +282,8 @@ A new creator sees:
     `Regenerate the endpoint secret?` with `Regenerate secret` (rust) and `Keep secret`. After
     the confirm the new secret shows in a charcoal pane in the row, never in a sheet, with
     `Copy` (changes to `Copied`) and `Close`. `Used by` lists the offers (`<names> · N
-    offers`, or `No offer uses this endpoint yet.`); `Changed` shows the time and `by you`, or
+    offers`, `1 offer`, or `No offer uses this endpoint yet.`); `Changed` shows the time and
+    `by you`, or
     `—`. While the project is archived, `Test` stays available; `Replace`, `Remove` and
     `Regenerate` are disabled and the rows print `The project is archived.` as a quiet hint.
   - Services (`/services`): each service is a row under the quiet `?` note `Picked by
@@ -279,8 +297,10 @@ A new creator sees:
     save returns the row to the read view with `Saved.` under it, the index summary updated,
     and focus on the saved row's `Edit`. `Remove` asks once in place: `Remove <name> from
     <project>?` with `Remove service` (rust) and `Keep service`; while offers use the
-    service, removal is refused with `Could not remove the service` / `N offer(s) use this
-    service. Archive those offers first.` With no services the page reads `No services yet.
+    service, removal is refused in place on the row: the confirm closes and one error note
+    under the actions reads `Could not remove the service` / `1 offer uses this service.
+    Archive that offer first.` or `N offers use this service. Archive those offers first.`
+    With no services the page reads `No services yet.
     Add the services offers can pick from.` With no endpoint, `Add service` prints `Set the
     Creator endpoint URL first, then add a service.` While the project is archived `Edit`,
     `Remove` and `Add service` are disabled and the rows say `The project is archived.` A
