@@ -1,4 +1,4 @@
-<!-- design:locked:87ad93b 2026-12-22 -->
+<!-- design:locked:0d02239 2026-12-22 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -608,6 +608,10 @@ A new creator sees:
   the server icon. Adds the quiet `?` marks, the option list editor, the path row and preview,
   the error and done notes, and text-action buttons to `components.css`, and nine kit pages
   (`<!-- design:locked:87ad93b 2026-12-22 -->`).
+- Re-locked again on 2026-12-22 to name the two credentials API token and Service secret:
+  Setup → API tokens lives at `/setup/api-tokens`, the issue sheet and show-once panes show
+  `hummingbird_api_token` and `hummingbird_service_secret` with `Copy env line`, and the help
+  notes that each is not the other (`<!-- design:locked:0d02239 2026-12-22 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,

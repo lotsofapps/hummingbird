@@ -1,4 +1,4 @@
-<!-- design:locked:87ad93b 2026-12-22 -->
+<!-- design:locked:0d02239 2026-12-22 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -533,4 +533,8 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
   service secret pane, the quiet `?` marks with their popover, text-action `button.lnk`
   styles, quiet actions, the three-crumb trail that wraps, and six new icon symbols (28
   total) (`<!-- design:locked:87ad93b 2026-12-22 -->`).
+- Re-locked again on 2026-12-22 to rename the two credentials to API token and Service
+  secret: the API tokens page is `api-tokens.html`, the icon symbol is `i-token`, the band
+  and table parts are `band-tokens` and `tokenshead`, and the show-once panes add the env
+  variable name and `Copy env line` (`<!-- design:locked:0d02239 2026-12-22 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
