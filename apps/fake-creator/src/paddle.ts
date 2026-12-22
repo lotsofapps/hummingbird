@@ -67,7 +67,7 @@ export type PaddleWebhookOrder = {
  * Reads the order id, checkout key, amount and currency Paddle carries in a
  * completed transaction. The creator must verify the signature first with
  * `verifyPaddleWebhook`; the platform trusts this notice because the creator's
- * API key proves the tenant.
+ * API token proves the tenant.
  */
 export function convertPaddleWebhook(payload: unknown): PaddleWebhookOrder {
   const data = record(record(payload)?.data);

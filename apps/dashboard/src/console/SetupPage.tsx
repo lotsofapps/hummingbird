@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import type {
   AuditEntryView,
-  CreatorKeyView,
+  ApiTokenView,
   ProjectView,
   ServicePlanView,
 } from '@hummingbird/contracts';
@@ -65,14 +65,14 @@ function SetupIndex({
   navigate: (next: string) => void;
 }) {
   const load = useCallback(async () => {
-    const [connections, keys, audit, items, services] = await Promise.all([
+    const [connections, apiTokens, audit, items, services] = await Promise.all([
       api.listConnections(project.id),
-      api.listCreatorKeys(),
+      api.listApiTokens(),
       api.listAudit(project.id, 100),
       api.listItems(project.id),
       api.listServices(project.id),
     ]);
-    return { connections, keys, audit, items, services };
+    return { connections, apiTokens, audit, items, services };
   }, [project.id]);
   const remote = useRemote(load);
 
@@ -101,8 +101,8 @@ function SetupIndex({
   }
 
   const endpoint = remote.data?.connections.creator_connections[0];
-  const activeKeys = (remote.data?.keys.keys ?? []).filter(
-    (key) => key.revoked_at === null,
+  const activeTokens = (remote.data?.apiTokens.api_tokens ?? []).filter(
+    (token) => token.revoked_at === null,
   ).length;
   const today = (remote.data?.audit ?? []).filter(
     (entry) =>
@@ -180,18 +180,19 @@ function SetupIndex({
         </a>
         <a
           className="srow"
-          href="/setup/server-keys"
+          href="/setup/api-tokens"
           onClick={(event) => {
             event.preventDefault();
-            navigate('/setup/server-keys');
+            navigate('/setup/api-tokens');
           }}
         >
           <span className="n">
-            <Icon name="keys" />
-            Server keys
+            <Icon name="token" />
+            API tokens
           </span>
           <span className="d">
-            {remote.data?.keys.keys.length ?? 0} keys · {activeKeys} active
+            {remote.data?.apiTokens.api_tokens.length ?? 0} tokens ·{' '}
+            {activeTokens} active
           </span>
         </a>
         <a
@@ -395,19 +396,19 @@ export function ProjectLifecycle({
   );
 }
 
-function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
-  const load = useCallback(async () => api.listCreatorKeys(), []);
+function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
+  const load = useCallback(async () => api.listApiTokens(), []);
   const remote = useRemote(load);
   const [issue, setIssue] = useState(false);
-  const [revoke, setRevoke] = useState<CreatorKeyView | null>(null);
+  const [revoke, setRevoke] = useState<ApiTokenView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   const header = (
     <SectionHead
-      title="Server keys"
-      now="Server keys"
-      band="band-keys"
+      title="API tokens"
+      now="API tokens"
+      band="band-tokens"
       navigate={navigate}
     />
   );
@@ -416,7 +417,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
     return (
       <>
         {header}
-        <LoadingNote what="server keys" layout="rows" rows={4} />
+        <LoadingNote what="API tokens" layout="rows" rows={4} />
       </>
     );
   }
@@ -424,19 +425,19 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
     return (
       <>
         {header}
-        <ErrorNote error={remote.error} label="Could not read server keys" />
+        <ErrorNote error={remote.error} label="Could not read API tokens" />
       </>
     );
   }
 
-  const keys = remote.data!.keys;
+  const tokens = remote.data!.api_tokens;
 
-  async function revokeKey() {
+  async function revokeToken() {
     if (!revoke) return;
     setBusy(true);
     setError(null);
     try {
-      await api.revokeCreatorKey(revoke.id);
+      await api.revokeApiToken(revoke.id);
       remote.reload();
       setRevoke(null);
     } catch (failure) {
@@ -453,24 +454,24 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
       <div className="deck">
         <div className="deckctl">
           <button type="button" className="btn" onClick={() => setIssue(true)}>
-            Issue key
+            Issue token
           </button>
         </div>
       </div>
-      <div className="cols keyshead">
-        <span>Key</span>
+      <div className="cols tokenshead">
+        <span>Token</span>
         <span>Id</span>
         <span className="r">State</span>
       </div>
       <div className="olist">
-        {keys.map((key) => (
-          <div className="orow" key={key.id}>
-            <span className="n">{shortId(key.id)}</span>
+        {tokens.map((token) => (
+          <div className="orow" key={token.id}>
+            <span className="n">{shortId(token.id)}</span>
             <span className="p">
-              {key.id} · created {formatDate(key.created_at)}
+              {token.id} · created {formatDate(token.created_at)}
             </span>
-            <span className={key.revoked_at ? 's draft' : 's'}>
-              {key.revoked_at ? (
+            <span className={token.revoked_at ? 's draft' : 's'}>
+              {token.revoked_at ? (
                 'revoked'
               ) : (
                 <>
@@ -478,7 +479,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
                   <button
                     type="button"
                     className="lnk dngr"
-                    onClick={() => setRevoke(key)}
+                    onClick={() => setRevoke(token)}
                   >
                     Revoke
                   </button>
@@ -487,26 +488,28 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
             </span>
           </div>
         ))}
-        {keys.length === 0 ? <div className="empty">No keys yet.</div> : null}
+        {tokens.length === 0 ? (
+          <div className="empty">No tokens yet.</div>
+        ) : null}
       </div>
       <div className="sect">
         <div className="k">
           Where it goes
           <QuietHelp label="Where it goes" title="Where it goes">
             set it in your service; your service sends it to the platform. It is
-            not the endpoint secret.
+            not the service secret.
           </QuietHelp>
         </div>
         <div className="v">
           <div className="guide-row">
-            <code>HUMMINGBIRD_SERVER_KEY</code>
+            <code>hummingbird_api_token</code>
           </div>
           <div className="acts">
             <button
               type="button"
               className="lnk"
               onClick={() => {
-                void navigator.clipboard?.writeText('HUMMINGBIRD_SERVER_KEY=');
+                void navigator.clipboard?.writeText('hummingbird_api_token=');
               }}
             >
               Copy env line
@@ -518,22 +521,22 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
         <div className="k" />
         <div className="v">
           <div className="note" data-keep-visible>
-            A key is shown once, when it is issued. Revoking it stops your
+            A token is shown once, when it is issued. Revoking it stops your
             service at the next call; there is no grace period.
           </div>
         </div>
       </div>
 
       {issue ? (
-        <IssueKeySheet
+        <IssueTokenSheet
           onClose={() => setIssue(false)}
           onIssued={remote.reload}
         />
       ) : null}
       {revoke ? (
         <Sheet
-          label="Server key"
-          name="Revoke key"
+          label="API token"
+          name="Revoke token"
           meta={shortId(revoke.id)}
           onClose={() => setRevoke(null)}
         >
@@ -549,11 +552,11 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
               <button
                 type="button"
                 className="lnk dngr"
-                onClick={() => void revokeKey()}
+                onClick={() => void revokeToken()}
                 disabled={busy}
                 aria-busy={busy || undefined}
               >
-                Revoke key
+                Revoke token
               </button>
               <button
                 type="button"
@@ -571,7 +574,7 @@ function ServerKeysSection({ navigate }: { navigate: (next: string) => void }) {
   );
 }
 
-function IssueKeySheet({
+function IssueTokenSheet({
   onClose,
   onIssued,
 }: {
@@ -586,8 +589,8 @@ function IssueKeySheet({
     setBusy(true);
     setError(null);
     try {
-      const issued = await api.issueCreatorKey();
-      setSecret(issued.api_key);
+      const issued = await api.issueApiToken();
+      setSecret(issued.api_token);
       onIssued();
     } catch (failure) {
       setError(failure);
@@ -598,26 +601,26 @@ function IssueKeySheet({
 
   return (
     <Sheet
-      label="Server key"
-      name="Issue key"
+      label="API token"
+      name="Issue token"
       meta="your service · long-lived"
       onClose={onClose}
     >
       {secret ? (
         <>
           <div className="sect first">
-            <div className="k">Secret</div>
+            <div className="k">Token</div>
             <div className="v">
               <div className="pane">
-                <div className="plabel">Server key</div>
+                <div className="plabel">API token</div>
                 <div className="pkey">{secret}</div>
                 <div className="pnote">
                   This is the only time the console shows it. Copy it now.
                 </div>
                 <div className="pnote">
-                  Set it as <code>HUMMINGBIRD_SERVER_KEY</code> in your service.
+                  Set it as <code>hummingbird_api_token</code> in your service.
                   Your service sends it as <code>Authorization: Bearer</code> on
-                  calls into Hummingbird. It is not the endpoint secret.
+                  calls into Hummingbird. It is not the service secret.
                 </div>
                 <div className="pacts">
                   <button
@@ -634,7 +637,7 @@ function IssueKeySheet({
                     className="lnk"
                     onClick={() => {
                       void navigator.clipboard?.writeText(
-                        `HUMMINGBIRD_SERVER_KEY=${secret}`,
+                        `hummingbird_api_token=${secret}`,
                       );
                     }}
                   >
@@ -667,7 +670,7 @@ function IssueKeySheet({
             <div className="v">read entitlements</div>
           </div>
           <div className="sect">
-            <div className="k">Secret</div>
+            <div className="k">Token</div>
             <div className="v">
               <b>shown once after issue</b>{' '}
               <span className="mut">the console never shows it again</span>
@@ -684,7 +687,7 @@ function IssueKeySheet({
                   disabled={busy}
                   aria-busy={busy || undefined}
                 >
-                  Issue key
+                  Issue token
                 </button>
                 <button type="button" className="lnk" onClick={onClose}>
                   Cancel
@@ -995,8 +998,8 @@ export function SetupPage({
   if (view === 'your-service/guide') {
     return <YourServiceGuidePage navigate={navigate} />;
   }
-  if (view === 'server-keys') {
-    return <ServerKeysSection navigate={navigate} />;
+  if (view === 'api-tokens') {
+    return <ApiTokensSection navigate={navigate} />;
   }
   return <ActivitySection project={project} navigate={navigate} />;
 }

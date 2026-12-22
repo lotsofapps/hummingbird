@@ -210,7 +210,7 @@ function placeHead(route: Route): { title: string; band: string } {
     'your-service/endpoint': { title: 'Endpoint', band: 'band-service' },
     'your-service/services': { title: 'Services', band: 'band-service' },
     'your-service/guide': { title: 'Guide', band: 'band-service' },
-    'server-keys': { title: 'Server keys', band: 'band-keys' },
+    'api-tokens': { title: 'API tokens', band: 'band-tokens' },
     activity: { title: 'Activity', band: 'band-activity' },
   };
   return heads[route.view] ?? { title: 'Setup', band: 'band-setup' };

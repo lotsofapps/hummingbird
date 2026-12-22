@@ -15,7 +15,7 @@ import {
 } from '@hummingbird/observability';
 import {
   createPool,
-  hashCreatorKey,
+  hashApiToken,
   PostgresCommerceStore,
   PostgresConnectionStore,
   PostgresCreatorReadStore,
@@ -167,7 +167,7 @@ const app = createServer({
   connections,
   handles,
   encryption,
-  hashKey: hashCreatorKey,
+  hashToken: hashApiToken,
   email,
   alert,
   operatorToken: process.env.OPERATOR_TOKEN,

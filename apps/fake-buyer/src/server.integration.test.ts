@@ -21,10 +21,10 @@ import {
 } from '@hummingbird/application/service-plan';
 import {
   createPool,
-  hashCreatorKey,
+  hashApiToken,
   PostgresCommerceStore,
   PostgresConnectionStore,
-  PostgresCreatorKeyReader,
+  PostgresApiTokenReader,
   PostgresCreatorReadStore,
   PostgresLedger,
   PostgresOfferStore,
@@ -55,7 +55,7 @@ const pool = createPool();
 const encryption = createAesGcmEncryption('11'.repeat(32));
 const operatorToken = 'fake-buyer-operator';
 const creatorToken = 'fake-token';
-const endpointSecret = 'fake-endpoint-secret';
+const serviceSecret = 'fake-service-secret';
 const usageKey = 'test-usage-key';
 
 const expectedEvents = [
@@ -152,7 +152,7 @@ function buyerOptions(
     usageApiUrl,
     operatorToken,
     creatorEndpoint: fakeUrl,
-    creatorBearerToken: endpointSecret,
+    serviceSecret,
     journalDir,
     ...overrides,
   };
@@ -259,7 +259,7 @@ suite('fake-buyer server', () => {
 
     usageApi = createUsageApi(
       new PostgresLedger(pool),
-      new PostgresCreatorKeyReader(pool),
+      new PostgresApiTokenReader(pool),
       new PostgresOperationPolicies(pool),
       undefined,
       {
@@ -271,10 +271,10 @@ suite('fake-buyer server', () => {
     usageApiUrl = await usageApi.listen({ port: 0, host: '127.0.0.1' });
 
     fake = createFakeCreator({
-      serverKey: creatorToken,
-      endpointSecret,
+      apiToken: creatorToken,
+      serviceSecret,
       faults: true,
-      usage: { baseUrl: usageApiUrl, serverKey: usageKey },
+      usage: { baseUrl: usageApiUrl, apiToken: usageKey },
       log: (line) => fakeLines.push(JSON.stringify(line)),
     });
     const listening = await fake.listen();
@@ -317,7 +317,7 @@ suite('fake-buyer server', () => {
       connections,
       handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
       encryption,
-      hashKey: hashCreatorKey,
+      hashToken: hashApiToken,
       creatorEndpoints: allowlist,
       operatorToken,
       email: { send: sendEmail },
@@ -402,7 +402,7 @@ suite('fake-buyer server', () => {
     // The journal and the printed lines carry ids and outcomes, never a
     // secret-shaped field or a value that looks like an email.
     expect(journal).not.toMatch(
-      /claim_code|access_secret|api_key|bearer|authorization|webhook_secret|purchase_handle|hb_purchase|@/i,
+      /claim_code|access_secret|api_token|bearer|authorization|webhook_secret|purchase_handle|hb_purchase|@/i,
     );
 
     // The services saw the same run id on the same steps, and the creator
@@ -471,7 +471,7 @@ suite('fake-buyer server', () => {
     const seeded = await offersStore.provisionCreator({
       issuer: 'https://issuer.example',
       subject: `direct-use-${Date.now()}`,
-      keyHash: hashCreatorKey(key),
+      tokenHash: hashApiToken(key),
       actorId: 'operator-test',
       now: new Date(),
     });
@@ -513,7 +513,7 @@ suite('fake-buyer server', () => {
         body: {
           project_id: projectId,
           url: fakeUrl,
-          bearer_token: endpointSecret,
+          bearer_token: serviceSecret,
         },
       },
     );

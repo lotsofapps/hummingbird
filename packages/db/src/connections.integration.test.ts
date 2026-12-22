@@ -203,7 +203,7 @@ suite('db connection store', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
-      endpointSecret: 'creator-secret-fixture',
+      serviceSecret: 'creator-secret-fixture',
     });
   });
 
@@ -216,7 +216,7 @@ suite('db connection store', () => {
       actorId: creatorId,
     });
 
-    // The endpoint secret is write-only: a creator moving the host does not
+    // The service secret is write-only: a creator moving the host does not
     // retype a secret, and the coalesce must not write null over the stored one.
     expect(
       await ownStore.forCreatorEndpoint(
@@ -226,7 +226,7 @@ suite('db connection store', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
-      endpointSecret: 'creator-secret-fixture',
+      serviceSecret: 'creator-secret-fixture',
     });
   });
 
@@ -269,7 +269,7 @@ suite('db connection store', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://moved.example/api',
-      endpointSecret: 'creator-secret-fixture',
+      serviceSecret: 'creator-secret-fixture',
     });
   });
 
@@ -279,7 +279,7 @@ suite('db connection store', () => {
         creatorId,
         projectId,
         endpointUrl: 'https://creator.example/api',
-        endpointSecret: 'creator-token-2',
+        serviceSecret: 'creator-token-2',
         actorId: creatorId,
       }),
     ).rejects.toThrow('already exists');
@@ -338,7 +338,7 @@ suite('db connection store', () => {
     ).resolves.toEqual({ outcome: 'removed' });
   });
 
-  it('creates an endpoint only with a generated endpoint secret', async () => {
+  it('creates an endpoint only with a generated service secret', async () => {
     await expect(
       ownStore.saveCreatorEndpoint({
         creatorId,
@@ -346,13 +346,13 @@ suite('db connection store', () => {
         endpointUrl: 'https://new.example/api',
         actorId: creatorId,
       }),
-    ).rejects.toThrow('creator endpoint needs an endpoint secret');
+    ).rejects.toThrow('creator endpoint needs a service secret');
 
     const id = await ownStore.saveCreatorEndpoint({
       creatorId,
       projectId,
       endpointUrl: 'https://new.example/api',
-      endpointSecret: 'generated-secret-1',
+      serviceSecret: 'generated-secret-1',
       actorId: creatorId,
     });
     expect(id).not.toBeNull();
@@ -360,16 +360,16 @@ suite('db connection store', () => {
       await ownStore.forCreatorEndpoint(creatorId, projectId, id!),
     ).toEqual({
       endpointUrl: 'https://new.example/api',
-      endpointSecret: 'generated-secret-1',
+      serviceSecret: 'generated-secret-1',
     });
   });
 
-  it('regenerates the stored endpoint secret in place and audits it', async () => {
-    const updatedId = await ownStore.regenerateCreatorEndpointSecret({
+  it('regenerates the stored service secret in place and audits it', async () => {
+    const updatedId = await ownStore.regenerateCreatorServiceSecret({
       creatorId,
       projectId,
       connectionId: creatorConnectionId,
-      endpointSecret: 'generated-secret-2',
+      serviceSecret: 'generated-secret-2',
       actorId: creatorId,
     });
     expect(updatedId).toBe(creatorConnectionId);
@@ -383,7 +383,7 @@ suite('db connection store', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://creator.example/api',
-      endpointSecret: 'generated-secret-2',
+      serviceSecret: 'generated-secret-2',
     });
     const rows = await ownPool.query<{ count: string }>(
       'SELECT count(*) FROM creator_connection WHERE creator_id = $1 AND project_id = $2',
@@ -423,11 +423,11 @@ suite('db connection store', () => {
     });
 
     expect(
-      await ownStore.regenerateCreatorEndpointSecret({
+      await ownStore.regenerateCreatorServiceSecret({
         creatorId,
         projectId,
         connectionId: foreignId,
-        endpointSecret: 'must-not-store',
+        serviceSecret: 'must-not-store',
         actorId: creatorId,
       }),
     ).toBeNull();
@@ -439,14 +439,14 @@ suite('db connection store', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://other.example/api',
-      endpointSecret: 'other-secret',
+      serviceSecret: 'other-secret',
     });
     expect(
-      await ownStore.regenerateCreatorEndpointSecret({
+      await ownStore.regenerateCreatorServiceSecret({
         creatorId,
         projectId,
         connectionId: '00000000-0000-4000-8000-000000000000',
-        endpointSecret: 'must-not-store',
+        serviceSecret: 'must-not-store',
         actorId: creatorId,
       }),
     ).toBeNull();

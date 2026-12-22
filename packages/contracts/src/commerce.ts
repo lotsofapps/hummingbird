@@ -213,13 +213,13 @@ export type TicketClaimCodeResponse = {
   claim_code: string;
 };
 
-/** The only response that carries a generated creator endpoint secret. */
-export type CreatorEndpointSecretView = {
+/** The only response that carries a generated creator service secret. */
+export type CreatorServiceSecretView = {
   connection_id: string;
-  endpoint_secret: string;
+  service_secret: string;
 };
 
-/** A replace keeps the stored endpoint secret, so its response omits it. */
+/** A replace keeps the stored service secret, so its response omits it. */
 export type CreatorEndpointSavedView = {
   connection_id: string;
 };
@@ -230,7 +230,7 @@ export type EndpointTestCheckOutcome =
   | 'available'
   | 'unavailable'
   | 'not_answering'
-  | 'endpoint_secret_rejected'
+  | 'service_secret_rejected'
   | 'wrong_status'
   | 'invalid_response'
   | 'answered';

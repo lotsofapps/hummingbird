@@ -306,7 +306,7 @@ body {
   letter-spacing: .09em; text-transform: uppercase; color: var(--hb-ink-2);
 }
 .cols .r, .hbar .r { text-align: right; }
-.cols.offershead, .cols.planshead, .cols.activityhead, .cols.keyshead {
+.cols.offershead, .cols.planshead, .cols.activityhead, .cols.tokenshead {
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) 150px;
 }
 .cols.setuphead { grid-template-columns: 280px minmax(0, 1fr); }
@@ -1048,14 +1048,14 @@ code.claim-code, .claim-code {
 
   .cols, .sale { padding-left: 16px; padding-right: 16px; }
   .cols, .sale { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
-  .cols:not(.offershead):not(.planshead):not(.activityhead):not(.keyshead):not(.setuphead) span:nth-child(1),
+  .cols:not(.offershead):not(.planshead):not(.activityhead):not(.tokenshead):not(.setuphead) span:nth-child(1),
   .cols .c-buyer,
-  .cols:not(.offershead):not(.planshead):not(.activityhead):not(.keyshead):not(.setuphead) span:nth-child(5),
+  .cols:not(.offershead):not(.planshead):not(.activityhead):not(.tokenshead):not(.setuphead) span:nth-child(5),
   .cols.setuphead .c-sum,
   .cols.offershead .c-terms,
   .cols.planshead span:nth-child(2),
   .cols.activityhead span:nth-child(2),
-  .cols.keyshead span:nth-child(2) { display: none; }
+  .cols.tokenshead span:nth-child(2) { display: none; }
   .sale .it { grid-column: 1; grid-row: 1; font-size: 18px; }
   .sale .am { grid-column: 2; grid-row: 1; font-size: 18px; }
   .sale .tm { grid-column: 1; grid-row: 2; }

@@ -90,11 +90,11 @@ describe('fake-creator checkout handoff in a real browser', () => {
     const site = await startPlatform();
     const checkout = {
       notificationSecret: 'whsec_test',
-      serverKey: 'hb_creator_key',
+      apiToken: 'hb_creator_token',
       allowedPlatformOrigins: [site.url],
       fetch: async (): Promise<Response> => new Response('{}', { status: 200 }),
     } satisfies NonNullable<FakeCreatorOptions['checkout']>;
-    fake = createFakeCreator({ serverKey: 'fake-token', checkout });
+    fake = createFakeCreator({ apiToken: 'fake-token', checkout });
     const { url } = await fake.listen();
 
     browser = await chromium.launch({

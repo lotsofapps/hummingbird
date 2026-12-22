@@ -6,7 +6,7 @@
 // heading renders, the API-backed content is present, no console error or
 // uncaught exception was raised, and no request answered 5xx. Behaviour tests
 // then drive the flows the function map names: a sale pane, the offer wizard,
-// plan rollback, project rename and archive, endpoint replace, key issue and
+// plan rollback, project rename and archive, endpoint replace, token issue and
 // revoke, and the activity range. Screenshots land in
 // apps/dashboard/test-results/dashboard-visual/.
 //
@@ -300,10 +300,14 @@ const stubs: Record<string, unknown> = {
   },
   '/v1/connections': connections,
   '/v1/services': [service],
-  '/v1/keys': {
-    keys: [
-      { id: 'key_active_1', created_at: fixtureTime, revoked_at: null },
-      { id: 'key_revoked_1', created_at: fixtureTime, revoked_at: fixtureTime },
+  '/v1/api-tokens': {
+    api_tokens: [
+      { id: 'token_active_1', created_at: fixtureTime, revoked_at: null },
+      {
+        id: 'token_revoked_1',
+        created_at: fixtureTime,
+        revoked_at: fixtureTime,
+      },
     ],
   },
   '/v1/coupons': { coupons: [coupon] },
@@ -473,12 +477,12 @@ const cases: Case[] = [
     back: 'enabled',
   },
   {
-    name: 'server-keys',
-    path: '/setup/server-keys',
-    heading: 'Server keys',
+    name: 'api-tokens',
+    path: '/setup/api-tokens',
+    heading: 'API tokens',
     level: 2,
     content: '.orow',
-    trail: 'Back · Setup / Server keys',
+    trail: 'Back · Setup / API tokens',
     parentHref: '/setup',
   },
   {
@@ -716,19 +720,19 @@ async function openPage(
         });
         return;
       }
-      // A key is issued once and shown once.
-      if (pathname === '/v1/keys' && method === 'POST') {
+      // An API token is issued once and shown once.
+      if (pathname === '/v1/api-tokens' && method === 'POST') {
         await route.fulfill({
           status: 201,
           contentType: 'application/json',
           body: JSON.stringify({
-            key_id: 'key_new_1',
-            api_key: 'hb_creator_key_shown_once',
+            token_id: 'token_new_1',
+            api_token: 'hb_creator_token_shown_once',
           }),
         });
         return;
       }
-      if (pathname.startsWith('/v1/keys/') && method === 'DELETE') {
+      if (pathname.startsWith('/v1/api-tokens/') && method === 'DELETE') {
         await route.fulfill({ status: 204 });
         return;
       }
@@ -1141,11 +1145,11 @@ describe('dashboard visual', () => {
           parentHref: '/setup',
         },
         {
-          path: '/setup/server-keys',
-          api: '/v1/keys',
-          note: 'Reading server keys…',
-          error: 'Could not read server keys',
-          trail: 'Back · Setup / Server keys',
+          path: '/setup/api-tokens',
+          api: '/v1/api-tokens',
+          note: 'Reading API tokens…',
+          error: 'Could not read API tokens',
+          trail: 'Back · Setup / API tokens',
           parentHref: '/setup',
         },
         {
@@ -1285,7 +1289,7 @@ describe('dashboard visual', () => {
           browser!,
           width,
           origin,
-          '/setup/server-keys',
+          '/setup/api-tokens',
           { delays: { '/v1/projects': 5000 } },
         );
         try {
@@ -1297,7 +1301,7 @@ describe('dashboard visual', () => {
           );
           await expectTrail(
             projectLoading.page,
-            'Back · Setup / Server keys',
+            'Back · Setup / API tokens',
             `${width}px project loading`,
             { back: 'disabled', parentHref: '/setup' },
           );
@@ -1460,7 +1464,7 @@ describe('dashboard visual', () => {
             ['project', 'Project'],
             ['mode', 'Project mode'],
             ['your-service', 'Your service'],
-            ['server-keys', 'Server keys'],
+            ['api-tokens', 'API tokens'],
             ['activity', 'Activity'],
           ] as const) {
             await page.locator(`a.srow[href="/setup/${view}"]`).click();
@@ -3285,7 +3289,7 @@ describe('dashboard visual', () => {
               status: 201,
               body: {
                 connection_id: newConnection.id,
-                endpoint_secret: 'hb_endpoint_secret_new',
+                service_secret: 'hb_service_secret_new',
               },
             },
             '/v1/services': { status: 201, body: newService },
@@ -3335,8 +3339,8 @@ describe('dashboard visual', () => {
         await setup.getByLabel('URL', { exact: true }).fill(endpointUrl);
         await setup.getByRole('button', { name: 'Generate' }).click();
         await visible(
-          setup.getByText('hb_endpoint_secret_new', { exact: true }),
-          'generated endpoint secret',
+          setup.getByText('hb_service_secret_new', { exact: true }),
+          'generated service secret',
         );
         await setup.getByRole('button', { name: 'Close' }).first().click();
 
@@ -6421,7 +6425,7 @@ describe('dashboard visual', () => {
               status: 200,
               body: {
                 connection_id: 'connection_1',
-                endpoint_secret: 'hb_endpoint_secret_rotated',
+                service_secret: 'hb_service_secret_rotated',
               },
             },
           },
@@ -6451,38 +6455,40 @@ describe('dashboard visual', () => {
         expect(await page.locator('.sheet').count()).toBe(0);
         let form = page.locator('form.sect.first');
         await visible(form, 'inline endpoint form');
-        expect(await form.getByLabel('Server key').count()).toBe(0);
+        expect(await form.getByLabel('API token').count()).toBe(0);
         expect(
-          await form.getByLabel('Endpoint secret', { exact: true }).count(),
+          await form.getByLabel('Service secret', { exact: true }).count(),
         ).toBe(0);
         expect(await form.innerText()).toContain('Secret stored — write-only');
         expect(await form.innerText()).not.toContain(
           'Hummingbird sends this secret as',
         );
         const secretHelp = form.getByRole('button', {
-          name: 'About Endpoint secret',
+          name: 'About Service secret',
           exact: true,
         });
         await secretHelp.click();
         const secretPop = page.getByRole('dialog', {
-          name: 'Endpoint secret',
+          name: 'Service secret',
         });
-        await visible(secretPop, 'endpoint secret popover');
+        await visible(secretPop, 'service secret popover');
         const secretNote = await text(secretPop);
         expect(secretNote).toContain(
           'hummingbird sends this secret as authorization: bearer when it calls your service.',
         );
         expect(secretNote).toContain('your service checks it.');
-        expect(secretNote).toContain('it is not your server key.');
+        expect(secretNote).toContain('it is not your api token.');
         await page.keyboard.press('Escape');
         expect(await form.innerText()).toContain(
-          'Saving a new URL keeps the stored endpoint secret.',
+          'Saving a new URL keeps the stored service secret.',
         );
-        expect(await form.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
+        expect(await form.innerText()).not.toContain(
+          'hummingbird_service_secret',
+        );
         expect(
-          await form.getByRole('button', { name: 'Go to Server keys' }).count(),
+          await form.getByRole('button', { name: 'Go to API tokens' }).count(),
         ).toBe(0);
-        expect(await form.innerText()).not.toContain('Go to Server keys');
+        expect(await form.innerText()).not.toContain('Go to API tokens');
         const url = form.getByLabel('URL', { exact: true });
         expect(await url.inputValue()).toBe('https://creator.example/metadata');
         await url.fill('https://moved.example/api');
@@ -6517,10 +6523,10 @@ describe('dashboard visual', () => {
         await page.getByRole('button', { name: 'Regenerate' }).click();
         const confirm = page
           .locator('.sect')
-          .filter({ hasText: 'Endpoint secret' })
+          .filter({ hasText: 'Service secret' })
           .locator('.confirmq');
         await visible(confirm, 'regenerate confirm');
-        expect(await text(confirm)).toBe('regenerate the endpoint secret?');
+        expect(await text(confirm)).toBe('regenerate the service secret?');
         const regenerate = page.getByRole('button', {
           name: 'Regenerate secret',
         });
@@ -6530,11 +6536,11 @@ describe('dashboard visual', () => {
           .toBe('true');
         const pane = page
           .locator('.sect')
-          .filter({ hasText: 'Endpoint secret' })
+          .filter({ hasText: 'Service secret' })
           .locator('.pane');
-        await visible(pane, 'the regenerated endpoint secret pane');
+        await visible(pane, 'the regenerated service secret pane');
         expect(await page.locator('.sheet').count()).toBe(0);
-        expect(await pane.innerText()).toContain('hb_endpoint_secret_rotated');
+        expect(await pane.innerText()).toContain('hb_service_secret_rotated');
         expect(written.at(-1)).toMatchObject({
           path: '/v1/connections/connection_1/secret',
           method: 'POST',
@@ -6545,22 +6551,29 @@ describe('dashboard visual', () => {
         expect(paneText).toContain('Secret stored — write-only.');
         expect(paneText).toContain('Copy it now — it will not be shown again.');
         expect(paneText).toContain(
-          'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your server key.',
+          'Set it in your service as hummingbird_service_secret.',
+        );
+        expect(paneText).toContain(
+          'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your API token.',
         );
         expect(
           await page
             .locator('.sect')
-            .filter({ hasText: 'Endpoint secret' })
+            .filter({ hasText: 'Service secret' })
             .getByRole('button', { name: 'Regenerate' })
             .count(),
         ).toBe(0);
-        await pane.getByRole('button', { name: 'Copy' }).click();
+        await pane.getByRole('button', { name: 'Copy', exact: true }).click();
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-          'hb_endpoint_secret_rotated',
+          'hb_service_secret_rotated',
         );
         await visible(
           pane.getByRole('button', { name: 'Copied' }),
-          'copied endpoint secret',
+          'copied service secret',
+        );
+        await pane.getByRole('button', { name: 'Copy env line' }).click();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+          'hummingbird_service_secret=hb_service_secret_rotated',
         );
         await pane.getByRole('button', { name: 'Close' }).click();
         await expect
@@ -6568,7 +6581,7 @@ describe('dashboard visual', () => {
           .toBe(0);
         expect(
           await page
-            .getByText('hb_endpoint_secret_rotated', { exact: true })
+            .getByText('hb_service_secret_rotated', { exact: true })
             .count(),
         ).toBe(0);
         await visible(
@@ -6579,7 +6592,7 @@ describe('dashboard visual', () => {
         form = page.locator('form.sect.first');
         await visible(form, 'replace form after close');
         expect(await form.innerText()).not.toContain(
-          'hb_endpoint_secret_rotated',
+          'hb_service_secret_rotated',
         );
         expect(failures).toEqual([]);
       } finally {
@@ -6589,7 +6602,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows the endpoint secret rejected error when a save is refused',
+    'shows the Service secret rejected error when a save is refused',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -6604,8 +6617,8 @@ describe('dashboard visual', () => {
             '/v1/connections/connection_1': {
               status: 422,
               body: {
-                code: 'endpoint_secret_rejected',
-                message: 'endpoint secret rejected',
+                code: 'service_secret_rejected',
+                message: 'service secret rejected',
               },
             },
           },
@@ -6626,7 +6639,7 @@ describe('dashboard visual', () => {
         await visible(alert, 'save error');
         const alertText = await text(alert);
         expect(alertText).toContain('could not save');
-        expect(alertText).toContain('endpoint secret rejected');
+        expect(alertText).toContain('service secret rejected');
         expect(await page.locator('.sheet').count()).toBe(0);
         expect(failures.filter((failure) => !failure.includes('422'))).toEqual(
           [],
@@ -6820,12 +6833,12 @@ describe('dashboard visual', () => {
                     kind: 'availability',
                     mode: 'live',
                     passed: false,
-                    outcome: 'endpoint_secret_rejected',
+                    outcome: 'service_secret_rejected',
                     status: 401,
-                    message: 'Endpoint secret rejected (401).',
+                    message: 'Service secret rejected (401).',
                     diagnosis:
-                      "The creator service rejected the endpoint secret. Its HUMMINGBIRD_ENDPOINT_SECRET is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the endpoint secret in the console and update the service.",
-                    serviceMessage: 'invalid endpoint secret',
+                      "The creator service rejected the service secret. Its hummingbird_service_secret is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the service secret in the console and update the service.",
+                    serviceMessage: 'invalid service secret',
                   },
                   {
                     kind: 'checkout',
@@ -6863,13 +6876,13 @@ describe('dashboard visual', () => {
         );
         await page.getByRole('button', { name: 'Test', exact: true }).click();
         await visible(
-          page.getByText('Endpoint secret rejected (401).', { exact: true }),
+          page.getByText('Service secret rejected (401).', { exact: true }),
           'the availability check',
         );
         const alertText = await text(page.locator('.error-note').first());
         expect(alertText).toContain('availability · live · failed');
-        expect(alertText).toContain('hummingbird_endpoint_secret');
-        expect(alertText).toContain('service said: “invalid endpoint secret”');
+        expect(alertText).toContain('hummingbird_service_secret');
+        expect(alertText).toContain('service said: “invalid service secret”');
 
         const done = page.locator('.done-note');
         await visible(done, 'the reachable checkout note');
@@ -6893,7 +6906,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'adds an endpoint, generates the endpoint secret once and never shows it again',
+    'adds an endpoint, generates the service secret once and never shows it again',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -6915,7 +6928,7 @@ describe('dashboard visual', () => {
               status: 201,
               body: {
                 connection_id: 'connection_new',
-                endpoint_secret: 'hb_endpoint_secret_new',
+                service_secret: 'hb_service_secret_new',
               },
             },
           },
@@ -6933,9 +6946,9 @@ describe('dashboard visual', () => {
         await visible(form, 'inline add endpoint form');
         const generate = form.getByRole('button', { name: 'Generate' });
         const url = form.getByLabel('URL', { exact: true });
-        expect(await form.getByLabel('Server key').count()).toBe(0);
+        expect(await form.getByLabel('API token').count()).toBe(0);
         expect(
-          await form.getByLabel('Endpoint secret', { exact: true }).count(),
+          await form.getByLabel('Service secret', { exact: true }).count(),
         ).toBe(0);
         expect(await form.innerText()).toContain(
           'Generated by Hummingbird · stored write-only',
@@ -6945,24 +6958,26 @@ describe('dashboard visual', () => {
         );
         await form
           .getByRole('button', {
-            name: 'About Endpoint secret',
+            name: 'About Service secret',
             exact: true,
           })
           .click();
         const secretPop = page.getByRole('dialog', {
-          name: 'Endpoint secret',
+          name: 'Service secret',
         });
-        await visible(secretPop, 'endpoint secret popover');
+        await visible(secretPop, 'service secret popover');
         const secretNote = await text(secretPop);
         expect(secretNote).toContain(
           'hummingbird sends this secret as authorization: bearer when it calls your service.',
         );
         expect(secretNote).toContain('your service checks it.');
-        expect(secretNote).toContain('it is not your server key.');
+        expect(secretNote).toContain('it is not your api token.');
         await page.keyboard.press('Escape');
-        expect(await form.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
+        expect(await form.innerText()).not.toContain(
+          'hummingbird_service_secret',
+        );
         expect(
-          await form.getByRole('button', { name: 'Go to Server keys' }).count(),
+          await form.getByRole('button', { name: 'Go to API tokens' }).count(),
         ).toBe(0);
         await generate.click();
         await visible(
@@ -7000,25 +7015,34 @@ describe('dashboard visual', () => {
           method: 'POST',
         });
         const secretPane = page.locator('.pane');
-        await visible(secretPane, 'the generated endpoint secret pane');
+        await visible(secretPane, 'the generated service secret pane');
         expect(await page.locator('.sheet').count()).toBe(0);
-        const secretText = secretPane.getByText('hb_endpoint_secret_new', {
+        const secretText = secretPane.getByText('hb_service_secret_new', {
           exact: true,
         });
-        await visible(secretText, 'the generated endpoint secret once');
+        await visible(secretText, 'the generated service secret once');
         const paneText = await secretPane.innerText();
         expect(paneText).toContain('Secret stored — write-only.');
         expect(paneText).toContain('Copy it now — it will not be shown again.');
         expect(paneText).toContain(
-          'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your server key.',
+          'Set it in your service as hummingbird_service_secret.',
         );
-        await secretPane.getByRole('button', { name: 'Copy' }).click();
+        expect(paneText).toContain(
+          'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your API token.',
+        );
+        await secretPane
+          .getByRole('button', { name: 'Copy', exact: true })
+          .click();
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-          'hb_endpoint_secret_new',
+          'hb_service_secret_new',
         );
         await visible(
           secretPane.getByRole('button', { name: 'Copied' }),
-          'copied generated endpoint secret',
+          'copied generated service secret',
+        );
+        await secretPane.getByRole('button', { name: 'Copy env line' }).click();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+          'hummingbird_service_secret=hb_service_secret_new',
         );
         await secretPane.getByRole('button', { name: 'Close' }).click();
         await expect
@@ -7026,7 +7050,7 @@ describe('dashboard visual', () => {
           .toBe(0);
         expect(
           await page
-            .getByText('hb_endpoint_secret_new', { exact: true })
+            .getByText('hb_service_secret_new', { exact: true })
             .count(),
         ).toBe(0);
         await visible(
@@ -7040,7 +7064,7 @@ describe('dashboard visual', () => {
         await visible(reopened, 'a fresh replace form');
         expect(
           await reopened
-            .getByText('hb_endpoint_secret_new', { exact: true })
+            .getByText('hb_service_secret_new', { exact: true })
             .count(),
         ).toBe(0);
         expect(await reopened.innerText()).toContain(
@@ -7176,7 +7200,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'issues a key once, then revokes it by id and never reads it back',
+    'issues an API token once, then revokes it by token id and never reads it back',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -7184,28 +7208,36 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/server-keys',
+        '/setup/api-tokens',
         { written },
       );
       try {
         const active = page.locator('.orow', { hasText: 'active' });
         const revoked = page.locator('.orow', { hasText: 'revoked' });
-        await visible(active, 'active key row');
-        await visible(revoked, 'revoked key row');
+        await visible(active, 'active token row');
+        await visible(revoked, 'revoked token row');
         expect(
           await revoked.getByRole('button', { name: 'Revoke' }).count(),
         ).toBe(0);
 
-        await page.getByRole('button', { name: 'Issue key' }).click();
+        await page.getByRole('button', { name: 'Issue token' }).click();
         const sheet = page.locator('.sheet');
         await visible(sheet, 'issue sheet');
-        await sheet.getByRole('button', { name: 'Issue key' }).click();
+        await sheet.getByRole('button', { name: 'Issue token' }).click();
         await visible(
-          sheet.getByText('hb_creator_key_shown_once', { exact: true }),
-          'the one-time key',
+          sheet.getByText('hb_creator_token_shown_once', { exact: true }),
+          'the one-time token',
         );
         expect(await sheet.innerText()).toContain(
           'This is the only time the console shows it.',
+        );
+        expect(await sheet.innerText()).toContain('hummingbird_api_token');
+        expect(await sheet.innerText()).toContain(
+          'It is not the service secret.',
+        );
+        await sheet.getByRole('button', { name: 'Copy env line' }).click();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+          'hummingbird_api_token=hb_creator_token_shown_once',
         );
         await sheet.getByRole('button', { name: 'Close' }).first().click();
         await expect
@@ -7214,18 +7246,18 @@ describe('dashboard visual', () => {
           })
           .toBe(0);
         expect(await page.locator('.f-main').innerText()).not.toContain(
-          'hb_creator_key_shown_once',
+          'hb_creator_token_shown_once',
         );
 
         await active.getByRole('button', { name: 'Revoke' }).click();
         const confirm = page.locator('.sheet');
         await visible(confirm, 'revoke confirm');
-        await confirm.getByRole('button', { name: 'Revoke key' }).click();
+        await confirm.getByRole('button', { name: 'Revoke token' }).click();
         await expect
           .poll(() => written.at(-1)?.method, { timeout: 15_000 })
           .toBe('DELETE');
         expect(written.at(-1)).toMatchObject({
-          path: '/v1/keys/key_active_1',
+          path: '/v1/api-tokens/token_active_1',
         });
         expect(failures).toEqual([]);
       } finally {
@@ -7403,10 +7435,10 @@ describe('dashboard visual', () => {
             page.getByRole('heading', { level: 2, name: 'demo-item' }),
             `${width}px item detail`,
           );
-          const keys = (await page.locator('.kv .k').allInnerTexts()).map(
+          const labels = (await page.locator('.kv .k').allInnerTexts()).map(
             (entry) => entry.toLowerCase(),
           );
-          expect(keys, `${width}px detail has no provider row`).not.toContain(
+          expect(labels, `${width}px detail has no provider row`).not.toContain(
             'provider',
           );
           await capture(page, `offer-detail-${width}.png`);
@@ -7688,7 +7720,7 @@ describe('dashboard visual', () => {
         );
         const created = (await sheet.innerText()).toLowerCase();
         expect(created).toContain('shown only once');
-        expect(created).toContain('carries no api key');
+        expect(created).toContain('carries no api token');
         expect(created).toContain('revoked');
         expect(written).toEqual([
           {
@@ -8235,7 +8267,7 @@ describe('dashboard visual', () => {
             'post /v1/availability',
           );
           expect(await text(page.locator('.guide-human .doc'))).toContain(
-            'keys and secrets',
+            'api tokens and service secrets',
           );
           expect(
             await page.locator('.guide-human .top a[href="/guide.md"]').count(),
@@ -9438,10 +9470,10 @@ describe('dashboard visual', () => {
             .count(),
         ).toBeGreaterThan(0);
         const secretHelp = page.getByRole('button', {
-          name: 'About Endpoint secret',
+          name: 'About Service secret',
           exact: true,
         });
-        await visible(secretHelp, 'Endpoint secret quiet help mark');
+        await visible(secretHelp, 'Service secret quiet help mark');
 
         const closed = await urlHelp.evaluate((node) => {
           const button = node.getBoundingClientRect();
@@ -9549,10 +9581,10 @@ describe('dashboard visual', () => {
 
         await secretHelp.click();
         const secretPop = page.getByRole('dialog', {
-          name: 'Endpoint secret',
+          name: 'Service secret',
           exact: true,
         });
-        await visible(secretPop, 'Endpoint secret popover');
+        await visible(secretPop, 'Service secret popover');
         expect(await page.locator('.qhelp-pop').count()).toBe(1);
         expect(
           await page
@@ -9572,10 +9604,10 @@ describe('dashboard visual', () => {
           await page.evaluate(() =>
             document.activeElement?.getAttribute('aria-label'),
           ),
-        ).toBe('About Endpoint secret');
+        ).toBe('About Service secret');
 
         const ring = await page
-          .locator('[aria-label="About Endpoint secret"] .quiet-help-mark')
+          .locator('[aria-label="About Service secret"] .quiet-help-mark')
           .evaluate((node) => {
             const style = getComputedStyle(node);
             return {
@@ -10123,14 +10155,14 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/server-keys',
+        '/setup/api-tokens',
       );
       try {
         const keyNote = keysPage.page.getByText(
-          'A key is shown once, when it is issued.',
+          'A token is shown once, when it is issued.',
           { exact: false },
         );
-        await visible(keyNote, 'visible server key consequence note');
+        await visible(keyNote, 'visible API token consequence note');
         expect(
           await keysPage.page
             .getByText('set it in your service', { exact: false })
@@ -10147,9 +10179,9 @@ describe('dashboard visual', () => {
         });
         await visible(wherePop, 'where it goes popover');
         expect(await text(wherePop)).toContain(
-          'set it in your service; your service sends it to the platform. it is not the endpoint secret.',
+          'set it in your service; your service sends it to the platform. it is not the service secret.',
         );
-        await visible(keyNote, 'server key note after opening help');
+        await visible(keyNote, 'API token note after opening help');
         expect(keysPage.failures).toEqual([]);
       } finally {
         await keysPage.page.context().close();

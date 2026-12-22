@@ -26,9 +26,9 @@ full text, examples, and endpoint details.
 - **Errors:** every error body is `{"code": "...", "message": "...",
   "request_id": "..."}`. Codes and remedies are in
   [Errors and remedies](#errors-and-remedies).
-- **Auth:** creator routes take `Authorization: Bearer <server key>` or the
-  dashboard session cookie. Usage API routes take only the Bearer server key.
-  Public buyer routes need no auth. Key management routes require the session
+- **Auth:** creator routes take `Authorization: Bearer <API token>` or the
+  dashboard session cookie. Usage API routes take only the Bearer API token.
+  Public buyer routes need no auth. API token management routes require the session
   cookie. Operator routes require `OPERATOR_TOKEN`.
 - **No-store:** all `/v1/*` and `/auth/*` responses carry `Cache-Control:
   no-store`. Never cache them in a shared cache.
@@ -45,7 +45,7 @@ full text, examples, and endpoint details.
   block of `units`, and `ttl_seconds`. It counts units locally per request,
   settles actual units at the end, or releases the hold if nothing ran. Unused
   units return at settle or when the hold's TTL expires.
-- **Never log:** server keys, endpoint secrets, access secrets, claim codes,
+- **Never log:** API tokens, service secrets, access secrets, claim codes,
   purchase handles, ticket tokens or links, integration links or tokens,
   recovery sessions or codes, checkout keys, payment webhook secrets, use
   links or their `hb_use` code, `Authorization` or cookie headers, or buyer
@@ -80,7 +80,7 @@ Raw guide files:
 | Area | Methods and paths |
 | --- | --- |
 | Auth | `GET /auth/providers`, `GET /auth/login`, `GET /auth/login/<provider>`, `GET /auth/me`, `POST /auth/logout`, provider callback `GET /auth/<provider>/callback` (OIDC also `/auth/callback`) |
-| Server keys | `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/:keyId` (session cookie only) |
+| API tokens | `GET /v1/api-tokens`, `POST /v1/api-tokens`, `DELETE /v1/api-tokens/:tokenId` (session cookie only) |
 | Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `PUT /v1/projects/:id/config/:mode`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
 | Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
 | Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/service-plan/change`, `POST /v1/projects/:id/promote`, `POST /v1/projects/:id/demote`, `POST /v1/billing/paddle/webhook` |
@@ -95,7 +95,7 @@ Raw guide files:
 | Public buyer | `GET /v1/public/config`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `GET /v1/public/purchases`, `POST /v1/public/claims/preview`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
 | Purchase recovery | `POST /v1/public/purchase-recovery`, `POST /v1/public/purchase-recovery/verify`, `GET /v1/public/purchase-recovery/orders`, `POST /v1/public/purchase-recovery/handle` |
 | Usage API | `POST /v1/usage/hold`, `POST /v1/usage/settle`, `POST /v1/usage/release`, `GET /v1/entitlements/:id/balance` |
-| Operator | `/v1/operator/creators`, `/v1/operator/creators/:creatorId/verified-email`, `/v1/operator/creators/:creatorId/keys`, `/v1/operator/creators/:creatorId/endpoint`, `/v1/operator/creators/:creatorId/keys/:keyId`, `/v1/operator/entitlements/:entitlementId/revoke`, `/v1/operator/requests`, `/v1/operator/orders/:orderId/support-handle` |
+| Operator | `/v1/operator/creators`, `/v1/operator/creators/:creatorId/verified-email`, `/v1/operator/creators/:creatorId/api-tokens`, `/v1/operator/creators/:creatorId/endpoint`, `/v1/operator/creators/:creatorId/api-tokens/:tokenId`, `/v1/operator/entitlements/:entitlementId/revoke`, `/v1/operator/requests`, `/v1/operator/orders/:orderId/support-handle` |
 | Health | `GET /healthz`, `GET /readyz`, `GET /version` (Creator API), `GET /metrics` |
 
 The [Main workflows](#main-workflows) section walks the full paths with these
@@ -104,7 +104,7 @@ calls.
 ### First calls to make
 
 1. Read `GET /v1/public/items/<link_id>` to see what a buyer sees.
-2. For a creator service, send `Authorization: Bearer $HUMMINGBIRD_SERVER_KEY`
+2. For a creator service, send `Authorization: Bearer $hummingbird_api_token`
    and a project id from `GET /v1/projects`.
 3. For usage, call `POST /v1/usage/hold` with a block of `units` and
    `ttl_seconds` before doing work. Treat every non-`allowed` answer, timeout,
@@ -151,7 +151,7 @@ Two paths meet at entitlement redemption:
 Buyer → Creator API public purchase routes → write pending order (30-minute window)
        → redirect to checkout page
        → payment webhook to creator service (creator verifies signature)
-       → creator service posts paid notice with server key inside the window
+       → creator service posts paid notice with API token inside the window
        → claim code issued at once → buyer redeems → entitlement + access secret + use link
 
 Buyer → use link (`hb_use`) → Creator service → Usage API → PostgreSQL budget ledger (hold / settle / release)
@@ -168,11 +168,11 @@ step needs; full request and response shapes are in the linked sections.
 
 ### Workflow 1: Set up a creator and publish a card offer
 
-1. **Sign in and get a server key.** The creator signs in through `/auth/*`
+1. **Sign in and get an API token.** The creator signs in through `/auth/*`
    (see [Creator account and sign-in](#1-creator-account-and-sign-in)). For a
-   headless service, issue a key with `POST /v1/keys` from the dashboard
+   headless service, issue an API token with `POST /v1/api-tokens` from the dashboard
    session, or receive one from the operator (`POST /v1/operator/creators`).
-   Next: `Authorization: Bearer <server key>`.
+   Next: `Authorization: Bearer <API token>`.
 2. **Create a project.** `POST /v1/projects` with `{"name":"..."}` returns a
    `project_id`; `GET /v1/projects` lists projects. A new project starts in
    `sandbox` status: set it up and test it, but it cannot sell until you Go
@@ -187,18 +187,18 @@ step needs; full request and response shapes are in the linked sections.
    `PUT /v1/projects/:id/config/sandbox` or `/config/live` (or Settings →
    Project), and the seller name with `PUT /v1/profile`. Next: `project_id`.
 3. **Connect the service endpoint.** `POST /v1/connections` with
-   `{project_id, endpoint_url}` returns `connection_id` and `endpoint_secret`
-   once. The platform generates the endpoint secret and sends it as
+   `{project_id, endpoint_url}` returns `connection_id` and `service_secret`
+   once. The platform generates the service secret and sends it as
    `Authorization: Bearer` when it calls your service; copy it into your
-   service now because it is not shown again. It is not your account server
-   key. The endpoint answers `POST /v1/availability`; verify it with
+   service now because it is not shown again. It is not your API
+   token. The endpoint answers `POST /v1/availability`; verify it with
    `POST /v1/connections/:id/test?project_id=`. Test calls the availability
-   route with the stored endpoint secret and active mode context, also checks
+   route with the stored service secret and active mode context, also checks
    each checkout URL enabled for Provider checkout, and reports one passed or
    failed line per call. Replace the URL with
    `PUT /v1/connections/:id` and `{project_id, endpoint_url}` (the stored
-   endpoint secret stays); `POST /v1/connections/:id/secret?project_id=`
-   generates a new endpoint secret and returns it once. Next:
+   service secret stays); `POST /v1/connections/:id/secret?project_id=`
+   generates a new service secret and returns it once. Next:
    `creator_connection_id`.
 4. **Create a plan, service and offer.** `POST /v1/services` with
    `{project_id, name, path}` adds a project service; its resolved
@@ -359,48 +359,48 @@ different API origin; use the base URL your setup names.
 In production, never let a client choose the platform target implicitly. Use an
 explicit origin you already checked against an allowlist.
 
-## Authentication and keys
+## Authentication and credentials
 
 | Caller | Credential | Header or storage | Scope |
 | --- | --- | --- | --- |
-| Creator service | Creator API key (server key) | `Authorization: Bearer <key>` | Creator routes except `/v1/keys`; Usage API. |
-| Platform calling creator service | Creator endpoint secret (generated by the platform) | `Authorization: Bearer <endpoint secret>` | Outbound calls to the creator service endpoint; the creator service checks it. It is separate from the creator service's server key. |
-| Signed-in creator browser | Session cookie `hb_session` | `Cookie` (HttpOnly, server-managed) | Creator routes including `/v1/keys`. |
+| Creator service | API token | `Authorization: Bearer <API token>` | Creator routes except `/v1/api-tokens`; Usage API. |
+| Platform calling creator service | Service secret (generated by the platform) | `Authorization: Bearer <service secret>` | Outbound calls to the creator service endpoint; the creator service checks it. It is separate from the API token. |
+| Signed-in creator browser | Session cookie `hb_session` | `Cookie` (HttpOnly, server-managed) | Creator routes including `/v1/api-tokens`. |
 | Public buyer | None, or purchase cookie / handle, or ticket / integration-link token | `hb_purchase` HttpOnly cookie scoped to `/v1/public`, holding up to five purchase handles newest first; token in the ticket or integration-link path | Public item, checkout, purchase status and list, ticket, claim preview and redemption, recovery; an integration-link token authorizes sales for its one item only. |
 | Operator | `OPERATOR_TOKEN` | `Authorization: Bearer <token>` | `/v1/operator/*` only. |
 | Checkout page | Payment webhook signed with the creator's own checkout secret | Sent to the creator service, not to Hummingbird | The creator service verifies it and sends a paid notice. |
 
-Creator scope comes from the validated key or session, mapped to the
+Creator scope comes from the validated API token or session, mapped to the
 operator-provisioned creator. Never trust a caller-supplied creator id or
 project id as tenant proof. A `project_id` in a request only selects among the
 authenticated creator's projects; a missing, foreign, archived, or unknown
 project answers the same `404`.
 
-### Issue and store server keys
+### Issue and store API tokens
 
-In the console: **Setup → Server keys → Issue key**. A key is shown once and
-never again. Set it in your service as `HUMMINGBIRD_SERVER_KEY`. The server key
+In the console: **Setup → API tokens → Issue token**. An API token is shown once and
+never again. Set it in your service as `hummingbird_api_token`. The API token
 is only for your service's calls into Hummingbird:
 
 - Your service sends it as `Authorization: Bearer` on paid notices, claim-code
   calls, reads, and Usage API calls.
 
 It is not the credential Hummingbird sends when it calls your service. That
-credential is the endpoint secret on your creator endpoint (Setup → Your
-service). The platform generates the endpoint secret, shows it once, and sends
+credential is the service secret on your creator endpoint (Setup → Your
+service). The platform generates the service secret, shows it once, and sends
 it as `Authorization: Bearer` when it calls your service endpoint. The two
 secrets are separate, have different values, and neither substitutes for the
-other: the endpoint secret is not your server key.
+other: the service secret is not your API token.
 
-Revoking a key stops service at the next call; there is no grace period. Key
-management routes accept only the dashboard session cookie, never an API key,
-so a leaked API key cannot mint or revoke keys.
+Revoking an API token stops service at the next call; there is no grace period.
+API token management routes accept only the dashboard session cookie, never an API token,
+so a leaked API token cannot mint or revoke API tokens.
 
 ### Never log or expose
 
 Never log or cache:
 
-- creator API keys, `HUMMINGBIRD_SERVER_KEY`, or creator endpoint secrets;
+- API tokens, `hummingbird_api_token`, or creator service secrets;
 - access secrets from claim or ticket redemption;
 - use links or their `hb_use` query code;
 - claim codes;
@@ -718,15 +718,15 @@ The Creator API and Usage API share the platform origin listed in
 [Base URLs](#base-urls). Use the origin your setup was provisioned with. In
 development the dashboard proxies `/v1` and `/auth` to the local Creator API.
 
-Send the server key from Server keys as
-`Authorization: Bearer <server key>` on Creator API and Usage API calls unless
+Send the API token from API tokens as
+`Authorization: Bearer <API token>` on Creator API and Usage API calls unless
 a route says it takes the dashboard session cookie only.
 
 Start with these calls:
 
 ```bash
 export PLATFORM=https://flea-market-dashboard.onrender.com
-export KEY="$HUMMINGBIRD_SERVER_KEY"
+export KEY="$hummingbird_api_token"
 
 curl -s -X POST "$PLATFORM/v1/usage/hold" \
   -H "authorization: Bearer $KEY" \
@@ -769,15 +769,15 @@ Auth routes:
 | `GET /auth/me` | Session cookie | `{"creator_id":"<uuid>"}` | `401 unauthorized` when not signed in. |
 | `POST /auth/logout` | Session cookie | `204` and clears session | None. |
 
-Creator API keys authenticate headless creator services. The dashboard session
-cookie is for the creator's browser. Key-management routes require the session
+API tokens authenticate headless creator services. The dashboard session
+cookie is for the creator's browser. API token management routes require the session
 cookie only.
 
 ### 2. Create a project
 
 ```bash
 export PLATFORM=https://flea-market-dashboard.onrender.com
-export KEY="$HUMMINGBIRD_SERVER_KEY"
+export KEY="$hummingbird_api_token"
 
 curl -s -X POST "$PLATFORM/v1/projects" \
   -H "authorization: Bearer $KEY" \
@@ -987,11 +987,11 @@ curl -s -X PUT "$PLATFORM/v1/profile" \
 ### 4. Connect your service endpoint
 
 Your service is an HTTPS endpoint that answers the platform's availability
-check. It is scoped to a project. The endpoint secret is generated by the
+check. It is scoped to a project. The service secret is generated by the
 platform; you never type it. When you save a new endpoint, the platform probes
 it by sending `POST <endpoint>/v1/availability` with `product_ref: "probe"` and
-the new endpoint secret as `Authorization: Bearer`. A 401 or 403 answer fails
-with `422 endpoint_secret_rejected` and message `endpoint secret rejected`; any
+the new service secret as `Authorization: Bearer`. A 401 or 403 answer fails
+with `422 service_secret_rejected` and message `service secret rejected`; any
 other HTTP answer counts as reachable. No answer within the deadline fails with
 `422 endpoint_unreachable` and writes nothing.
 
@@ -1005,25 +1005,25 @@ curl -s -X POST "$PLATFORM/v1/connections" \
   }'
 ```
 
-Response `201 {"connection_id":"<uuid>","endpoint_secret":"<generated>"}`. The
-endpoint secret is shown only in this response; copy it into your service now
+Response `201 {"connection_id":"<uuid>","service_secret":"<generated>"}`. The
+service secret is shown only in this response; copy it into your service now
 because it will not be shown again. It is stored encrypted at rest and never
 returned by any read. Your service checks it as `Authorization: Bearer` on
-calls from the platform. It is not your account server key
-(`HUMMINGBIRD_SERVER_KEY`); the server key is only for your service's calls
+calls from the platform. It is not your account API token
+(`hummingbird_api_token`); the API token is only for your service's calls
 into Hummingbird.
 
 Use `PUT /v1/connections/:id` with `{project_id, endpoint_url}` to replace the
-URL. The stored endpoint secret stays and is never accepted in the body.
+URL. The stored service secret stays and is never accepted in the body.
 `POST /v1/connections/:id/secret?project_id=<project_id>` generates a new
-endpoint secret in place, returns the new secret once, and the old secret
+service secret in place, returns the new secret once, and the old secret
 stops being sent at once; no probe runs. The platform calls this endpoint with
-`Authorization: Bearer <endpoint secret>` and `X-Run-Id`.
+`Authorization: Bearer <service secret>` and `X-Run-Id`.
 
 `POST /v1/connections/:id/test?project_id=<project_id>` checks every call the
 platform makes for the project and writes nothing. It sends
 `POST <endpoint>/v1/availability` (using the active mode's `service_url`
-override when set) with the stored endpoint secret as `Authorization: Bearer`,
+override when set) with the stored service secret as `Authorization: Bearer`,
 `product_ref: "probe"`, and the active mode context in `mode`, `params` and the
 mode headers. When Provider checkout is enabled in a mode config with a
 `checkout_url`, it also sends a GET to that URL. Every call uses the creator
@@ -1037,8 +1037,8 @@ has `kind` (`availability` or `checkout`), `mode`, `passed`, `outcome`, a plain
   reason, and says the endpoint is reachable but the offer is not on sale.
 - No answer reports `not_answering`, with `cause` naming a timeout, DNS
   failure, connection failure, TLS failure, blocked host or unknown.
-- A 401 or 403 reports `endpoint_secret_rejected`. The diagnosis says the
-  creator service's `HUMMINGBIRD_ENDPOINT_SECRET` is unset or differs from the
+- A 401 or 403 reports `service_secret_rejected`. The diagnosis says the
+  creator service's `hummingbird_service_secret` is unset or differs from the
   saved secret, and how to make them match.
 - Other non-2xx answers report `wrong_status` with the code, for example 404
   for no availability route (check the endpoint URL path) or 5xx for a service
@@ -1054,7 +1054,7 @@ has `kind` (`availability` or `checkout`), `mode`, `passed`, `outcome`, a plain
 - When the service sent a readable message, the check carries it as
   `serviceMessage` in the console as `Service said: “…”`. The read is bounded
   to 16 KiB, HTML is reduced to text, JSON error fields are read, and query
-  values, the Authorization header, the endpoint secret and secret-looking
+  values, the Authorization header, the service secret and secret-looking
   values are removed.
 
 Failures are reported in `checks`, not as an HTTP error.
@@ -1198,7 +1198,7 @@ creator endpoint, and publish does not fetch it.
 
 Your service receives the payment webhook from your checkout page. Verify the
 signature against the raw request body and your checkout webhook secret, then
-post the paid notice with your server key.
+post the paid notice with your API token.
 
 Node.js handler sketch:
 
@@ -1221,7 +1221,7 @@ export async function handlePaymentWebhook(rawBody, signature) {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
+        authorization: `Bearer ${process.env.hummingbird_api_token}`,
       },
       body: JSON.stringify({
         checkout_key: checkout_nonce,
@@ -1272,7 +1272,7 @@ After the buyer redeems a claim, the response returns an `entitlement_id`, an
 link is how a buyer reaches your own service. For non-URL flows, the buyer can
 give your service the `entitlement_id` and `access_secret` directly. Your
 service never sends the access secret to the buyer-facing model. It uses the
-secret only on the server when calling the Usage API with your server key.
+secret only on the server when calling the Usage API with your API token.
 
 ### Serve the buyer's use link
 
@@ -1309,7 +1309,7 @@ Rules for the code:
   `Referrer-Policy: no-referrer` on the response, or redirect to your clean
   service URL after you read the code.
 - Never put the code in a URL sent to Hummingbird. The Usage API receives it
-  only in the JSON body of `hold`, authenticated with your server key.
+  only in the JSON body of `hold`, authenticated with your API token.
 - Reject a missing or empty `hb_use` before calling the Usage API, for example
   with HTTP 400.
 
@@ -1390,7 +1390,7 @@ export async function handleUse(request, response) {
 
   const headers = {
     'content-type': 'application/json',
-    authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
+    authorization: `Bearer ${process.env.hummingbird_api_token}`,
   };
   const holdResponse = await fetch(`${PLATFORM}/v1/usage/hold`, {
     method: 'POST',
@@ -1497,7 +1497,7 @@ release the hold if work never started:
 const base = 'https://flea-market-dashboard.onrender.com';
 const headers = {
   'content-type': 'application/json',
-  authorization: `Bearer ${process.env.HUMMINGBIRD_SERVER_KEY}`,
+  authorization: `Bearer ${process.env.hummingbird_api_token}`,
 };
 
 const hold = await fetch(`${base}/v1/usage/hold`, {
@@ -1564,16 +1564,16 @@ exact response fields and timeout rules.
 
 When the platform calls your service endpoint, it sends:
 
-- `Authorization: Bearer <endpoint secret generated for the connection>`;
+- `Authorization: Bearer <service secret generated for the connection>`;
 - `X-Hummingbird-Mode: sandbox | live` and `X-Hummingbird-Params: <JSON>`; the same `mode` and `params` are in every JSON body, so one endpoint can branch test and real;
 - `X-Run-Id` when a run id is available;
 - `Content-Type: application/json`;
 - a 5 second deadline and a 16 KiB response cap.
 
-The endpoint secret is generated by Hummingbird when you add the endpoint or
-regenerate it, shown once, and separate from your account server key
-(`HUMMINGBIRD_SERVER_KEY`). Your service checks the endpoint secret on calls
-from Hummingbird; you send the server key the other way on calls into
+The service secret is generated by Hummingbird when you add the endpoint or
+regenerate it, shown once, and separate from your account API token
+(`hummingbird_api_token`). Your service checks the service secret on calls
+from Hummingbird; you send the API token the other way on calls into
 Hummingbird.
 
 The endpoint must be HTTPS on a public host. Private and loopback addresses are
@@ -1601,26 +1601,26 @@ remain only for orders already in `pending_confirmation`.
 ### Endpoint errors and remedies
 
 - Any HTTP answer other than 401 or 403 proves reachability on save; a 401 or
-  403 returns `422 endpoint_secret_rejected` with message `endpoint secret
+  403 returns `422 service_secret_rejected` with message `service secret
   rejected`, and a timeout or connection failure returns `422 endpoint_unreachable`.
   Both write nothing. Check the public HTTPS URL, TLS certificate, endpoint
   secret, and wake a sleeping staging service.
 - Test reports each call as its own check; a failed check does not make the
   route fail. Each failed check shows a plain diagnosis and what to do, plus
   the service's own words when readable. Availability 401/403 means the saved
-  secret and the service's `HUMMINGBIRD_ENDPOINT_SECRET` differ; 404 means no
+  secret and the service's `hummingbird_service_secret` differ; 404 means no
   availability route at that URL; 5xx means a service error; `invalid_response`
   means the body is not an availability answer; `not_answering` names the cause
   when known. Checkout 404 means no checkout page at that URL; 401/403 means the
   page refused a public visit; 5xx means a service error. A checkout 4xx that
   asks for the order's details counts as reachable, because a plain GET is not
-  a real order. Save refuses only a rejected endpoint secret or no answer and
+  a real order. Save refuses only a rejected service secret or no answer and
   does not check availability, other statuses, or checkout URLs.
 - A response larger than 16 KiB or slower than 5 seconds fails the call. Keep
   the answer small and answer quickly.
 - Return valid JSON with `available`. Any invalid body makes the offer
   unavailable with `the seller's service is not answering`.
-- Do not log the endpoint secret or full request bodies.
+- Do not log the service secret or full request bodies.
 
 ## Paid notice
 
@@ -1646,7 +1646,7 @@ Request (strict; no extra fields):
 }
 ```
 
-Auth: `Authorization: Bearer <server key>` from the creator service, or the
+Auth: `Authorization: Bearer <API token>` from the creator service, or the
 dashboard session cookie for a resend. Response:
 
 ```json
@@ -1662,9 +1662,9 @@ or `{"outcome":"duplicate"}` for a repeated notice. Outcomes:
 | `400 invalid_request` | Bad body or invalid values | Send positive integer minor units and three uppercase currency letters from the payment event. |
 | `409 conflict` | Order mode does not match the supplied `mode` | Read the order's mode and send the same mode it was created with. |
 | `403 forbidden` | Checkout key does not match | Use `custom_data.checkout_nonce` from the same handoff. Never reuse a key across orders. |
-| `404 not_found` | Order id unknown to this creator or malformed | Check the order id and that the server key belongs to the same tenant. |
+| `404 not_found` | Order id unknown to this creator or malformed | Check the order id and that the API token belongs to the same tenant. |
 | `409 conflict` | Order is not pending, the payment window has closed, or the notice is later than `payment_due_at` | Message `the payment window has closed` for a late notice or an expired order. Read `GET /v1/orders/:id`; an expired or closed order needs a refund or a new purchase, not a retry loop. |
-| `401 unauthorized` | Missing or revoked key | Check `HUMMINGBIRD_SERVER_KEY`. |
+| `401 unauthorized` | Missing or revoked API token | Check `hummingbird_api_token`. |
 | `503 unavailable` | Temporary failure | Retry with the same values; the order remains pending. |
 
 A browser redirect or buyer claim never marks an order paid.
@@ -1675,14 +1675,14 @@ For a checkout webhook:
 2. Verify the signature with your checkout webhook secret, then read the
    order id, checkout key, amount, and currency from the event.
 3. POST those values to `/v1/orders/<order id>/paid-notice` with
-   `HUMMINGBIRD_SERVER_KEY` as the bearer.
+   `hummingbird_api_token` as the bearer.
 4. Treat `{"outcome":"paid"}` and `{"outcome":"duplicate"}` as success. Retry
    any other answer; the order stays pending.
 
 Direct HTTP example:
 
 ```ts
-const { HUMMINGBIRD_SERVER_KEY } = process.env;
+const { hummingbird_api_token } = process.env;
 
 export async function notifyPaid(event) {
   const custom = event.custom_data;
@@ -1692,7 +1692,7 @@ export async function notifyPaid(event) {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${HUMMINGBIRD_SERVER_KEY}`,
+        authorization: `Bearer ${hummingbird_api_token}`,
       },
       body: JSON.stringify({
         checkout_key: custom.checkout_nonce,
@@ -1711,7 +1711,7 @@ export async function notifyPaid(event) {
 ## Usage API and budget ledger
 
 The Usage API is a separate deployable reachable at the same public origin.
-It requires `Authorization: Bearer <server key>`. It writes the append-only
+It requires `Authorization: Bearer <API token>`. It writes the append-only
 PostgreSQL ledger and enforces no-overspend atomically. Its hard budget is
 250 ms; past that it denies and fails closed. Never cache a hold decision.
 Creator-side order, entitlement, and claim reads are in
@@ -1792,7 +1792,7 @@ knowing `entitlement_id`. Pass `entitlement_id` too when you have it.
   revoked code alone returns `403` because revocation purges its stored hash.
   Do not treat a denied decision as an error response; refuse the work.
 - A malformed body, including invalid `units` or `ttl_seconds`, returns
-  `400 invalid_request`; missing or revoked key returns `401 unauthorized`; a
+  `400 invalid_request`; a missing or revoked API token returns `401 unauthorized`; a
   ledger timeout or unavailable store answers `503` or `500` and must be
   treated as denial.
 - Retry a timed-out hold with the same `idempotency_key` and the same body; the
@@ -1838,7 +1838,7 @@ itself and returns its unused units.
 
 ### Balance
 
-`GET /v1/entitlements/:id/balance` on the Usage API (Bearer server key) returns:
+`GET /v1/entitlements/:id/balance` on the Usage API (Bearer API token) returns:
 
 ```json
 { "remaining": 99, "held": 0, "state": "active" }
@@ -1846,7 +1846,7 @@ itself and returns its unused units.
 
 `state` is `active`, `exhausted`, `expired`, or `revoked`. The Creator API also
 has `GET /v1/entitlements/:id/balance?project_id=<project_id>` for the console
-and creator reads; it accepts either a key or session and checks project scope.
+and creator reads; it accepts either an API token or session and checks project scope.
 See [Orders, entitlements, and claims API](#orders-entitlements-and-claims-api).
 
 ### Usage errors and remedies
@@ -1855,7 +1855,7 @@ See [Orders, entitlements, and claims API](#orders-entitlements-and-claims-api).
 | --- | --- | --- |
 | `200` | `decision: "denied"` | Refuse the work. Read `remaining` and ask the buyer to purchase or wait for held units to settle or expire. |
 | `400` | `invalid_request` | Send UUID ids, non-empty operation/key, positive integer `units`, and `ttl_seconds` 1-3600. |
-| `401` | `unauthorized` | Use the creator server key as Bearer. |
+| `401` | `unauthorized` | Use the creator API token as Bearer. |
 | `403` | `forbidden` | Check the access secret, entitlement ownership, and that `operation` exists in the purchased plan version. |
 | `404` | `not_found` | Check entitlement id and that it belongs to this creator. |
 | `409` | `conflict` | The idempotency key was reused with a different body, or the hold is expired or already settled/released. Read balance; start a new hold with a new key if the buyer still has budget. |
@@ -1980,7 +1980,7 @@ Errors and remedies:
 | Status | Meaning | Remedy |
 | --- | --- | --- |
 | `400 invalid_request` | Key outside 8-128 printable ASCII, bad project id, bad `payment_code`, channel or amount, or strict body has extra fields | Fix the body; remove extra fields. |
-| `401 unauthorized` | Missing or revoked server key or session | Check auth. |
+| `401 unauthorized` | Missing or revoked API token or session | Check auth. |
 | `404 not_found` | Item missing, foreign, archived, or not on sale; path id not a UUID | Use the published item's UUID in the item's project and make sure the derived on-sale check passes. |
 | `409 conflict` | Same idempotency key was already spent or expired, or item state changed | Use a fresh key for a new sale; for an old sale look up the order or claim. |
 
@@ -1989,7 +1989,7 @@ A retry with the same idempotency key returns the stored result.
 ### Item integration links
 
 An item-scoped integration link lets an outside system record Direct sale
-sales for one item without a creator API key. Create, list and revoke links
+sales for one item without an API token. Create, list and revoke links
 with creator auth:
 
 - `POST /v1/items/:id/integration-links` with strict `{project_id}` returns
@@ -2016,14 +2016,14 @@ The outside system calls the link as a public endpoint:
 
 `POST /v1/public/integrations/:token/claim-code` takes this strict body (no
 `project_id` or item id) and returns only `{claim_code}`. The token alone
-selects the creator, project and item, so send no server key and give the link
+selects the creator, project and item, so send no API token and give the link
 only to the system that needs it. Retry keys are namespaced by the link id, so
 the same key through a link and through the creator API are different sales.
 Unknown, malformed and revoked links all answer the generic
 `404 {"code":"not_found","message":"integration link not found"}`. The route
 is limited to 60 requests per minute per client IP and answers `Cache-Control:
 no-store` and `Referrer-Policy: no-referrer`. Revoke a link as soon as the
-outside system should stop; calling the link needs no server key, while
+outside system should stop; calling the link needs no API token, while
 revoking it needs creator auth.
 
 ### Console button and API choice
@@ -2041,7 +2041,7 @@ item and project ids, the creator-auth `POST /v1/items/{id}/claim-code` route,
 the public item route, and the item's integration links. **New integration
 link** creates one link, shows it once with Copy, and lists each link's short
 id, creation or revocation date and **Revoke** control. The link is a
-capability for that one item, not a creator API key.
+capability for that one item, not an API token.
 
 Use a **claim code** when you will send the buyer one code directly (for
 example in a chat or invoice) and the buyer will redeem it on `/redeem`, on
@@ -2079,8 +2079,8 @@ in the URL.
 ## Orders, entitlements, and claims API
 
 These creator routes return the orders, entitlements, claims, and activity
-that the console shows. Every route accepts `Authorization: Bearer <server
-key>` or the dashboard session cookie. Project-scoped routes require a
+that the console shows. Every route accepts `Authorization: Bearer <API
+token>` or the dashboard session cookie. Project-scoped routes require a
 `project_id` query parameter; list routes accept `limit` 1-100 (default 50).
 A missing, foreign, or unknown project or entity answers `404 not_found`; a
 missing or malformed `project_id` or `limit` query parameter answers `400
@@ -2278,7 +2278,7 @@ address) or `{"email":null}` for the creator account. `PUT /v1/notifications`
 with `{"email":"owner@example.com"}` or `{"email":null}` sets or clears the
 creator account email used for alerts and returns the same masked form, never
 the stored address. `PUT` returns `400 invalid_request` for a bad email; both
-routes return `401 unauthorized` without a creator session or key. This is not
+routes return `401 unauthorized` without a creator session or API token. This is not
 a buyer email list and is not used for buyer recovery.
 
 ### Errors and remedies
@@ -2286,7 +2286,7 @@ a buyer email list and is not used for buyer recovery.
 | Status | Code | When | Remedy |
 | --- | --- | --- | --- |
 | `400` | `invalid_request` | Missing or malformed `project_id`, `limit`, path id, or body. | Send a UUID `project_id`, `limit` 1-100, and the exact query or body shape. |
-| `401` | `unauthorized` | Missing, malformed, or revoked key or session. | Check `Authorization: Bearer` or sign in again. |
+| `401` | `unauthorized` | Missing, malformed, or revoked API token or session. | Check `Authorization: Bearer` or sign in again. |
 | `404` | `not_found` | Project missing or foreign; order, entitlement, claim, or balance unknown or outside the project; malformed path UUID. | Verify the id and project under the same creator; re-read the list. |
 | `500` | `misconfigured` | Server configuration or unexpected failure. | Treat as fail closed; report the `request_id` to the operator. |
 | `503` | `unavailable` | Store temporarily unavailable or feature unavailable. | Retry with backoff; reads are safe to retry. |
@@ -2294,8 +2294,8 @@ a buyer email list and is not used for buyer recovery.
 ## API reference
 
 Every path is relative to the environment base URL. JSON request and response
-bodies are UTF-8. Creator routes accept either `Authorization: Bearer <server
-key>` or the dashboard session cookie unless stated. Public routes require no
+bodies are UTF-8. Creator routes accept either `Authorization: Bearer <API
+token>` or the dashboard session cookie unless stated. Public routes require no
 auth except where they require a purchase cookie, recovery session Bearer, or
 ticket token. Errors use the envelope described in
 [Errors and remedies](#errors-and-remedies).
@@ -2315,12 +2315,12 @@ Error responses have `code`, `message`, and `request_id`:
 | Status | Typical code | Meaning | Remedy |
 | --- | --- | --- | --- |
 | `400` | `invalid_request` | Body failed validation, strict route saw extra fields, or invalid transition input. | Read `message`, match the schema, use minor-unit integers and three-letter uppercase currency. Do not send extra fields to strict routes. |
-| `401` | `unauthorized` | Missing, malformed, or revoked key or session. | Recheck `Authorization: Bearer` or sign-in cookie; issue a new server key in the console if revoked. |
-| `403` | `forbidden` | Cross-origin unsafe request, wrong checkout key, bad access secret, unknown operation, or session-only route called with a key. | Use same-origin browser calls, the correct checkout key, valid access secret and operation, or the dashboard session for key management. |
+| `401` | `unauthorized` | Missing, malformed, or revoked API token or session. | Recheck `Authorization: Bearer` or sign-in cookie; issue a new API token in the console if revoked. |
+| `403` | `forbidden` | Cross-origin unsafe request, wrong checkout key, bad access secret, unknown operation, or session-only route called with an API token. | Use same-origin browser calls, the correct checkout key, valid access secret and operation, or the dashboard session for API token management. |
 | `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket/integration link/claim is unknown, revoked, spent or redeemed (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
 | `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, hold already closed, duplicate service path or name, deleting a service with linked offers, or deleting a plan that offers or stored records still reference. Service-plan refusals use `over_live_slots`, `service_plan_restricted` or `sandbox_limit` with a reason and fix link where applicable. | Read current state; reuse the same idempotency key when retrying the original operation; follow the plan fix link to upgrade. |
-| `422` | `endpoint_unreachable` | Creator endpoint did not answer the save-time probe within the deadline. | Check HTTPS public host, DNS/TLS, route and endpoint secret; wake a sleeping staging service; then retry save. For Test, read the failed check in `checks`. |
-| `422` | `endpoint_secret_rejected` | Creator endpoint answered the save-time probe with 401 or 403. | Copy the current endpoint secret from Setup → Your service into the service (Regenerate if lost), then retry save. For Test, read the failed check in `checks`. |
+| `422` | `endpoint_unreachable` | Creator endpoint did not answer the save-time probe within the deadline. | Check HTTPS public host, DNS/TLS, route and service secret; wake a sleeping staging service; then retry save. For Test, read the failed check in `checks`. |
+| `422` | `service_secret_rejected` | Creator endpoint answered the save-time probe with 401 or 403. | Copy the current service secret from Setup → Your service into the service (Regenerate if lost), then retry save. For Test, read the failed check in `checks`. |
 | `429` | `rate_limited` | Public claim preview, ticket or integration-link route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
 | `500` | `misconfigured` | Server configuration or unexpected internal failure. | Treat as fail closed; retry only after backoff for transient paths, and report the `request_id` to the operator. |
 | `503` | `unavailable` | Dependency unavailable, ledger timeout, or feature disabled in this build. | Retry idempotently; for usage and endpoint calls fail closed. |
@@ -2337,15 +2337,15 @@ of `GET /auth/providers`, `GET /auth/login/<provider>`, `GET /auth/login`,
 Auth routes return no-store headers. A sign-in callback exchange never logs the
 authorization code or state.
 
-### Server keys
+### API tokens
 
-Session cookie only; a creator API key cannot call these routes.
+Session cookie only; an API token cannot call these routes.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
-| `GET /v1/keys` | None | `{"keys":[{"id","created_at","revoked_at"}]}`, secrets never shown | `401` without session; sign in. |
-| `POST /v1/keys` | No body | `201 {"key_id","api_key"}`, shown once | `401` without session. Store the secret securely; it is not recoverable. |
-| `DELETE /v1/keys/:keyId` | None | `204` | `404` unknown/foreign/malformed id; `401` without session. Revocation takes effect on the next call. |
+| `GET /v1/api-tokens` | None | `{"api_tokens":[{"id","created_at","revoked_at"}]}`, secrets never shown | `401` without session; sign in. |
+| `POST /v1/api-tokens` | No body | `201 {"token_id","api_token"}`, shown once | `401` without session. Store the secret securely; it is not recoverable. |
+| `DELETE /v1/api-tokens/:tokenId` | None | `204` | `404` unknown/foreign/malformed id; `401` without session. Revocation takes effect on the next call. |
 
 ### Projects and offer options
 
@@ -2490,9 +2490,9 @@ carry `project_id` in the body. `GET` returns:
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
 | `GET /v1/connections?project_id=` | Query `project_id` | creator and endpoint list above | `404` project. |
-| `POST /v1/connections` | `{project_id, endpoint_url}` | `201 {connection_id, endpoint_secret}` (secret shown once) | `400` URL; `404` project; `422 endpoint_unreachable` no answer; `422 endpoint_secret_rejected` 401/403; nothing written. |
-| `PUT /v1/connections/:id` | `{project_id, endpoint_url}` | `200 {connection_id}` | `400`, `404`; `422 endpoint_unreachable` or `endpoint_secret_rejected`, nothing written. Replaces the URL; the stored endpoint secret stays. |
-| `POST /v1/connections/:id/secret?project_id=` | Query `project_id` | `200 {connection_id, endpoint_secret}` (new secret shown once) | `404` unknown or foreign endpoint; no probe. Replaces the stored endpoint secret in place; the old one stops being sent at once. |
+| `POST /v1/connections` | `{project_id, endpoint_url}` | `201 {connection_id, service_secret}` (secret shown once) | `400` URL; `404` project; `422 endpoint_unreachable` no answer; `422 service_secret_rejected` 401/403; nothing written. |
+| `PUT /v1/connections/:id` | `{project_id, endpoint_url}` | `200 {connection_id}` | `400`, `404`; `422 endpoint_unreachable` or `service_secret_rejected`, nothing written. Replaces the URL; the stored service secret stays. |
+| `POST /v1/connections/:id/secret?project_id=` | Query `project_id` | `200 {connection_id, service_secret}` (new secret shown once) | `404` unknown or foreign endpoint; no probe. Replaces the stored service secret in place; the old one stops being sent at once. |
 | `DELETE /v1/connections/:id?project_id=` | Query `project_id` | `200` removal result | `404`; `409` with `item_slugs` while items reference it. Repoint items first. |
 | `POST /v1/connections/:id/test?project_id=` | Query `project_id` | `200 {"checks":[EndpointTestCheck]}` (one check per availability and enabled Provider checkout call) | `404`; `503` unavailable. Failures are reported in `checks`, not as a route error. Nothing is written. |
 
@@ -2567,7 +2567,7 @@ No auth for request/verify; Bearer recovery session for orders/handle.
 
 ### Usage API endpoints
 
-All require `Authorization: Bearer <creator server key>` and are served from the
+All require `Authorization: Bearer <creator API token>` and are served from the
 public origin under `/v1/usage/*` and `/v1/entitlements/*`. See
 [Usage API and budget ledger](#usage-api-and-budget-ledger) for full request
 and response detail.
@@ -2586,11 +2586,11 @@ Enabled only when `OPERATOR_TOKEN` is set. Require `Authorization: Bearer
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /v1/operator/creators` | Provision a creator from `{issuer, subject, email?}`; returns `{creator_id, user_id, api_key}` once. |
+| `POST /v1/operator/creators` | Provision a creator from `{issuer, subject, email?}`; returns `{creator_id, user_id, api_token}` once. |
 | `PUT /v1/operator/creators/:creatorId/verified-email` | Set or change the creator's verified email; `204`. |
-| `POST /v1/operator/creators/:creatorId/keys` | Issue a creator key; `201 {key_id, api_key}` once. |
+| `POST /v1/operator/creators/:creatorId/api-tokens` | Issue an API token; `201 {token_id, api_token}` once. |
 | `POST /v1/operator/creators/:creatorId/endpoint` | Attach a creator endpoint for a project; `201 {connection_id}`. |
-| `DELETE /v1/operator/creators/:creatorId/keys/:keyId` | Revoke a creator key; `204`. |
+| `DELETE /v1/operator/creators/:creatorId/api-tokens/:tokenId` | Revoke an API token; `204`. |
 | `POST /v1/operator/entitlements/:entitlementId/revoke` | Revoke an entitlement; `204`. |
 | `GET /v1/operator/requests` | List verification/support requests for the operator page. |
 | `POST /v1/operator/orders/:orderId/support-handle` | Issue a fresh purchase handle for a paid unredeemed order with `{reason}`; `201 {purchase_handle}`. Audited. |
@@ -2636,7 +2636,7 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
 - Overspend is the primary failure to prevent. Usage holds blocks and reserves
   atomically in PostgreSQL, expires holds, and fails closed on timeout,
   unavailable storage, or bad configuration. Never treat a timeout as allowed.
-- Tenant scope comes from the validated API key or verified sign-in session
+- Tenant scope comes from the validated API token or verified sign-in session
   mapped to an operator-provisioned creator. A caller-supplied creator id is
   never trusted. Foreign resources are reported as generic `404`.
 - The ledger is append-only. Settles and releases are idempotent; hold
@@ -2658,11 +2658,11 @@ wrong operator token; `404` unknown/malformed ids; `400` invalid body.
   integration link is shown once, is scoped to one item, and is revoked from
   the item's offer page or its revoke route.
 - Payment credentials never reach Hummingbird. The creator service verifies its
-  payment webhook and authenticates the paid notice with its server key.
+  payment webhook and authenticates the paid notice with its API token.
 - Checkout email is optional and used only for disclosed purchase recovery;
   it is deleted within 30 days after checkout.
 - Log lines are JSON, one event per line, and drop secret-shaped fields and
-  values shaped like a use-link query (`hb_use=`). Do not log API keys, access
+  values shaped like a use-link query (`hb_use=`). Do not log API tokens, access
   secrets, claim codes, payment keys, webhook secrets, OIDC secrets,
   passwords, tokens, authorization headers, emails, ticket links or tokens,
   integration links or tokens, use links or `hb_use` codes, or recovery data. Use `run_id` and entity ids to
@@ -2686,14 +2686,14 @@ paths to the staging fleet.
    Checkout URL, Direct sale, or both), and Go live if buyers should pay. Use
    the Sandbox / Live env picker beside the console brand to show sandbox or
    live projects and orders; it changes no project or order.
-3. **Issue a server key.** Setup → Server keys → Issue key. Put it in your test
-   service as `HUMMINGBIRD_SERVER_KEY`; never commit it or paste it into logs.
-   This key is only for your service's calls into Hummingbird.
+3. **Issue an API token.** Setup → API tokens → Issue token. Put it in your test
+   service as `hummingbird_api_token`; never commit it or paste it into logs.
+   This API token is only for your service's calls into Hummingbird.
 4. **Configure your test service endpoint.** Setup → Your service → Add
-   endpoint with a public HTTPS URL, then click Generate and copy the endpoint
-   secret shown once into your test service. The platform sends that endpoint
+   endpoint with a public HTTPS URL, then click Generate and copy the service
+   secret shown once into your test service. The platform sends that service
    secret as `Authorization: Bearer` when it calls your service; it is not the
-   server key. Use the console Test action or
+   API token. Use the console Test action or
    `POST /v1/connections/:id/test`; it reports each availability and enabled
    checkout URL call as passed or failed. A local service needs a tunnel or the
    development allowlist in a local stack.
@@ -2737,12 +2737,12 @@ production use different databases and keys.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `401 unauthorized` on a creator route | Missing, malformed, or revoked key; key-management route called with API key; expired session. | Check `Authorization: Bearer`; sign in for `/v1/keys`; issue a new key if revoked. |
+| `401 unauthorized` on a creator route | Missing, malformed, or revoked API token; API token management route called with an API token; expired session. | Check `Authorization: Bearer`; sign in for `/v1/api-tokens`; issue a new API token if revoked. |
 | `403 forbidden` with `checkout_key does not match` | Paid notice used the wrong handoff's nonce. | Read `custom_data.checkout_nonce` from the same checkout URL; do not reuse across orders. |
 | `404` on a project, item, claim, or order | Wrong id, foreign tenant, archived project, or generic refusal for an unknown/spent ticket. | Confirm the project and id under the same tenant; use `link_id` for `/buy/*`; re-read lists. |
 | `422 endpoint_unreachable` | URL is not public HTTPS, timeout over 5s, service asleep, wrong route, local host in production. | Wake staging, check TLS/firewall/path, answer quickly at `/v1/availability`; retry save. Test reports a failed check instead of `422`. |
-| `422 endpoint_secret_rejected` | The creator service answered `POST /v1/availability` with 401 or 403, rejecting the endpoint secret. | Copy the current endpoint secret from Setup → Your service into the service (Regenerate if lost), then retry save. Test reports `endpoint_secret_rejected` in `checks`. |
-| Test shows `Endpoint secret rejected (401)` or `(403)` | The creator service did not accept the stored endpoint secret. | Copy the current endpoint secret from Setup → Your service into the service (Regenerate if lost), then click Test. Save also refuses this answer as `endpoint secret rejected`. |
+| `422 service_secret_rejected` | The creator service answered `POST /v1/availability` with 401 or 403, rejecting the service secret. | Copy the current service secret from Setup → Your service into the service (Regenerate if lost), then retry save. Test reports `service_secret_rejected` in `checks`. |
+| Test shows `Service secret rejected (401)` or `(403)` | The creator service did not accept the stored service secret. | Copy the current service secret from Setup → Your service into the service (Regenerate if lost), then click Test. Save also refuses this answer as `service secret rejected`. |
 | Test shows `Wrong status 404 — no availability route` | The endpoint path has no `POST /v1/availability` route. | Fix the Creator endpoint URL or the service route, then click Test. |
 | Buyer paid but order still pending | Payment webhook not delivered, signature not verified, or paid notice not sent or rejected. | Check creator service logs and the paid notice response; inspect `GET /v1/orders/:id`; resend a valid paid notice inside the 30-minute window. A browser redirect is not enough. |
 | Order `expired` | The buyer did not pay within the 30-minute payment window. | The order is closed; the buyer can buy again. A late paid notice answers `409`; refund through the checkout page. |

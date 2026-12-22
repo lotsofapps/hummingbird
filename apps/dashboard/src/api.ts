@@ -16,9 +16,9 @@ import type {
   CreatedIntegrationLink,
   CreateProjectServiceRequest,
   CreatorEndpointSavedView,
-  CreatorEndpointSecretView,
+  CreatorServiceSecretView,
   EndpointTestView,
-  CreatorKeysView,
+  ApiTokensView,
   EntitlementView,
   ItemDetailView,
   IntegrationLinksView,
@@ -156,12 +156,12 @@ export const api = {
       `/v1/projects/${encodeURIComponent(id)}/demote`,
     ),
 
-  /** Creator API keys are creator-wide; a key value is shown only at issue. */
-  listCreatorKeys: () => request<CreatorKeysView>('GET', '/v1/keys'),
-  issueCreatorKey: () =>
-    request<{ key_id: string; api_key: string }>('POST', '/v1/keys'),
-  revokeCreatorKey: (keyId: string) =>
-    request<void>('DELETE', `/v1/keys/${encodeURIComponent(keyId)}`),
+  /** API tokens are creator-wide; a token value is shown only at issue. */
+  listApiTokens: () => request<ApiTokensView>('GET', '/v1/api-tokens'),
+  issueApiToken: () =>
+    request<{ token_id: string; api_token: string }>('POST', '/v1/api-tokens'),
+  revokeApiToken: (tokenId: string) =>
+    request<void>('DELETE', `/v1/api-tokens/${encodeURIComponent(tokenId)}`),
   createProject: (input: CreateProjectRequest) =>
     request<ProjectView>('POST', '/v1/projects', input),
   renameProject: (id: string, input: RenameProjectRequest) =>
@@ -307,7 +307,7 @@ export const api = {
   listConnections: (projectId: string) =>
     request<ConnectionsView>('GET', `/v1/connections?project_id=${projectId}`),
   /**
-   * A create generates the endpoint secret and returns it once; a replace
+   * A create generates the service secret and returns it once; a replace
    * keeps the stored secret and returns none.
    */
   saveCreatorEndpoint: (input: {
@@ -315,7 +315,7 @@ export const api = {
     projectId: string;
     endpointUrl: string;
   }) =>
-    request<CreatorEndpointSavedView | CreatorEndpointSecretView>(
+    request<CreatorEndpointSavedView | CreatorServiceSecretView>(
       input.id ? 'PUT' : 'POST',
       input.id
         ? `/v1/connections/${encodeURIComponent(input.id)}`
@@ -325,9 +325,9 @@ export const api = {
         endpoint_url: input.endpointUrl,
       },
     ),
-  /** Replace the stored endpoint secret in place and return the new one once. */
-  regenerateCreatorEndpointSecret: (projectId: string, id: string) =>
-    request<CreatorEndpointSecretView>(
+  /** Replace the stored service secret in place and return the new one once. */
+  regenerateCreatorServiceSecret: (projectId: string, id: string) =>
+    request<CreatorServiceSecretView>(
       'POST',
       `/v1/connections/${encodeURIComponent(id)}/secret?project_id=${encodeURIComponent(projectId)}`,
     ),

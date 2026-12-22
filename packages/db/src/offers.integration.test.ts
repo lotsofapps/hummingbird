@@ -7,7 +7,7 @@ import {
   PlanInUseError,
   createOfferUseCases,
 } from '@hummingbird/application/offers';
-import { PostgresCreatorKeyReader, hashCreatorKey } from './auth.js';
+import { PostgresApiTokenReader, hashApiToken } from './auth.js';
 import { PostgresConnectionStore } from './connections.js';
 import { PostgresOfferStore } from './offers.js';
 import { applyMigrations } from './migrate.js';
@@ -16,7 +16,7 @@ const databaseUrl = process.env.DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;
 const pool = new Pool({ connectionString: databaseUrl });
 const store = new PostgresOfferStore(pool);
-const keys = new PostgresCreatorKeyReader(pool);
+const keys = new PostgresApiTokenReader(pool);
 let creatorId = '';
 let projectId = '';
 let creatorConnectionId = '';
@@ -173,7 +173,7 @@ suite('Postgres offer store', () => {
     const provisioned = await store.provisionCreator({
       issuer: 'https://issuer.example',
       subject: 'subject-1',
-      keyHash: hashCreatorKey('raw-key'),
+      tokenHash: hashApiToken('raw-key'),
       actorId: 'operator-1',
       now,
     });
@@ -194,7 +194,7 @@ suite('Postgres offer store', () => {
       [provisioned.creatorId, provisioned.userId],
     );
     expect(provisioningAudit.rowCount).toBe(1);
-    expect(await keys.findActiveCreatorKey(hashCreatorKey('raw-key'))).toBe(
+    expect(await keys.findActiveApiToken(hashApiToken('raw-key'))).toBe(
       provisioned.creatorId,
     );
 
@@ -202,7 +202,7 @@ suite('Postgres offer store', () => {
       store.provisionCreator({
         issuer: 'https://issuer.example',
         subject: 'subject-1',
-        keyHash: hashCreatorKey('another-key'),
+        tokenHash: hashApiToken('another-key'),
         actorId: 'operator-1',
         now,
       }),
@@ -214,7 +214,7 @@ suite('Postgres offer store', () => {
       store.provisionCreator({
         issuer: 'https://issuer.example',
         subject: 'concurrent-subject',
-        keyHash: hashCreatorKey(key),
+        tokenHash: hashApiToken(key),
         actorId: 'operator-1',
         now,
       });
@@ -242,7 +242,7 @@ suite('Postgres offer store', () => {
       issuer: 'https://issuer.example',
       subject: 'subject-with-email',
       emailKey: 'owner@example.com',
-      keyHash: hashCreatorKey('email-key'),
+      tokenHash: hashApiToken('email-key'),
       actorId: 'operator-1',
       now,
     });
@@ -260,7 +260,7 @@ suite('Postgres offer store', () => {
         issuer: 'https://issuer.example',
         subject: 'subject-with-email-create',
         emailKey: 'owner@example.com',
-        keyHash: hashCreatorKey('email-key-create'),
+        tokenHash: hashApiToken('email-key-create'),
         actorId: 'operator-1',
         now,
       }),
@@ -351,10 +351,10 @@ suite('Postgres offer store', () => {
     ).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('issues and revokes creator keys', async () => {
-    const issued = await store.issueCreatorKey({
+  it('issues and revokes API tokens', async () => {
+    const issued = await store.issueApiToken({
       creatorId,
-      keyHash: hashCreatorKey('second-key'),
+      tokenHash: hashApiToken('second-key'),
       now,
       audit: {
         ...audit('creator_key_issued', 'creator_key', creatorId),
@@ -362,79 +362,81 @@ suite('Postgres offer store', () => {
         actorId: 'operator-1',
       },
     });
-    expect(await keys.findActiveCreatorKey(hashCreatorKey('second-key'))).toBe(
+    expect(await keys.findActiveApiToken(hashApiToken('second-key'))).toBe(
       creatorId,
     );
     await expect(
-      store.issueCreatorKey({
+      store.issueApiToken({
         creatorId: '00000000-0000-0000-0000-000000000000',
-        keyHash: hashCreatorKey('unknown-key'),
+        tokenHash: hashApiToken('unknown-key'),
         now,
         audit: audit('creator_key_issued', 'creator_key', 'unknown'),
       }),
     ).rejects.toMatchObject({ code: 'not_found' });
 
     expect(
-      await store.revokeCreatorKey({
+      await store.revokeApiToken({
         creatorId,
-        keyId: issued.keyId,
+        tokenId: issued.tokenId,
         now,
         audit: {
-          ...audit('creator_key_revoked', 'creator_key', issued.keyId),
+          ...audit('creator_key_revoked', 'creator_key', issued.tokenId),
           actorType: 'operator',
           actorId: 'operator-1',
         },
       }),
     ).toBe(true);
     expect(
-      await keys.findActiveCreatorKey(hashCreatorKey('second-key')),
+      await keys.findActiveApiToken(hashApiToken('second-key')),
     ).toBeNull();
     expect(
-      await store.revokeCreatorKey({
+      await store.revokeApiToken({
         creatorId,
-        keyId: issued.keyId,
+        tokenId: issued.tokenId,
         now,
-        audit: audit('creator_key_revoked', 'creator_key', issued.keyId),
+        audit: audit('creator_key_revoked', 'creator_key', issued.tokenId),
       }),
     ).toBe(false);
   });
 
-  it('lists only the creator’s keys, by id and without a secret', async () => {
-    const active = await store.issueCreatorKey({
+  it('lists only the creator’s API tokens, by id and without a secret', async () => {
+    const active = await store.issueApiToken({
       creatorId,
-      keyHash: hashCreatorKey('active-key'),
+      tokenHash: hashApiToken('active-key'),
       now,
       audit: audit('creator_key_issued', 'creator_key', creatorId),
     });
-    const revoked = await store.issueCreatorKey({
+    const revoked = await store.issueApiToken({
       creatorId,
-      keyHash: hashCreatorKey('revoked-key'),
+      tokenHash: hashApiToken('revoked-key'),
       now,
       audit: audit('creator_key_issued', 'creator_key', creatorId),
     });
-    await store.revokeCreatorKey({
+    await store.revokeApiToken({
       creatorId,
-      keyId: revoked.keyId,
+      tokenId: revoked.tokenId,
       now,
-      audit: audit('creator_key_revoked', 'creator_key', revoked.keyId),
+      audit: audit('creator_key_revoked', 'creator_key', revoked.tokenId),
     });
     const other = await pool.query<{ id: string }>(
       'INSERT INTO creator DEFAULT VALUES RETURNING id',
     );
-    await store.issueCreatorKey({
+    await store.issueApiToken({
       creatorId: other.rows[0]!.id,
-      keyHash: hashCreatorKey('other-key'),
+      tokenHash: hashApiToken('other-key'),
       now,
       audit: audit('creator_key_issued', 'creator_key', other.rows[0]!.id),
     });
 
-    const listed = await store.listCreatorKeys(creatorId);
+    const listed = await store.listApiTokens(creatorId);
     expect(listed.map((key) => key.id).sort()).toEqual(
-      [active.keyId, revoked.keyId].sort(),
+      [active.tokenId, revoked.tokenId].sort(),
     );
-    expect(listed.find((key) => key.id === active.keyId)?.revokedAt).toBeNull();
     expect(
-      listed.find((key) => key.id === revoked.keyId)?.revokedAt,
+      listed.find((key) => key.id === active.tokenId)?.revokedAt,
+    ).toBeNull();
+    expect(
+      listed.find((key) => key.id === revoked.tokenId)?.revokedAt,
     ).not.toBeNull();
     expect(Object.keys(listed[0]!).sort()).toEqual([
       'createdAt',
@@ -1308,7 +1310,7 @@ suite('db offers integration', () => {
   function offersUseCases() {
     return createOfferUseCases({
       store,
-      hashKey: (raw: string) => `hashed:${raw}`,
+      hashToken: (raw: string) => `hashed:${raw}`,
       now: () => now,
     });
   }

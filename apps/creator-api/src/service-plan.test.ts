@@ -408,7 +408,7 @@ function setup(options: FixtureOptions = {}) {
   }
 
   const offersStore = {
-    findActiveCreatorKey: vi.fn(async (hash: string) => {
+    findActiveApiToken: vi.fn(async (hash: string) => {
       if (hash === 'hashed:key-1') return 'creator-1';
       if (hash === 'hashed:key-2') return 'creator-2';
       return null;
@@ -517,7 +517,7 @@ function setup(options: FixtureOptions = {}) {
     connections: {} as ConnectionStore,
     handles: {} as PurchaseHandleSigner,
     encryption,
-    hashKey: (raw) => `hashed:${raw}`,
+    hashToken: (raw) => `hashed:${raw}`,
     ticketBaseUrl: 'https://dash.example',
   });
   servers.push(server);

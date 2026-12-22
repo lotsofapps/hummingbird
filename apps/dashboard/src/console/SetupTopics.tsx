@@ -175,7 +175,7 @@ function endpointUrlProblem(value: string): string | null {
 const AUTH_NOTE = (
   <>
     Hummingbird sends this secret as <code>Authorization: Bearer</code> when it
-    calls your service. Your service checks it. It is not your server key.
+    calls your service. Your service checks it. It is not your API token.
   </>
 );
 
@@ -1673,8 +1673,8 @@ export function YourServiceEndpointPage({
           created_at: now,
           updated_at: now,
         });
-        if ('endpoint_secret' in savedResponse) {
-          setSecret(savedResponse.endpoint_secret);
+        if ('service_secret' in savedResponse) {
+          setSecret(savedResponse.service_secret);
           setCopied(false);
         }
       }
@@ -1712,11 +1712,11 @@ export function YourServiceEndpointPage({
     setRegenBusy(true);
     setSecretError(null);
     try {
-      const rotated = await api.regenerateCreatorEndpointSecret(
+      const rotated = await api.regenerateCreatorServiceSecret(
         project.id,
         connection.id,
       );
-      setSecret(rotated.endpoint_secret);
+      setSecret(rotated.service_secret);
       setCopied(false);
       setOverride({
         ...connection,
@@ -1778,8 +1778,8 @@ export function YourServiceEndpointPage({
             </div>
             <div className="field">
               <span>
-                Endpoint secret
-                <QuietHelp label="Endpoint secret" title="Endpoint secret">
+                Service secret
+                <QuietHelp label="Service secret" title="Service secret">
                   {AUTH_NOTE}
                 </QuietHelp>
               </span>
@@ -1791,8 +1791,8 @@ export function YourServiceEndpointPage({
             </div>
             <div className="note">
               {editing === 'replace'
-                ? 'Saving a new URL keeps the stored endpoint secret.'
-                : 'Generate creates the endpoint and its endpoint secret. The secret is shown once. Copy it now — it will not be shown again.'}
+                ? 'Saving a new URL keeps the stored service secret.'
+                : 'Generate creates the endpoint and its service secret. The secret is shown once. Copy it now — it will not be shown again.'}
             </div>
             <div className="acts">
               <button
@@ -1920,7 +1920,7 @@ export function YourServiceEndpointPage({
                 <div className="note">
                   Saving asks your service for availability first and writes
                   nothing when it does not answer. Test checks the availability
-                  route and each checkout URL with the saved endpoint secret and
+                  route and each checkout URL with the saved service secret and
                   reports what each one says. Remove is refused while an offer
                   still names this endpoint, and the page says which offer.
                 </div>
@@ -1950,24 +1950,26 @@ export function YourServiceEndpointPage({
       {connection ? (
         <div className="sect">
           <div className="k">
-            Endpoint secret
-            <QuietHelp label="Endpoint secret" title="Endpoint secret">
+            Service secret
+            <QuietHelp label="Service secret" title="Service secret">
               {AUTH_NOTE}
             </QuietHelp>
           </div>
           <div className="v">
             {secret ? (
               <div className="pane">
-                <div className="plabel">Endpoint secret</div>
+                <div className="plabel">Service secret</div>
                 <div className="pkey">{secret}</div>
                 <div className="pnote">
                   Secret stored — write-only. Copy it now — it will not be shown
                   again.
                 </div>
                 <div className="pnote">
-                  Hummingbird sends this secret as{' '}
-                  <code>Authorization: Bearer</code> when it calls your service.
-                  Your service checks it. It is not your server key.
+                  Set it in your service as{' '}
+                  <code>hummingbird_service_secret</code>. Hummingbird sends
+                  this secret as <code>Authorization: Bearer</code> when it
+                  calls your service. Your service checks it. It is not your API
+                  token.
                 </div>
                 <div className="pacts">
                   <button
@@ -1978,6 +1980,16 @@ export function YourServiceEndpointPage({
                     }}
                   >
                     {copied ? 'Copied' : 'Copy'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(
+                        `hummingbird_service_secret=${secret}`,
+                      );
+                    }}
+                  >
+                    Copy env line
                   </button>
                   <button
                     type="button"
@@ -1996,7 +2008,7 @@ export function YourServiceEndpointPage({
                 {confirm === 'regenerate' ? (
                   <div className="acts">
                     <span className="confirmq">
-                      Regenerate the endpoint secret?
+                      Regenerate the service secret?
                     </span>
                     <button
                       type="button"
@@ -2531,7 +2543,7 @@ export function YourServiceGuidePage({ navigate }: { navigate: Navigate }) {
         <div className="k">
           Public guide
           <QuietHelp label="Public guide" title="Public guide">
-            The Creator API base URL, server key auth, endpoint contract, curl
+            The Creator API base URL, API token auth, endpoint contract, curl
             and paid-notice examples are in the public guide.
           </QuietHelp>
         </div>

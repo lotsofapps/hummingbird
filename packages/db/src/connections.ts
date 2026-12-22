@@ -19,7 +19,7 @@ export type CreatorConnectionInput = {
 
 /**
  * A creator saving their own endpoint. `connectionId` names the row to replace;
- * absent means attach a new one. `endpointSecret` is present only on create:
+ * absent means attach a new one. `serviceSecret` is present only on create:
  * the platform generates it and a replace keeps the stored one, so the
  * creator never types or retypes the secret.
  */
@@ -30,7 +30,7 @@ export type CreatorEndpointSaveInput = {
   actorId: string;
   connectionId?: string | undefined;
   endpointUrl: string;
-  endpointSecret?: string | undefined;
+  serviceSecret?: string | undefined;
 };
 
 export type CreatorEndpointRemoval =
@@ -44,14 +44,14 @@ export type ConnectionStore = CreatorConnectionReader & {
     creatorId: string,
     projectId: string,
     connectionId: string,
-  ): Promise<{ endpointUrl: string; endpointSecret: string } | null>;
+  ): Promise<{ endpointUrl: string; serviceSecret: string } | null>;
   saveCreatorEndpoint(input: CreatorEndpointSaveInput): Promise<string | null>;
-  regenerateCreatorEndpointSecret(input: {
+  regenerateCreatorServiceSecret(input: {
     creatorId: string;
     projectId: string;
     connectionId: string;
     actorId: string;
-    endpointSecret: string;
+    serviceSecret: string;
   }): Promise<string | null>;
   setDisplayName(input: {
     creatorId: string;
@@ -173,13 +173,11 @@ export class PostgresConnectionStore implements ConnectionStore {
       throw new ConnectionInputError(
         'creator endpoint must be HTTPS without credentials',
       );
-    if (!input.connectionId && !input.endpointSecret)
-      throw new ConnectionInputError(
-        'creator endpoint needs an endpoint secret',
-      );
+    if (!input.connectionId && !input.serviceSecret)
+      throw new ConnectionInputError('creator endpoint needs a service secret');
     const storedEndpoint = normalizeCreatorEndpoint(endpoint);
-    const secret = input.endpointSecret
-      ? this.encryption.encrypt(input.endpointSecret)
+    const secret = input.serviceSecret
+      ? this.encryption.encrypt(input.serviceSecret)
       : null;
     return transaction(this.pool, async (client) => {
       const duplicate = await client.query<{ id: string }>(
@@ -236,16 +234,16 @@ export class PostgresConnectionStore implements ConnectionStore {
   }
 
   /**
-   * Replace the stored endpoint secret in place and write its audit row. The
+   * Replace the stored service secret in place and write its audit row. The
    * old secret stops being sent at once; no probe runs because the endpoint is
    * already stored. Returns null when the row is unknown to this tenant.
    */
-  async regenerateCreatorEndpointSecret(input: {
+  async regenerateCreatorServiceSecret(input: {
     creatorId: string;
     projectId: string;
     connectionId: string;
     actorId: string;
-    endpointSecret: string;
+    serviceSecret: string;
   }): Promise<string | null> {
     return transaction(this.pool, async (client) => {
       const updated = await client.query<{ id: string }>(
@@ -258,7 +256,7 @@ export class PostgresConnectionStore implements ConnectionStore {
           input.creatorId,
           input.projectId,
           input.connectionId,
-          this.encryption.encrypt(input.endpointSecret),
+          this.encryption.encrypt(input.serviceSecret),
         ],
       );
       const id = updated.rows[0]?.id;
@@ -367,7 +365,7 @@ export class PostgresConnectionStore implements ConnectionStore {
     );
   }
 
-  /** The tenant's own row, for a save that keeps the stored endpoint secret. */
+  /** The tenant's own row, for a save that keeps the stored service secret. */
   async forCreatorEndpoint(
     creatorId: string,
     projectId: string,
@@ -385,7 +383,7 @@ export class PostgresConnectionStore implements ConnectionStore {
     if (!row) return null;
     return {
       endpointUrl: row.endpoint_url,
-      endpointSecret: this.encryption.decrypt(row.bearer_token_ciphertext),
+      serviceSecret: this.encryption.decrypt(row.bearer_token_ciphertext),
     };
   }
 
