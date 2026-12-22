@@ -238,12 +238,15 @@ describe('console loading states', () => {
 
   it('marks a completed action as a status message', () => {
     const html = renderToStaticMarkup(
-      <DoneNote label="Endpoint test" message="Answered · 200" />,
+      <DoneNote
+        label="Endpoint test"
+        message="The service answered available."
+      />,
     );
     expect(html).toContain('class="done-note"');
     expect(html).toContain('role="status"');
     expect(html).toContain('Endpoint test');
-    expect(html).toContain('Answered · 200');
+    expect(html).toContain('The service answered available.');
   });
 
   it('keeps errors as alerts with their label', () => {

@@ -123,14 +123,22 @@ export function isToday(iso: string): boolean {
 export function ErrorAlert({
   label,
   message,
+  diagnosis,
+  serviceMessage,
 }: {
   label?: string;
   message: string;
+  diagnosis?: string | undefined;
+  serviceMessage?: string | undefined;
 }) {
   return (
     <div className="error-note" role="alert">
       {label ? <div className="clab">{label}</div> : null}
       <p>{message}</p>
+      {diagnosis ? <p className="note-detail">{diagnosis}</p> : null}
+      {serviceMessage ? (
+        <p className="note-said">Service said: “{serviceMessage}”</p>
+      ) : null}
     </div>
   );
 }
@@ -325,14 +333,22 @@ export function RefreshStatus({
 export function DoneNote({
   label,
   message,
+  diagnosis,
+  serviceMessage,
 }: {
   label?: string;
   message: string;
+  diagnosis?: string | undefined;
+  serviceMessage?: string | undefined;
 }) {
   return (
     <div className="done-note" role="status">
       {label ? <div className="clab">{label}</div> : null}
       <p>{message}</p>
+      {diagnosis ? <p className="note-detail">{diagnosis}</p> : null}
+      {serviceMessage ? (
+        <p className="note-said">Service said: “{serviceMessage}”</p>
+      ) : null}
     </div>
   );
 }

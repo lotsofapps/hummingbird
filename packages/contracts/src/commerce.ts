@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ItemPresentation, OnSaleView } from './offers.js';
+import type { ItemPresentation, OnSaleView, ProjectMode } from './offers.js';
 
 const identifier = z.string().min(1).max(255);
 
@@ -222,6 +222,42 @@ export type CreatorEndpointSecretView = {
 /** A replace keeps the stored endpoint secret, so its response omits it. */
 export type CreatorEndpointSavedView = {
   connection_id: string;
+};
+
+export type EndpointTestCheckKind = 'availability' | 'checkout';
+
+export type EndpointTestCheckOutcome =
+  | 'available'
+  | 'unavailable'
+  | 'not_answering'
+  | 'endpoint_secret_rejected'
+  | 'wrong_status'
+  | 'invalid_response'
+  | 'answered';
+
+export type EndpointTestFailureCause =
+  'timeout' | 'dns' | 'connection' | 'tls' | 'unsafe_host' | 'unknown';
+
+/** One platform call the endpoint test made, with its plain result. */
+export type EndpointTestCheck = {
+  kind: EndpointTestCheckKind;
+  mode?: ProjectMode;
+  passed: boolean;
+  outcome: EndpointTestCheckOutcome;
+  message: string;
+  /** What the answer means and what to check next. */
+  diagnosis?: string;
+  /** The service's own readable words, cleaned and shortened. */
+  serviceMessage?: string;
+  /** Why the service did not answer, when known. */
+  cause?: EndpointTestFailureCause;
+  status?: number;
+  reason?: string;
+};
+
+/** The endpoint test reports every call it made; failures live in the checks. */
+export type EndpointTestView = {
+  checks: EndpointTestCheck[];
 };
 
 /** An integration link is a bearer credential shown once at creation. */

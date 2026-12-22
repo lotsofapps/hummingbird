@@ -159,6 +159,9 @@ function fakeCreator() {
       state.probeCalls += 1;
       throw new Error('creator probe is not part of the ticket path');
     },
+    async testEndpoint() {
+      throw new Error('creator test is not part of the ticket path');
+    },
   };
   return { service, state };
 }

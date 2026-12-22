@@ -16,6 +16,8 @@ export class CreatorRequestError extends Error {
     readonly kind: CreatorFailureKind,
     message: string,
     readonly status?: number | undefined,
+    readonly causeCode?: string | undefined,
+    readonly responseText?: string | undefined,
   ) {
     super(message);
     this.name = 'CreatorRequestError';
@@ -61,6 +63,33 @@ export type ReservationService = {
 export type AvailabilityCheck =
   { available: true } | { available: false; reason: string | null };
 
+/** Why a service did not answer; named when the client can tell. */
+export type EndpointFailureCause =
+  'timeout' | 'dns' | 'connection' | 'tls' | 'unsafe_host' | 'unknown';
+
+/** What the test availability call received, before plain wording is chosen. */
+export type EndpointAvailabilityOutcome =
+  | { outcome: 'answered'; body: unknown; serviceMessage?: string }
+  | { outcome: 'status'; status: number; serviceMessage?: string }
+  | { outcome: 'invalid_response'; serviceMessage?: string }
+  | { outcome: 'not_answering'; cause?: EndpointFailureCause };
+
+/** What a checkout URL check received. */
+export type EndpointUrlOutcome =
+  | { outcome: 'answered'; status: number; serviceMessage?: string }
+  | { outcome: 'not_answering'; cause?: EndpointFailureCause };
+
+export type EndpointTestOutcome = {
+  availability: EndpointAvailabilityOutcome;
+  checkoutUrls: EndpointUrlOutcome[];
+};
+
+export {
+  bodyServiceMessage,
+  extractServiceMessage,
+  sanitizeServiceMessage,
+} from './creator-service-message.js';
+
 export type CreatorService = ReservationService & {
   checkAvailability(
     input: CreatorRequestContext & {
@@ -71,7 +100,8 @@ export type CreatorService = ReservationService & {
   ): Promise<AvailabilityCheck>;
   /**
    * Save-time reachability read against an endpoint that is not stored yet.
-   * Resolves when the candidate answered at all; throws when it gave none.
+   * Resolves when the candidate answered with a status other than 401 or 403;
+   * throws when it gave none or rejected the endpoint secret.
    */
   probeEndpoint(
     input: CreatorRequestContext & {
@@ -80,4 +110,16 @@ export type CreatorService = ReservationService & {
       runId?: string | undefined;
     },
   ): Promise<void>;
+  /**
+   * Console test read: the availability call and any configured checkout
+   * URLs, reporting what each one answered without throwing on failure.
+   */
+  testEndpoint(
+    input: CreatorRequestContext & {
+      endpointUrl: string;
+      bearerToken: string;
+      checkoutUrls?: readonly string[] | undefined;
+      runId?: string | undefined;
+    },
+  ): Promise<EndpointTestOutcome>;
 };

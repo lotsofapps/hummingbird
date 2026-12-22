@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type {
   CreatorConnectionView,
+  EndpointTestCheck,
   ItemView,
   ModeConfigView,
   OfferOptionsView,
@@ -1543,10 +1544,10 @@ export function YourServiceEndpointPage({
   const [regenBusy, setRegenBusy] = useState(false);
   const [secretError, setSecretError] = useState<unknown>(null);
   const [testing, setTesting] = useState(false);
-  const [testNote, setTestNote] = useState<{
-    ok: boolean;
-    text: string;
-  } | null>(null);
+  const [testChecks, setTestChecks] = useState<EndpointTestCheck[] | null>(
+    null,
+  );
+  const [testFailure, setTestFailure] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const urlInputId = useId();
@@ -1585,21 +1586,39 @@ export function YourServiceEndpointPage({
   async function testEndpoint() {
     if (!connection || testing) return;
     setTesting(true);
-    setTestNote(null);
+    setTestChecks(null);
+    setTestFailure(null);
     try {
-      await api.testCreatorEndpoint(project.id, connection.id);
-      setTestNote({ ok: true, text: 'Answered · 200' });
+      const result = await api.testCreatorEndpoint(project.id, connection.id);
+      setTestChecks(result.checks);
     } catch (failure) {
-      setTestNote({
-        ok: false,
-        text:
-          failure instanceof ApiError
-            ? `Failed · ${failure.status} · ${failure.message}`
-            : 'Failed · the platform did not answer',
-      });
+      setTestFailure(
+        failure instanceof ApiError
+          ? `Failed · ${failure.status} · ${failure.message}`
+          : 'Failed · the platform did not answer',
+      );
     } finally {
       setTesting(false);
     }
+  }
+
+  function checkLabel(check: EndpointTestCheck): string {
+    const name =
+      check.kind === 'availability'
+        ? 'Availability'
+        : check.mode === 'sandbox'
+          ? 'Sandbox checkout URL'
+          : 'Live checkout URL';
+    const mode =
+      check.kind === 'availability' && check.mode ? ` · ${check.mode}` : '';
+    const state = check.passed
+      ? check.kind === 'checkout' &&
+        check.status !== undefined &&
+        check.status >= 400
+        ? 'Reachable'
+        : 'Passed'
+      : 'Failed';
+    return `${name}${mode} · ${state}`;
   }
 
   function startAdd() {
@@ -1678,7 +1697,8 @@ export function YourServiceEndpointPage({
       setConfirm(null);
       setSaved(false);
       setSecret(null);
-      setTestNote(null);
+      setTestChecks(null);
+      setTestFailure(null);
     } catch (failure) {
       setRemoveError(failure);
     } finally {
@@ -1808,13 +1828,26 @@ export function YourServiceEndpointPage({
             {connection ? (
               <>
                 <div className="projval">{connection.endpoint_url}</div>
-                {testNote ? (
-                  testNote.ok ? (
-                    <DoneNote label="Endpoint test" message={testNote.text} />
+                {testChecks?.map((check, index) =>
+                  check.passed ? (
+                    <DoneNote
+                      key={`${check.kind}-${check.mode ?? ''}-${index}`}
+                      label={checkLabel(check)}
+                      message={check.message}
+                      diagnosis={check.diagnosis}
+                      serviceMessage={check.serviceMessage}
+                    />
                   ) : (
-                    <ErrorAlert message={testNote.text} />
-                  )
-                ) : null}
+                    <ErrorAlert
+                      key={`${check.kind}-${check.mode ?? ''}-${index}`}
+                      label={checkLabel(check)}
+                      message={check.message}
+                      diagnosis={check.diagnosis}
+                      serviceMessage={check.serviceMessage}
+                    />
+                  ),
+                )}
+                {testFailure ? <ErrorAlert message={testFailure} /> : null}
                 {saved ? <div className="note">Saved.</div> : null}
                 {confirm === 'remove' ? (
                   <div className="acts">
@@ -1885,9 +1918,10 @@ export function YourServiceEndpointPage({
                 ) : null}
                 <div className="note">
                   Saving asks your service for availability first and writes
-                  nothing when it does not answer. Test asks the same question
-                  again. Remove is refused while an offer still names this
-                  endpoint, and the page says which offer.
+                  nothing when it does not answer. Test checks the availability
+                  route and each checkout URL with the saved endpoint secret and
+                  reports what each one says. Remove is refused while an offer
+                  still names this endpoint, and the page says which offer.
                 </div>
               </>
             ) : (

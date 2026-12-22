@@ -74,4 +74,28 @@ describe('creator endpoint guard', () => {
       }),
     ).rejects.toThrow('unsafe creator host');
   });
+
+  it('refuses 401 and 403 answers as an endpoint secret rejection', async () => {
+    for (const status of [401, 403]) {
+      const rejected = await answering(status);
+      try {
+        const error = await service(
+          parseCreatorEndpointAllowlist(new URL(rejected.endpointUrl).origin),
+        )
+          .probeEndpoint({
+            endpointUrl: rejected.endpointUrl,
+            bearerToken: 'token-1',
+          })
+          .catch((failure: unknown) => failure);
+        expect(error).toMatchObject({
+          name: 'CreatorRequestError',
+          kind: 'http_status',
+          status,
+          message: 'creator endpoint rejected the endpoint secret',
+        });
+      } finally {
+        await rejected.close();
+      }
+    }
+  });
 });

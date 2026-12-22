@@ -19,6 +19,7 @@ import {
 import {
   CreatorEndpointInUseError,
   CreatorEndpointNotFoundError,
+  CreatorEndpointSecretRejectedError,
   CreatorEndpointUnreachableError,
   createCreatorEndpointUseCases,
 } from '@hummingbird/application/creator-endpoints';
@@ -2153,7 +2154,7 @@ export function createServer({
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
-        return await creatorEndpointUseCases.probe({
+        return await creatorEndpointUseCases.test({
           creatorId,
           projectId: parsed.data.project_id,
           connectionId: request.params.id,
@@ -3223,6 +3224,11 @@ function sendError(
   if (error instanceof CreatorEndpointUnreachableError)
     return reply.code(422).send({
       code: 'endpoint_unreachable',
+      message: error.message,
+    });
+  if (error instanceof CreatorEndpointSecretRejectedError)
+    return reply.code(422).send({
+      code: 'endpoint_secret_rejected',
       message: error.message,
     });
   if (error instanceof CreatorEndpointInUseError)

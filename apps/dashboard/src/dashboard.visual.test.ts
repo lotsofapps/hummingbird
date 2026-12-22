@@ -6246,7 +6246,56 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'tests the stored endpoint and shows the answer or the failure',
+    'shows the endpoint secret rejected error when a save is refused',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service/endpoint',
+        {
+          written,
+          replies: {
+            '/v1/connections/connection_1': {
+              status: 422,
+              body: {
+                code: 'endpoint_secret_rejected',
+                message: 'endpoint secret rejected',
+              },
+            },
+          },
+        },
+      );
+      try {
+        await visible(
+          page.getByText('creator.example/metadata', { exact: false }).first(),
+          'the endpoint',
+        );
+        await page.getByRole('button', { name: 'Replace' }).click();
+        const form = page.locator('form.sect.first');
+        await visible(form, 'inline endpoint form');
+        const url = form.getByLabel('URL', { exact: true });
+        await url.fill('https://moved.example/api');
+        await form.getByRole('button', { name: 'Save endpoint' }).click();
+        const alert = form.locator('.error-note');
+        await visible(alert, 'save error');
+        const alertText = await text(alert);
+        expect(alertText).toContain('could not save');
+        expect(alertText).toContain('endpoint secret rejected');
+        expect(await page.locator('.sheet').count()).toBe(0);
+        expect(failures.filter((failure) => !failure.includes('422'))).toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'tests every platform call and shows each check as passed or failed',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -6260,7 +6309,37 @@ describe('dashboard visual', () => {
           replies: {
             '/v1/connections/connection_1/test': {
               status: 200,
-              body: { reachable: true },
+              body: {
+                checks: [
+                  {
+                    kind: 'availability',
+                    mode: 'live',
+                    passed: true,
+                    outcome: 'available',
+                    message: 'The service answered available.',
+                  },
+                  {
+                    kind: 'checkout',
+                    mode: 'sandbox',
+                    passed: true,
+                    outcome: 'answered',
+                    status: 200,
+                    message:
+                      'The sandbox checkout URL answered with status 200.',
+                  },
+                  {
+                    kind: 'checkout',
+                    mode: 'live',
+                    passed: false,
+                    outcome: 'wrong_status',
+                    status: 404,
+                    message: 'The live checkout URL returned status 404.',
+                    diagnosis:
+                      "No checkout page exists at this URL. Check the checkout URL in the project's mode settings.",
+                    serviceMessage: 'checkout page missing',
+                  },
+                ],
+              },
             },
           },
           writeDelays: { '/v1/connections/connection_1/test': 800 },
@@ -6288,13 +6367,32 @@ describe('dashboard visual', () => {
           ),
         ).toBe('hb-spin');
         await visible(
-          answered.page.getByText('Answered · 200', { exact: true }),
-          'the test answer',
+          answered.page.getByText('The service answered available.', {
+            exact: true,
+          }),
+          'the availability check',
         );
         const done = answered.page.locator('.done-note');
-        await visible(done, 'the endpoint test done note');
-        expect(await done.getAttribute('role')).toBe('status');
-        expect((await text(done)).toLowerCase()).toContain('endpoint test');
+        await visible(done.first(), 'the endpoint test done note');
+        expect(await done.count()).toBe(2);
+        expect(await done.first().getAttribute('role')).toBe('status');
+        const doneText = (await done.allInnerTexts()).map((value) =>
+          value.toLowerCase(),
+        );
+        expect(doneText[0]).toContain('availability · live · passed');
+        expect(doneText[1]).toContain('sandbox checkout url · passed');
+        const alerts = answered.page.locator('.error-note');
+        await visible(alerts.first(), 'the failed checkout check');
+        expect(await alerts.count()).toBe(1);
+        expect(await alerts.first().getAttribute('role')).toBe('alert');
+        const alertText = await text(alerts.first());
+        expect(alertText).toContain('live checkout url · failed');
+        expect(alertText).toContain(
+          'the live checkout url returned status 404.',
+        );
+        expect(alertText).toContain('no checkout page exists at this url.');
+        expect(alertText).toContain('service said: “checkout page missing”');
+        expect(await answered.page.content()).not.toContain('Answered · 200');
         expect(
           await answered.page
             .getByRole('button', { name: 'Test', exact: true })
@@ -6320,10 +6418,10 @@ describe('dashboard visual', () => {
         {
           replies: {
             '/v1/connections/connection_1/test': {
-              status: 422,
+              status: 503,
               body: {
-                code: 'endpoint_unreachable',
-                message: 'creator endpoint did not answer',
+                code: 'unavailable',
+                message: 'Service unavailable',
               },
             },
           },
@@ -6340,23 +6438,113 @@ describe('dashboard visual', () => {
           .getByRole('button', { name: 'Test', exact: true })
           .click();
         await visible(
-          failed.page.getByText(
-            'Failed · 422 · creator endpoint did not answer',
-            { exact: true },
-          ),
+          failed.page.getByText('Failed · 503 · Service unavailable', {
+            exact: true,
+          }),
           'the test failure',
         );
         const testAlert = failed.page.locator('.error-note');
         await visible(testAlert, 'the test failure alert');
         expect(await testAlert.getAttribute('role')).toBe('alert');
         expect(await text(testAlert)).toContain(
-          'failed · 422 · creator endpoint did not answer',
+          'failed · 503 · service unavailable',
         );
         expect(
-          failed.failures.filter((failure) => !failure.includes('422')),
+          failed.failures.filter((failure) => !failure.includes('503')),
         ).toEqual([]);
       } finally {
         await failed.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows diagnosis and the service words for endpoint test checks',
+    { timeout: 120_000 },
+    async () => {
+      const { page } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service/endpoint',
+        {
+          replies: {
+            '/v1/connections/connection_1/test': {
+              status: 200,
+              body: {
+                checks: [
+                  {
+                    kind: 'availability',
+                    mode: 'live',
+                    passed: false,
+                    outcome: 'endpoint_secret_rejected',
+                    status: 401,
+                    message: 'Endpoint secret rejected (401).',
+                    diagnosis:
+                      "The creator service rejected the endpoint secret. Its HUMMINGBIRD_ENDPOINT_SECRET is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the endpoint secret in the console and update the service.",
+                    serviceMessage: 'invalid endpoint secret',
+                  },
+                  {
+                    kind: 'checkout',
+                    mode: 'sandbox',
+                    passed: true,
+                    outcome: 'answered',
+                    status: 400,
+                    message:
+                      'The sandbox checkout URL is reachable (status 400); the page asks for the order details.',
+                    diagnosis:
+                      "A checkout page only opens with the order's details, so a plain GET is not a real order. The URL itself is reachable.",
+                    serviceMessage:
+                      'Open this page from the store The link was missing the order details.',
+                  },
+                  {
+                    kind: 'checkout',
+                    mode: 'live',
+                    passed: false,
+                    outcome: 'wrong_status',
+                    status: 500,
+                    message: 'The live checkout URL returned status 500.',
+                    diagnosis:
+                      'The checkout service answered with a server error (500). Check the checkout page or creator service logs, then try again.',
+                  },
+                ],
+              },
+            },
+          },
+        },
+      );
+      try {
+        await visible(
+          page.getByText('creator.example/metadata', { exact: false }).first(),
+          'the endpoint',
+        );
+        await page.getByRole('button', { name: 'Test', exact: true }).click();
+        await visible(
+          page.getByText('Endpoint secret rejected (401).', { exact: true }),
+          'the availability check',
+        );
+        const alertText = await text(page.locator('.error-note').first());
+        expect(alertText).toContain('availability · live · failed');
+        expect(alertText).toContain('hummingbird_endpoint_secret');
+        expect(alertText).toContain('service said: “invalid endpoint secret”');
+
+        const done = page.locator('.done-note');
+        await visible(done, 'the reachable checkout note');
+        const doneText = await text(done);
+        expect(doneText).toContain('sandbox checkout url · reachable');
+        expect(doneText).toContain(
+          "a checkout page only opens with the order's details",
+        );
+        expect(doneText).toContain(
+          'service said: “open this page from the store the link was missing the order details.”',
+        );
+
+        const liveAlert = page.locator('.error-note').nth(1);
+        const liveText = await text(liveAlert);
+        expect(liveText).toContain('live checkout url · failed');
+        expect(liveText).toContain('server error (500)');
+      } finally {
+        await page.context().close();
       }
     },
   );
