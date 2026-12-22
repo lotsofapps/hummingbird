@@ -803,6 +803,66 @@ describe('offer use cases', () => {
       }),
     ).rejects.toMatchObject({ code: 'conflict' });
     expect(store.updateItem).not.toHaveBeenCalled();
+
+    vi.mocked(store.findItem).mockResolvedValueOnce({
+      ...item,
+      stage: 'archived',
+    });
+    await expect(
+      useCases.updateItem('creator-1', 'project-1', 'item-1', {
+        project_id: 'project-1',
+        slug: 'renamed-offer',
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(store.updateItem).not.toHaveBeenCalled();
+  });
+
+  it('updates the slug and accepts an omitted display name', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.updateItem).mockResolvedValueOnce({
+      ...item,
+      slug: 'renamed-offer',
+      displayMetadata: {
+        description: item.displayMetadata.description,
+        image_url: item.displayMetadata.image_url,
+      },
+    });
+    const metadata = {
+      description: item.displayMetadata.description,
+      image_url: item.displayMetadata.image_url,
+    };
+    const view = await useCases.updateItem('creator-1', 'project-1', 'item-1', {
+      project_id: 'project-1',
+      slug: 'renamed-offer',
+      product_ref: '  ',
+      display_metadata: metadata,
+    });
+    expect(store.updateItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        itemId: 'item-1',
+        changes: expect.objectContaining({
+          slug: 'renamed-offer',
+          product_ref: 'renamed-offer',
+          display_metadata: metadata,
+        }),
+      }),
+    );
+    expect(view.slug).toBe('renamed-offer');
+    expect(view.display_metadata.name).toBeUndefined();
+  });
+
+  it('uses the slug as the preview name when display name is blank', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.findItem).mockResolvedValueOnce({
+      ...item,
+      displayMetadata: {
+        ...item.displayMetadata,
+        name: '   ',
+      },
+    });
+    await expect(
+      useCases.previewItem('creator-1', 'project-1', 'item-1'),
+    ).resolves.toMatchObject({ slug: 'item-one', name: 'item-one' });
   });
 
   it('publishes an item with its saved display metadata and no creator call', async () => {

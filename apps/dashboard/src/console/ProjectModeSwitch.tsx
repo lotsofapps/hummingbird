@@ -6,7 +6,7 @@ import type {
   ServicePlanView,
 } from '@hummingbird/contracts';
 import { api } from '../api';
-import { buyLink, formatMoney } from '../format';
+import { buyLink, formatMoney, offerName } from '../format';
 import { statusLabel } from './consoleView';
 import { goLiveGate } from './ServicePlan';
 import { ErrorNote, Sheet } from './ui';
@@ -32,7 +32,7 @@ function sellingOffers(
       const plan = planById.get(item.plan_version_id);
       return {
         id: item.id,
-        name: item.display_metadata.name,
+        name: offerName(item.display_metadata, item.slug),
         price: plan ? formatMoney(plan.price_minor, plan.currency) : null,
         slug: item.slug,
         linkId: item.link_id,

@@ -1,5 +1,6 @@
 import type { ItemView, PlanView, PublicItem } from '@hummingbird/contracts';
 import { BuyerOffer } from '@hummingbird/buyer-ui';
+import { offerName } from '../format';
 
 /** The draft item as the buyer page will see it after a save. */
 export function draftPublicItem(
@@ -9,7 +10,7 @@ export function draftPublicItem(
 ): PublicItem {
   return {
     slug: item.slug,
-    name: item.display_metadata.name,
+    name: offerName(item.display_metadata, item.slug),
     description: item.display_metadata.description,
     image_url: item.display_metadata.image_url,
     presentation: item.presentation,

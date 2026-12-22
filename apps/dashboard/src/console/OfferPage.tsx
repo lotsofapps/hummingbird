@@ -27,6 +27,7 @@ import {
   formatMoney,
   majorToMinor,
   minorToMajor,
+  offerName,
   shortId,
 } from '../format';
 import { useRemote } from '../useRemote';
@@ -103,9 +104,10 @@ function priceText(minor: number, currency: string): string {
   )} ${currency}`;
 }
 
-function planGroups(
+function planChoices(
   plans: PlanView[],
-): { name: string; versions: PlanView[] }[] {
+  currentVersionId: string,
+): { name: string; version: PlanView }[] {
   const byName = new Map<string, PlanView[]>();
   for (const plan of plans) {
     const list = byName.get(plan.name) ?? [];
@@ -116,10 +118,10 @@ function planGroups(
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([name, versions]) => ({
       name,
-      versions: [...versions].sort((left, right) => {
-        if (left.current !== right.current) return left.current ? -1 : 1;
-        return right.version - left.version;
-      }),
+      version:
+        versions.find((version) => version.id === currentVersionId) ??
+        versions.find((version) => version.current) ??
+        [...versions].sort((left, right) => right.version - left.version)[0]!,
     }));
 }
 
@@ -150,7 +152,10 @@ function OfferEditSheet({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [displayName, setDisplayName] = useState(item.display_metadata.name);
+  const [slug, setSlug] = useState(item.slug);
+  const [displayName, setDisplayName] = useState(
+    item.display_metadata.name ?? '',
+  );
   const [description, setDescription] = useState(
     item.display_metadata.description,
   );
@@ -169,7 +174,7 @@ function OfferEditSheet({
   const [error, setError] = useState<unknown>(null);
   const [setupOpen, setSetupOpen] = useState(false);
   const selectedService = services.find((service) => service.id === serviceId);
-  const groups = planGroups(plans);
+  const choices = planChoices(plans, item.plan_version_id);
   const currentPlan = plans.find((plan) => plan.id === item.plan_version_id);
   const selectedPlan = plans.find((plan) => plan.id === planVersionId);
   const planChanged =
@@ -182,8 +187,9 @@ function OfferEditSheet({
     try {
       await api.updateItem(item.id, {
         project_id: project.id,
+        slug: slug.trim(),
         display_metadata: {
-          name: displayName.trim(),
+          ...(displayName.trim() ? { name: displayName.trim() } : {}),
           description: description.trim(),
           image_url: imageUrl,
         },
@@ -245,11 +251,22 @@ function OfferEditSheet({
           <div className="v">
             <Field
               label="Name"
-              hint="The buyer sees this name on the offer page."
+              hint="The offer title in the console and part of the link. Use lowercase letters, digits, and hyphens."
+            >
+              <input
+                value={slug}
+                onChange={(event) => setSlug(event.target.value)}
+                maxLength={128}
+              />
+            </Field>
+            <Field
+              label="Display name"
+              hint="Optional. The buyer sees this name on the offer page. Leave blank to show the Name."
             >
               <input
                 value={displayName}
                 onChange={(event) => setDisplayName(event.target.value)}
+                maxLength={200}
               />
             </Field>
             <Field
@@ -343,17 +360,13 @@ function OfferEditSheet({
                   setError(null);
                 }}
               >
-                {groups.map((group) => (
-                  <optgroup key={group.name} label={group.name}>
-                    {group.versions.map((version) => (
-                      <option key={version.id} value={version.id}>
-                        v{version.version} ·{' '}
-                        {priceText(version.price_minor, version.currency)} ·{' '}
-                        {version.quota} {version.quota_unit}
-                        {version.current ? ' · current' : ''}
-                      </option>
-                    ))}
-                  </optgroup>
+                {choices.map(({ name, version }) => (
+                  <option key={version.id} value={version.id}>
+                    {name} v{version.version} ·{' '}
+                    {priceText(version.price_minor, version.currency)} ·{' '}
+                    {version.quota} {version.quota_unit}
+                    {version.current ? ' · current' : ''}
+                  </option>
                 ))}
               </select>
             </Field>
@@ -1409,7 +1422,10 @@ export function OfferPage({
         service_id: item.service_id,
         display_metadata: {
           ...item.display_metadata,
-          name: `${item.display_metadata.name} copy`.slice(0, 200),
+          name: `${offerName(item.display_metadata, item.slug)} copy`.slice(
+            0,
+            200,
+          ),
         },
       });
       navigate(`/offers/${encodeURIComponent(created.id)}`);
@@ -1572,7 +1588,8 @@ export function OfferPage({
         </div>
         <div className="k">Display</div>
         <div className="v">
-          {item.display_metadata.name} <i>· saved on this offer</i>
+          {offerName(item.display_metadata, item.slug)}{' '}
+          <i>· saved on this offer</i>
         </div>
       </div>
 

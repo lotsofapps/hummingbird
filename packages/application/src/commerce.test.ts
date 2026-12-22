@@ -474,6 +474,47 @@ describe('commerce use cases', () => {
     ).resolves.toEqual({ outcome: 'paid' });
   });
 
+  it('uses the slug when the display name is blank on public, checkout, and status reads', async () => {
+    const f = fixture({ checkoutUrl: 'https://creator.example/checkout' });
+    const blankNameSnapshot = {
+      ...snapshot,
+      metadata: { ...cachedMetadata, name: '   ' },
+    };
+    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
+      projectConfig,
+      snapshot: blankNameSnapshot,
+    });
+    await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
+      name: 'starter',
+    });
+    const result = await f.useCases.checkout({
+      sellable_item_link_id: 'starter',
+      idempotency_key: 'checkout-key',
+    });
+    const handoff = new URL(result.checkout_url);
+    expect(handoff.searchParams.get('offer_name')).toBe('starter');
+    expect(
+      vi.mocked(f.store.beginCheckout).mock.calls[0]![0].snapshot.metadata,
+    ).toEqual(expect.objectContaining({ name: 'starter' }));
+    vi.mocked(f.store.getPurchaseStatus).mockResolvedValueOnce({
+      paymentStatus: 'pending',
+      fulfillmentStatus: 'awaiting_payment',
+      claimCodeCiphertext: null,
+      orderId: 'order-1',
+      snapshot: blankNameSnapshot,
+      createdAt: new Date('2026-10-29T12:00:00Z'),
+      paymentDueAt: new Date('2026-10-29T12:30:00Z'),
+      offerLinkId: 'starter',
+      redeemedAt: null,
+      serviceUrl: null,
+      entitlement: null,
+    });
+    await expect(f.useCases.purchaseStatus('handle')).resolves.toMatchObject({
+      offer_name: 'starter',
+    });
+  });
+
   it('puts the platform origin on the creator checkout handoff', async () => {
     const f = fixture({
       checkoutUrl: 'https://creator.example/checkout',

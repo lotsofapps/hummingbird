@@ -272,7 +272,7 @@ export type TicketItemRecord = {
   quotaUnit: string;
   validitySeconds: number;
   displayMetadata: {
-    name: string;
+    name?: string;
     description: string;
     image_url: string;
   } | null;
@@ -1102,23 +1102,38 @@ export function createCommerceUseCases({
   const SERVICE_NOT_ANSWERING = "the seller's service is not answering";
 
   type DisplayMetadata = {
-    name: string;
+    name?: string;
     description: string;
     image_url: string;
   };
 
-  function storedMetadata(item: PublishedItem): DisplayMetadata {
+  function metadataName(metadata: unknown, slug: string): string {
+    const name = (metadata as { name?: unknown } | null | undefined)?.name;
+    return typeof name === 'string' && name.trim().length > 0 ? name : slug;
+  }
+
+  function storedMetadata(
+    item: PublishedItem,
+  ): DisplayMetadata & { name: string } {
     const candidate = (item.snapshot.metadata ??
       {}) as Partial<DisplayMetadata>;
     return {
-      name:
-        typeof candidate.name === 'string' && candidate.name.length > 0
-          ? candidate.name
-          : item.snapshot.slug,
+      name: metadataName(candidate, item.snapshot.slug),
       description:
         typeof candidate.description === 'string' ? candidate.description : '',
       image_url:
         typeof candidate.image_url === 'string' ? candidate.image_url : '',
+    };
+  }
+
+  function withSnapshotName(snapshot: PurchaseSnapshot): PurchaseSnapshot {
+    const metadata = (snapshot.metadata ?? {}) as Record<string, unknown>;
+    return {
+      ...snapshot,
+      metadata: {
+        ...metadata,
+        name: metadataName(metadata, snapshot.slug),
+      },
     };
   }
 
@@ -1309,8 +1324,6 @@ export function createCommerceUseCases({
   ): metadata is NonNullable<TicketItemRecord['displayMetadata']> {
     return (
       metadata !== null &&
-      typeof metadata.name === 'string' &&
-      metadata.name.length > 0 &&
       typeof metadata.image_url === 'string' &&
       metadata.image_url.length > 0
     );
@@ -1555,7 +1568,15 @@ export function createCommerceUseCases({
     const amountMinor = request.amount_minor ?? item.priceMinor;
     if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
       throw new CommerceError('invalid_request', 'invalid ticket amount');
-    const sellableItem = item;
+    const sellableItem = {
+      ...item,
+      displayMetadata: item.displayMetadata
+        ? {
+            ...item.displayMetadata,
+            name: metadataName(item.displayMetadata, item.slug),
+          }
+        : null,
+    };
 
     // Write the order and ticket. Only the owner of the claim runs this; the
     // claim is deleted in the same transaction as the ticket.
@@ -1664,7 +1685,7 @@ export function createCommerceUseCases({
             'invalid_request',
             'Direct sale does not start an on-site checkout.',
           );
-        const snapshot = published.snapshot;
+        const snapshot = withSnapshotName(published.snapshot);
         validatePurchaseSnapshot(snapshot);
         const purchaseNonce = random();
         const checkoutNonce = random();
@@ -1769,11 +1790,10 @@ export function createCommerceUseCases({
         handoff.searchParams.set('mode', created.snapshot.mode ?? 'live');
         handoff.searchParams.set('offer_id', created.snapshot.sellableItemId);
         handoff.searchParams.set('offer_slug', created.snapshot.slug);
-        const offerName = (
-          created.snapshot.metadata as { name?: unknown } | undefined
-        )?.name;
-        if (typeof offerName === 'string' && offerName.length > 0)
-          handoff.searchParams.set('offer_name', offerName);
+        handoff.searchParams.set(
+          'offer_name',
+          metadataName(created.snapshot.metadata, created.snapshot.slug),
+        );
         handoff.searchParams.set(
           'plan_version_id',
           created.snapshot.planVersionId,
@@ -2507,7 +2527,6 @@ export function createCommerceUseCases({
         status.paymentStatus,
         status.fulfillmentStatus,
       );
-      const metadata = status.snapshot.metadata as { name?: string };
       const entitlement = status.entitlement;
       const accessActive =
         entitlement !== null &&
@@ -2528,7 +2547,10 @@ export function createCommerceUseCases({
             ? encryption.decrypt(status.claimCodeCiphertext)
             : null,
         order_id: status.orderId,
-        offer_name: metadata.name ?? status.snapshot.slug,
+        offer_name: metadataName(
+          status.snapshot.metadata,
+          status.snapshot.slug,
+        ),
         endpoint_url: status.snapshot.endpointUrl,
         price_minor: status.snapshot.priceMinor,
         currency: status.snapshot.currency,

@@ -192,7 +192,10 @@ const ticketColumns = `ticket.id, ticket.creator_id, ticket.project_id,
   (order_row.snapshot->>'quota')::bigint AS quota,
   order_row.snapshot->>'quotaUnit' AS quota_unit,
   (order_row.snapshot->>'validitySeconds')::bigint AS validity_seconds,
-  order_row.snapshot->'metadata'->>'name' AS item_name,
+  COALESCE(
+    NULLIF(btrim(order_row.snapshot->'metadata'->>'name'), ''),
+    order_row.snapshot->>'slug'
+  ) AS item_name,
   order_row.snapshot->'metadata'->>'description' AS item_description,
   order_row.snapshot->'metadata'->>'image_url' AS item_image_url,
   COALESCE(creator.display_name, project.name) AS seller_name`;
@@ -1653,7 +1656,7 @@ export class PostgresCommerceStore implements CommerceStore {
     };
     const text = (value: unknown) => (typeof value === 'string' ? value : '');
     return {
-      itemName: text(metadata.name) || row.snapshot.slug,
+      itemName: text(metadata.name).trim() || row.snapshot.slug,
       itemDescription: text(metadata.description),
       itemImageUrl: text(metadata.image_url),
       priceMinor: row.snapshot.priceMinor,
@@ -1716,7 +1719,6 @@ export class PostgresCommerceStore implements CommerceStore {
         !item.planCurrent ||
         !item.publishedAt ||
         !item.displayMetadata ||
-        !item.displayMetadata.name ||
         !item.displayMetadata.image_url ||
         !item.creatorConnectionId
       )
@@ -1743,7 +1745,14 @@ export class PostgresCommerceStore implements CommerceStore {
         quota: item.quota,
         quotaUnit: item.quotaUnit,
         validitySeconds: item.validitySeconds,
-        metadata: item.displayMetadata,
+        metadata: {
+          ...item.displayMetadata,
+          name:
+            item.displayMetadata.name &&
+            item.displayMetadata.name.trim().length > 0
+              ? item.displayMetadata.name
+              : item.slug,
+        },
         originalPriceMinor: item.priceMinor,
         discountMinor: 0,
         checkoutUrl: null,

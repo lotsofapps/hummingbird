@@ -19,7 +19,7 @@ locked documents point at it and carry the lock.
 - `explanations.md` — the approved quiet-explanation design: hide each explanatory sentence behind a small orange `?`, the one tap rule, what stays visible, and the console inventory. Approved 2026-12-19.
 - `function-map.html` — the approved map: every creator function, the unit it belongs to, its grain test, the journeys, and what changed. It is the source the locked UX now follows.
 - `tokens.css` — every colour, type family, layout value and the motion value. No value outside `design-system.md` belongs here.
-- `components.css` — the 1200 px frame, header with the env picker, `Messages` popover and account chip link, 184 px rail, notice, flat orange band, trail, dark control deck, flush paper, table, live pane, offer head, sign-in entry, index and section rows, plan picker and sticky plan footer, email field, actions, steps, sheets, icons, and the 760 breakpoint (top tab bar). The 2026-12-22 block adds the topic-page parts: value rows, inline editors, confirm in place, error and done notes, the option list editor, the service path row and preview, the quiet `?` marks and their popover, and text-action buttons that match the shipped console.
+- `components.css` — the 1200 px frame, header with the env picker, `Messages` popover and account chip link, 184 px rail, notice, flat orange band, trail, dark control deck, flush paper, table, live pane, offer head, sign-in entry, index and section rows, plan picker and sticky plan footer, email field, actions, steps, sheets, icons, and the 760 breakpoint (top tab bar). The 2026-12-22 block adds the topic-page parts: value rows, inline editors, confirm in place, error and done notes, the option list editor, the service path row and preview, the quiet `?` marks and their popover on the label line, and text-action buttons that match the shipped console.
 - `icons.svg` — the sprite. 28 symbols, one per term in the map in `ux.md`.
 - `app-icon.svg` — the app mark: the approved designer hummingbird silhouette alone, one flat ink `#191a1b`, on a transparent background; no tile, disc, ring, ticks, grid or gradient. `app-icon-maskable.svg` is the same shape scaled for masked icons; PNG exports are `app-icon-16.png`, `app-icon-32.png`, `app-icon-180.png`, `app-icon-192.png`, `app-icon-512.png` and `app-icon-maskable-512.png`.
 - `hummingbird-shape.svg` — the raw bird shape, separate from the locked app icon: no background, `currentColor`, cropped to the bird. `hummingbird-shape-4096.png` is the same shape at 3704×4096, transparent, ink `#191a1b`.
@@ -112,6 +112,10 @@ Open `index.html` in a browser to see the pack.
   `your-service.html` indexes. Rendered at 1280 and 390 and checked for overflow, icon
   references, console errors and style parity with the approved mock frames
   (`<!-- design:locked:87ad93b 2026-12-22 -->`).
+- Re-locked on 2026-12-22 to place quiet `?` marks on the label line in `components.css`,
+  and to record the offer edit Name (slug) and optional Display name fields, the
+  one-option-per-plan offer editor picker, and the new offer wizard Name and Display name
+  labels. No kit HTML page was redrawn (`<!-- design:locked:ITEM381CONTENT 2026-12-22 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

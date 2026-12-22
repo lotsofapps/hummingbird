@@ -131,7 +131,7 @@ ledger.
 | Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
 | Project | A creator-owned grouping of plans, offers, one status (`sandbox` | `live` | `archived`), one config per mode (`service_url`, enabled payment paths, checkout URL, params), and a service list. Buyers do not see the project name except as seller context. |
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. A plan can be renamed across all its versions; a version's terms are immutable. Adding a version or rolling back moves every offer on the plan to the new current version, while existing orders keep the version they bought. A plan with no offers or stored records referencing its versions can be deleted. |
-| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. One definition, no per-mode copies; it inherits the project status and enabled payment paths. Each item has a public `link_id`. |
+| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, product reference, linked project service (`service_id`), display metadata, and an optional presentation layout. Its `slug` is its console name and title and is unique per project; `display_metadata.name` is the optional buyer-facing name, and a blank name shows the slug to buyers. One definition, no per-mode copies; it inherits the project status and enabled payment paths. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that checks availability each time the offer page loads, creates an order with a 30-minute payment window, and sends the buyer to the checkout page URL. The platform makes no reservation for public checkout. |
 | Buy link and purchase page | `/buy/<link_id>` shows the offer. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
@@ -205,12 +205,15 @@ step needs; full request and response shapes are in the linked sections.
    `service_url` comes from the path and the project's current Creator endpoint
    origin. `POST /v1/plans` returns the plan version, or `POST /v1/offers`
    creates the first plan version and the item in one call. The item names
-   `plan_version_id`, `service_id`, and display metadata. The server derives
+   `plan_version_id`, `service_id`, and display metadata. Its `slug` is the
+   console name and title; `display_metadata.name` is optional and a blank or
+   omitted value shows the slug to buyers. The server derives
    `endpoint_url` and `creator_connection_id` from the project's latest
    Creator endpoint, and a blank `product_ref` defaults to the item slug.
    `POST /v1/items` adds an item to an existing plan version;
-   `PATCH /v1/items/:id` edits one. Optional discounts use
-   `POST /v1/coupons`. Next: item `id`, `plan_version_id`, and public `link_id`.
+   `PATCH /v1/items/:id` edits one, including changing `slug` or clearing the
+   optional display name. Optional discounts use `POST /v1/coupons`. Next:
+   item `id`, `plan_version_id`, and public `link_id`.
 5. **Publish the item.** `POST /v1/items/:id/publish?project_id=` sets the
    item stage to `published` using the display metadata saved on the item; it
    does not call the creator endpoint. The public buy link is `/buy/<link_id>`,
@@ -1141,10 +1144,16 @@ Response `201 {"plan":{...},"item":{...}}`. The item has a random 12-character
 `endpoint_url` and `creator_connection_id` from the project's latest Creator
 endpoint and refuses with `Set the Creator endpoint URL first.` when none is
 set. `product_ref` is optional; a blank value defaults to the item slug.
-`slug` must match `^[a-z0-9][a-z0-9-]{0,127}$`. `display_metadata.description` may be empty;
-`image_url` is a URL up to 2000 characters. Optional item presentation supports
-layouts `classic`, `split`, and `poster`, plus HTTPS `icon_url`, `hero_url`, and
-up to five `gallery_urls`.
+`slug` must match `^[a-z0-9][a-z0-9-]{0,127}$` and is unique within the project;
+a duplicate slug is refused with `409` and the message `an item with this name
+already exists in this project`. `PATCH /v1/items/:id` may change `slug` under
+the same rule. `display_metadata.name` is optional and at most 200 characters;
+when blank or omitted, buyers and console reads show the offer's slug, and an
+order snapshot records that fallback as its offer name. Existing orders keep
+their stored name. `display_metadata.description` may be empty; `image_url` is
+a URL up to 2000 characters. Optional item presentation supports layouts
+`classic`, `split`, and `poster`, plus HTTPS `icon_url`, `hero_url`, and up to
+five `gallery_urls`.
 
 `service_id` is required on create and cannot be cleared by an update. It must
 reference a project service in the same project. The item view returns
@@ -2139,7 +2148,7 @@ Field meanings:
 | `payment_code` | Direct sale external payment reference (transaction or receipt code), or `null`. |
 | `channel` | Direct sale channel text, or `null`. |
 | `ticket_state` | Direct sale ticket state: `active`, `spent`, `expired`, or `null`. |
-| `display_metadata` | Offer name, description, and image URL snapshot. |
+| `display_metadata` | Offer name, description, and image URL snapshot. When the display name was blank or omitted at purchase, `name` carries the offer slug. |
 
 `OrderView` carries no buyer email. For a Direct sale, `source`,
 `payment_code`, `channel`, and `ticket_state` are present; a card sale omits
@@ -2450,20 +2459,25 @@ Creator auth.
 | `GET /v1/items?project_id=` | Query `project_id` | `200 [ItemView]` | `404` project. |
 | `GET /v1/items/:id` | Query `project_id` optional | `200 ItemDetailView`: `{item, plan_version}` | `404` item/project. Without `project_id`, the item resolves within the creator's tenant and `item.project_id` names its project. |
 | `GET /v1/items/:id/preview?project_id=` | Query `project_id` | Public item preview view | `404` item/project. |
-| `PATCH /v1/items/:id` | `{project_id, optional: plan_version_id, product_ref, service_id, display_metadata, presentation}` | `200 ItemView` | `400` validation or no Creator endpoint; `404` item/project/service. `service_id` may be replaced but not null. |
+| `PATCH /v1/items/:id` | `{project_id, optional: slug, plan_version_id, product_ref, service_id, display_metadata, presentation}` | `200 ItemView` | `400` validation or no Creator endpoint; `404` item/project/service; `409` duplicate slug or archived offer (`The offer is archived.`). `service_id` may be replaced but not null. |
 | `POST /v1/items/:id/publish?project_id=` | Query `project_id` | Published `ItemView` | `400` draft needs a creator connection, saved display metadata and a linked service with a resolved URL; `404`. Publish does not call the creator endpoint. |
 
-Item fields: `slug` matches `^[a-z0-9][a-z0-9-]{0,127}$`; `product_ref` is
-optional and a blank value defaults to the slug on create or resets to the slug
-on update; `endpoint_url` and `creator_connection_id` are derived from the
-project's latest Creator endpoint; `service_id` references a project service in
-the same project and is required on create. `PATCH` may replace `service_id`
-but cannot set null, and publish refuses an item without a linked service. Item
-views return `service_id`, `service_name` and the resolved current `service_url`
-(null when no endpoint is set). A legacy item stored before this rule keeps its
-existing buyer page until its creator sets a Service URL. Creator connection
-ids are UUIDs; `display_metadata` is `{name 1-200, description 0-4000, image_url
-URL}`. `presentation` is `{layout: "classic"|"split"|"poster", icon_url?: https
+Item fields: `slug` matches `^[a-z0-9][a-z0-9-]{0,127}$` and is unique per
+project; `PATCH` may change it, and a colliding slug answers `409` with the
+per-project message `an item with this name already exists in this project`.
+`product_ref` is optional and a blank value defaults to the slug on create or
+resets to the slug on update (the new slug when the same update renames it);
+`endpoint_url` and `creator_connection_id` are derived from the project's
+latest Creator endpoint; `service_id` references a project service in the same
+project and is required on create. `PATCH` may replace `service_id` but cannot
+set null, and publish refuses an item without a linked service. An archived
+offer refuses every update except `service_id`. Item views return `service_id`,
+`service_name` and the resolved current `service_url` (null when no endpoint is
+set). A legacy item stored before this rule keeps its existing buyer page until
+its creator sets a Service URL. Creator connection ids are UUIDs;
+`display_metadata` is `{name? 0-200, description 0-4000, image_url URL}`; a
+blank or omitted `name` shows the slug to buyers and in console reads.
+`presentation` is `{layout: "classic"|"split"|"poster", icon_url?: https
 URL|null, hero_url?: https URL|null, gallery_urls?: https URL[] (max 5)}`. An
 item's `link_id` is public; its `id` is internal.
 
@@ -2757,6 +2771,7 @@ production use different databases and keys.
 | Staging call fails immediately after idle | Render free instance cold start exceeds the 5s endpoint deadline. | Wake `/health` first and wait for readiness, then retry. |
 | Page shows old claim or stale state | No-store responses are live; cached reads are not authoritative. | Refresh from the API; do not cache purchase, claim, or usage decisions. |
 | `409` deleting an endpoint | An item still references it; response includes `item_slugs`. | Edit the listed items to use another endpoint, then retry. |
+| `409` renaming an item slug | Another item in the same project already uses that slug. | Choose another slug in the project or edit the other offer; an archived offer accepts only a service change. |
 
 ## Related documents
 

@@ -8,7 +8,7 @@ import type {
   ProjectView,
 } from '@hummingbird/contracts';
 import { api } from '../api';
-import { formatDuration, formatMoney, pluralize } from '../format';
+import { formatDuration, formatMoney, offerName, pluralize } from '../format';
 import { useRemote } from '../useRemote';
 import { OfferWizard } from './OfferWizard';
 import {
@@ -75,7 +75,7 @@ export function OfferList({
                   {formatDuration(plan.validity_seconds)}
                 </>
               ) : (
-                item.display_metadata.name
+                offerName(item.display_metadata, item.slug)
               )}
             </span>
             <span

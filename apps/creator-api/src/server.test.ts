@@ -4575,6 +4575,196 @@ describe('creator-api server', () => {
     expect(store.updateItem).toHaveBeenCalledTimes(1);
   });
 
+  it('accepts an omitted display name and renames an item slug', async () => {
+    const store = offers();
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    const serviceId = '33333333-3333-4333-8333-333333333333';
+    const planVersionId = '55555555-5555-4555-8555-555555555555';
+    const record = (input: {
+      slug?: string | undefined;
+      display_metadata?:
+        | {
+            name?: string | undefined;
+            description: string;
+            image_url: string;
+          }
+        | undefined;
+    }) => ({
+      id: itemId,
+      projectId,
+      slug: input.slug ?? 'item-one',
+      linkId: 'link-one',
+      planVersionId,
+      productRef: 'product-1',
+      endpointUrl: 'https://creator.example/api',
+      serviceId,
+      serviceName: 'Credit lookup',
+      serviceUrl: 'https://creator.example/use',
+      withinLiveSlots: true,
+      creatorConnectionId: null,
+      displayMetadata: input.display_metadata
+        ? {
+            ...(input.display_metadata.name !== undefined
+              ? { name: input.display_metadata.name }
+              : {}),
+            description: input.display_metadata.description,
+            image_url: input.display_metadata.image_url,
+          }
+        : {
+            name: 'Starter',
+            description: 'A starter item',
+            image_url: 'https://creator.example/image.png',
+          },
+      presentation: {
+        layout: 'classic' as const,
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
+      stage: 'draft' as const,
+      publishedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    vi.mocked(store.createItem).mockImplementation(async (input) =>
+      record({
+        slug: input.item.slug,
+        display_metadata: input.item.display_metadata,
+      }),
+    );
+    vi.mocked(store.updateItem).mockImplementation(async (input) =>
+      record({
+        slug: input.changes.slug,
+        display_metadata: input.changes.display_metadata,
+      }),
+    );
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-key' };
+    const metadata = {
+      description: 'A starter item',
+      image_url: 'https://creator.example/image.png',
+    };
+
+    const created = await server.inject({
+      method: 'POST',
+      url: '/v1/items',
+      headers,
+      payload: {
+        project_id: projectId,
+        slug: 'item-one',
+        plan_version_id: planVersionId,
+        product_ref: 'product-1',
+        service_id: serviceId,
+        display_metadata: metadata,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().display_metadata).toEqual(metadata);
+    expect(store.createItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        item: expect.objectContaining({ display_metadata: metadata }),
+      }),
+    );
+
+    const renamed = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: {
+        project_id: projectId,
+        slug: 'renamed-offer',
+        display_metadata: { name: '', ...metadata },
+      },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toMatchObject({
+      slug: 'renamed-offer',
+      display_metadata: { name: '' },
+    });
+    expect(store.updateItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: {
+          slug: 'renamed-offer',
+          display_metadata: { name: '', ...metadata },
+        },
+      }),
+    );
+
+    const invalidSlug = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: { project_id: projectId, slug: 'Bad Slug' },
+    });
+    expect(invalidSlug.statusCode).toBe(400);
+    expect(invalidSlug.json()).toMatchObject({ code: 'invalid_request' });
+    expect(store.updateItem).toHaveBeenCalledTimes(1);
+
+    vi.mocked(store.updateItem).mockRejectedValueOnce(
+      new CommerceError(
+        'conflict',
+        'an item with this name already exists in this project',
+      ),
+    );
+    const duplicate = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: { project_id: projectId, slug: 'taken-offer' },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json()).toMatchObject({
+      code: 'conflict',
+      message: 'an item with this name already exists in this project',
+    });
+  });
+
+  it('refuses a slug change on an archived offer', async () => {
+    const store = offers();
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    vi.mocked(store.findItem).mockResolvedValueOnce({
+      id: itemId,
+      projectId,
+      slug: 'item-one',
+      linkId: 'link-one',
+      planVersionId: plan.id,
+      productRef: 'product-1',
+      endpointUrl: 'https://creator.example/api',
+      serviceId: null,
+      serviceName: null,
+      serviceUrl: null,
+      withinLiveSlots: true,
+      creatorConnectionId: null,
+      displayMetadata: {
+        name: 'Starter',
+        description: 'A starter item',
+        image_url: 'https://creator.example/image.png',
+      },
+      presentation: {
+        layout: 'classic',
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
+      stage: 'archived',
+      publishedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    server = app(store);
+
+    const response = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers: { authorization: 'Bearer creator-key' },
+      payload: { project_id: projectId, slug: 'renamed-offer' },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: 'conflict',
+      message: 'The offer is archived.',
+    });
+    expect(store.updateItem).not.toHaveBeenCalled();
+  });
+
   it('accepts a service id on an item and refuses a missing one', async () => {
     const store = offers();
     const itemId = '22222222-2222-4222-8222-222222222222';

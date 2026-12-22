@@ -11,7 +11,10 @@ Notifications and under the Account ID and Sign-in rows on Account / Identity
 `Messages` popover. On 2026-12-22 Setup / Project and Setup / Your service split
 into an index and topic pages; the `?` marks and their texts moved with their rows
 onto the topic pages, and the sheet-only field hints became `?` marks on the
-inline fields. See [Setup topic pages (2026-12-22)](#setup-topic-pages-2026-12-22).
+inline fields. See [Setup topic pages (2026-12-22)](#setup-topic-pages-2026-12-22). On 2026-12-22 the
+offer edit sheet gained Name (slug) and optional Display name labels, the new offer
+wizard gained Name, and every quiet `?` mark moved onto the label line, not raised
+(item 381).
 
 The creator console currently shows many always-visible explanation sentences.
 Those sentences stay in the product. They become quiet: hidden until a person
@@ -32,8 +35,8 @@ explanatory sentence by default, and leave a small mark that a person can open.
 ## Visual
 
 - Hide each explanatory sentence by default.
-- Put a small orange `?` immediately after the text it explains, raised like a
-  superscript.
+- Put a small orange `?` on the same line as the text it explains, immediately
+  after it, not raised. Row height does not change.
 - The `?` has no box and no border.
 - Do not draw a dashed border or a background around the part. Those treatments
   were rejected once the `?` sits on the text itself.
@@ -46,8 +49,8 @@ explanatory sentence by default, and leave a small mark that a person can open.
 
 ## Placement
 
-- The `?` sits at the top right of the text that needs the explanation, not in
-  the corner of the card.
+- The `?` sits on the same line immediately after the text that needs the
+  explanation, not at the top right and not in the corner of the card.
 - For a grouped part, put the `?` on the heading text.
 - On sheets, attach it to the field label, and keep it clear of Close and Back.
 - On Plans, attach it to the end of the sentence under the list, not the
@@ -99,14 +102,20 @@ removal warning stays fully visible. The rule above is the finalized rule.
 Offer edit, the new offer wizard, and the coupon sheet previously used the
 pill-style `HelpToggle`, which revealed help inline and allowed more than one
 toggle to be open. On 2026-12-20 those screens moved to the quiet `?` popover
-above. The old `HelpToggle` is removed, and the help copy is unchanged.
+above. The old `HelpToggle` is removed. The help copy is unchanged except for the
+three new hints added on 2026-12-22: the offer edit Name hint "The offer title in
+the console and part of the link. Use lowercase letters, digits, and hyphens.",
+the wizard Name hint "The offer title in the console and part of the offer link.
+Buyers see this name when Display name is blank.", and the shared Display name
+hint "Optional. The buyer sees this name on the offer page. Leave blank to show
+the Name." Each `?` sits on the label line.
 
-The three screens carry 27 quiet `?` marks:
+The three screens carry 29 quiet `?` marks:
 
 | Screen | Marks | `?` sits on |
 | --- | --- | --- |
-| Offer edit | 10 | `Name`, `Description`, `Image`, `Service`, `Product reference`, `Plan`, `Layout`, `Icon URL`, `Hero URL`, `Gallery` |
-| New offer wizard | 12 | `Plan`; `Plan name`, `Price`, `Currency`, `Quota`, `Unit`, `Validity` for a new plan; `Display name`, `Description`, `Image`, `Product reference`, `Service` |
+| Offer edit | 11 | `Name`, `Display name`, `Description`, `Image`, `Service`, `Product reference`, `Plan`, `Layout`, `Icon URL`, `Hero URL`, `Gallery` |
+| New offer wizard | 13 | `Plan`; `Plan name`, `Price`, `Currency`, `Quota`, `Unit`, `Validity` for a new plan; `Name`, `Display name`, `Description`, `Image`, `Product reference`, `Service` |
 | Coupon sheet | 5 | `Code`, `Type`, `Percent`, `Amount`, `Max redemptions` |
 
 Validation errors, required notes, status notes, placeholders, and current
@@ -365,7 +374,9 @@ like the rest; see [Converted HelpToggle screens](#converted-helptoggle-screens)
 
 ## Out of scope
 
-- No change to `docs/spec.md` behavior.
+- No change to `docs/spec.md` behavior from the 2026-12-19 quiet-explanation
+  record; the 2026-12-22 offer edit and quiet `?` placement changes are recorded
+  in the spec.
 - Kit HTML pages were not redrawn for the 2026-12-19 record; the images above
   are the approved quiet mocks. On 2026-12-22 the nine Setup / Project and
   Setup / Your service kit pages were redrawn to the topic pages with these

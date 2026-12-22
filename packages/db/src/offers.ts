@@ -616,6 +616,8 @@ function itemColumnValue(
   switch (requestKey) {
     case 'plan_version_id':
       return row.plan_version_id;
+    case 'slug':
+      return row.slug;
     case 'product_ref':
       return row.product_ref;
     case 'endpoint_url':
@@ -1818,14 +1820,16 @@ export class PostgresOfferStore implements OfferStore {
             creator_connection_id: endpoint.id,
           };
         }
+        const effectiveSlug = changes.slug ?? row.slug;
         const effective: Record<string, unknown> = {
           ...changes,
           ...(changes.product_ref !== undefined
-            ? { product_ref: changes.product_ref.trim() || row.slug }
+            ? { product_ref: changes.product_ref.trim() || effectiveSlug }
             : {}),
           ...(derived ?? {}),
         };
         const columns: [string, string][] = [
+          ['slug', 'slug'],
           ['plan_version_id', 'plan_version_id'],
           ['product_ref', 'product_ref'],
           ['endpoint_url', 'endpoint_url'],

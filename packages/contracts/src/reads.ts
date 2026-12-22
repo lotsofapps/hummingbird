@@ -65,7 +65,7 @@ export type OrderView = {
   validity_seconds: number;
   product_ref: string;
   display_metadata: {
-    name: string;
+    name?: string;
     description: string;
     image_url: string;
   };

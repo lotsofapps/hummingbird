@@ -7,6 +7,7 @@ import {
   formatMoney,
   majorToMinor,
   minorToMajor,
+  offerName,
   pluralize,
   providerStateLabel,
   shortId,
@@ -44,6 +45,13 @@ describe('dashboard formatting', () => {
     expect(formatDuration(3_600)).toBe('1 hour');
     expect(formatDuration(2)).toBe('2 seconds');
     expect(formatDuration(86_400)).not.toContain('(s)');
+  });
+
+  it('falls back to the slug when the display name is missing or blank', () => {
+    expect(offerName({ name: 'Buyer name' }, 'offer-slug')).toBe('Buyer name');
+    expect(offerName({}, 'offer-slug')).toBe('offer-slug');
+    expect(offerName({ name: '   ' }, 'offer-slug')).toBe('offer-slug');
+    expect(offerName(undefined, 'offer-slug')).toBe('offer-slug');
   });
 
   it('builds the buy link on the real buy route', () => {

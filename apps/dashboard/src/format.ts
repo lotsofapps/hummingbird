@@ -86,6 +86,15 @@ export function providerStateLabel(state: string): string {
   return state.replaceAll('_', ' ');
 }
 
+/** The buyer-facing offer name: display name when set, otherwise the slug. */
+export function offerName(
+  display: { name?: string } | undefined,
+  slug: string,
+): string {
+  const name = display?.name;
+  return typeof name === 'string' && name.trim().length > 0 ? name : slug;
+}
+
 export function formatJson(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }

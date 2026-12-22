@@ -1635,7 +1635,7 @@ body:has(.hb) { padding-bottom: 0; }
   font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.4;
 }
 .hb .proj .field input, .hb .proj .field select { height: auto; min-height: 42px; }
-/* Quiet console explanations: raised orange ? opens a paper popover. */
+/* Quiet console explanations: orange ? on the label line opens a paper popover. */
 .hb .frame button.quiet-help {
   position: relative;
   display: inline-block;
@@ -1674,7 +1674,6 @@ body:has(.hb) { padding-bottom: 0; }
   line-height: 1;
   letter-spacing: 0;
   text-transform: none;
-  transform: translateY(-0.34em);
 }
 .hb .deck .quiet-help-mark,
 .hb .pane .quiet-help-mark { color: var(--hb-orange-2); }

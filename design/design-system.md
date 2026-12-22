@@ -6,6 +6,8 @@ frame, a 13 px type floor, and the dark control deck.
 Re-locked 2026-12-18 to restore the header bird-and-word lockup at that px scale.
 Re-locked 2026-12-22 to the Setup / Project and Setup / Your service topic pages: index pages
 and topic pages with inline editors, confirm in place, notes and the quiet `?`.
+Re-locked 2026-12-22 to offer edit Name (slug) and optional Display name fields, one
+option per plan in the offer editor, and quiet `?` marks on the label line.
 The structure (three places, one pane per page, one term per icon) is unchanged
 and stays in [`ux.md`](ux.md); a trail now carries up to three crumbs. Git history holds the
 old visual language.
@@ -217,7 +219,7 @@ used for type.
   (`.done`). Waiting and draft (`AWAITING PAYMENT`, `CONFIRMING`, `DRAFT`) are a warm outline
   on paper. `FAILED` is solid orange with ink text (`.warn`). A stamp always carries its word.
 - **Quiet explanation mark**: a small orange `?` immediately after the text it
-  explains, raised like a superscript, with no box and no border. Closed, it
+  explains on the same line, not raised, with no box and no border. Closed, it
   stays quiet. Hovered or open, it fills orange. The popover is paper, ink
   border, hard offset shadow, square corners. Explanation text stays at or
   above 13 px. The full rule is in [`explanations.md`](explanations.md).
@@ -359,10 +361,12 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 
 **Quiet `?`**
 
-23. The mark is the shipped quiet-help button: a raised orange `?` after the label text, no
-    box, no border. Hover or open fills orange with ink text; on a deck or pane it is
-    `--hb-orange-2`. Focus draws a 2 px ink outline (cream on charcoal) at 2 px offset on the
-    mark. The invisible tap area is 44 px wide and the full height of the label row.
+23. The mark is the shipped quiet-help button: an orange `?` on the same line as the label
+    text, immediately after it, not raised, with no box and no border. Hover or open fills
+    orange with ink text; on a deck or pane it is `--hb-orange-2`. Focus draws a 2 px ink
+    outline (cream on charcoal) at 2 px offset on the mark. The invisible tap area is 44 px
+    wide and the full height of the label row, inside the row, never covering inputs,
+    buttons or links; row height does not change.
 24. The popover `.qhelp-pop` is fixed, `min(420px, calc(100vw - 32px))` wide, paper, 1 px ink
     border, square, shadow `4px 4px 0` ink, padding `12px 14px 13px`, Barlow 15 px, line-height
     1.45. Its title is mono 13 px, 600, letter-spacing .12em, uppercase, `--hb-ink-2`, 6 px
@@ -371,7 +375,8 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
     the frame with a 16 px margin.
 25. The `?` sits on: Name, Buyer-facing name; Payment paths, the mode heading, Provider
     checkout, Direct sale, Checkout URL; Lists and each list label; Creator endpoint URL,
-    Endpoint secret, Name, Path; Picked by offers; Public guide. See
+    Endpoint secret, Name, Path; Picked by offers; Public guide; offer edit and new offer
+    wizard field labels, including Name and Display name. See
     [`explanations.md`](explanations.md).
 
 **States and breakpoints**
@@ -533,4 +538,7 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
   endpoint secret pane, the quiet `?` marks with their popover, text-action `button.lnk`
   styles, quiet actions, the three-crumb trail that wraps, and six new icon symbols (28
   total) (`<!-- design:locked:87ad93b 2026-12-22 -->`).
+- Re-locked again on 2026-12-22 to put quiet `?` marks on the label line, not raised,
+  and to add the offer edit and new offer wizard Name and Display name labels and the
+  one-option-per-plan offer editor picker (`<!-- design:locked:ITEM381CONTENT 2026-12-22 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
