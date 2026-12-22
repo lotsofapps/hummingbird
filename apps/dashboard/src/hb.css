@@ -1369,7 +1369,7 @@ body:has(.hb) { padding-bottom: 0; }
   letter-spacing: .06em; text-transform: uppercase;
 }
 .hb .danger .acts button.lnk:first-child { border-bottom-color: var(--hb-rust-line); }
-.hb .danger .acts button.lnk:last-child { border-bottom-color: rgba(25, 26, 27, .45); }
+.hb .danger .acts button.lnk.quiet { border-bottom-color: rgba(25, 26, 27, .45); }
 .hb .sheet .confirm .acts button.lnk { font-family: var(--hb-cond); font-weight: 600; font-size: 15px; }
 .hb button.orow, .hb button.sale {
   background: none; border: 0; font: inherit; color: inherit;
@@ -1491,11 +1491,17 @@ body:has(.hb) { padding-bottom: 0; }
   font-family: var(--hb-mono); font-size: 13px;
 }
 .hb .mode-ack {
-  display: flex; align-items: flex-start; gap: 10px;
+  display: flex; flex-direction: row; align-items: flex-start; gap: 10px;
   margin: 8px 0 0; font-family: var(--hb-ui); font-size: 15px;
+  font-weight: 400; letter-spacing: 0; text-transform: none;
   line-height: 1.45; color: var(--hb-ink);
 }
 .hb .mode-ack input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--hb-ink); }
+.hb .proj .mode-ack input[type='checkbox'] {
+  display: inline-block; min-height: auto; padding: 0;
+  appearance: auto; -webkit-appearance: auto;
+  border: 0; background: transparent;
+}
 .hb .on-sale-line, .hb .paused-notice {
   margin: 0;
   font-family: var(--hb-ui); font-size: 15px; line-height: 1.45;
@@ -1619,6 +1625,16 @@ body:has(.hb) { padding-bottom: 0; }
 .hb .field select { padding-right: 30px; }
 .hb .field textarea { min-height: 80px; resize: vertical; }
 .hb .field .mut { font-size: 14px; text-transform: none; letter-spacing: 0; }
+/* Guards against the legacy sheet's global label and form input rules. */
+.hb .proj .field > span:first-child label {
+  display: inline; margin: 0; color: inherit;
+  font: inherit; letter-spacing: inherit; text-transform: inherit;
+}
+.hb .proj label.field {
+  color: var(--hb-muted); font-family: var(--hb-ui); font-size: 13px;
+  font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.4;
+}
+.hb .proj .field input, .hb .proj .field select { height: auto; min-height: 42px; }
 /* Quiet console explanations: raised orange ? opens a paper popover. */
 .hb .frame button.quiet-help {
   position: relative;
@@ -1687,7 +1703,7 @@ body:has(.hb) { padding-bottom: 0; }
 .qhelp-pop {
   position: fixed;
   z-index: 60;
-  width: min(420px, calc(100vw - 24px));
+  width: min(420px, calc(100vw - 32px));
   padding: 12px 14px 13px;
   background: var(--hb-paper);
   color: var(--hb-ink);
@@ -1929,7 +1945,7 @@ body:has(.hb) { padding-bottom: 0; }
   .hb .sect .v .opt-list .orow { padding: 12px 16px; }
   .hb .field { margin-top: 8px; }
   .hb .field .path-row { flex-wrap: wrap; }
-  .hb .field .path-row .path-base { max-width: 100%; border-right: 1px solid var(--hb-rule); }
+  .hb .field .path-row .path-base { width: 100%; max-width: 100%; border-right: 1px solid var(--hb-rule); }
   .hb .field .path-row input { flex-basis: 100%; }
   .hb .error-note { margin-top: 14px; padding: 12px 14px; }
   .hb .danger { padding: 20px 16px 24px; }
@@ -2346,4 +2362,63 @@ body:has(.hb) { padding-bottom: 0; }
   .hb .head h2 {
     font-size: 30px;
   }
+}
+
+/* ---------- Setup / Project and Setup / Your service topic pages (locked 2026-12-22) ---------- */
+.hb .trail.offer-trail { flex-wrap: wrap; row-gap: 8px; }
+.hb .trail.offer-trail .crumb {
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+}
+.hb .trail.offer-trail a, .hb .trail.offer-trail .now { white-space: nowrap; }
+.hb .trail a { text-underline-offset: 3px; }
+.hb .danger .acts .quiet,
+.hb .sect .v .acts button.lnk.quiet, .hb .danger .acts button.lnk.quiet,
+.hb .listacts button.lnk.quiet, .hb .listacts button.quiet {
+  font-family: var(--hb-ui); font-weight: 400; font-size: 14px;
+  color: var(--hb-muted); text-transform: none; letter-spacing: 0;
+}
+.hb .proj .projval {
+  font-family: var(--hb-ui); font-weight: 600; font-size: 17px;
+  color: var(--hb-ink); overflow-wrap: anywhere;
+}
+.hb .proj .sect .v .acts { margin-top: 10px; flex-wrap: wrap; align-items: center; }
+.hb .proj .sect .v .field { margin-top: 0; max-width: 520px; }
+.hb .proj .sect .v .field + .field { margin-top: 12px; }
+.hb .proj .sect .v .field.urlfield { max-width: 420px; }
+.hb .proj .field.urlfield + .mode-ack { margin-top: 14px; }
+.hb .proj .sect .v .note[hidden] { display: none; }
+.hb .proj .sect .v .note { margin-top: 6px; padding: 0; border: 0; }
+.hb .proj .sect .v .field .note { margin-top: 0; }
+.hb .proj .note.err { color: var(--hb-rust); font-weight: 600; }
+.hb .proj .confirmq {
+  margin-right: 6px; font-family: var(--hb-ui); font-size: 15px; color: var(--hb-ink-2);
+}
+.hb .proj button.lnk.dngr:disabled { color: var(--hb-muted); border-bottom-color: var(--hb-rule); }
+.hb .proj input:focus-visible { outline: 2px solid var(--hb-ink); outline-offset: 2px; }
+.hb .proj .sect .v .pane { margin-top: 10px; max-width: 560px; }
+.hb .proj .sect .v .done-note, .hb .proj .sect .v .error-note { margin-top: 10px; max-width: 560px; }
+.hb .proj .sect .v .path-preview { margin-top: 6px; }
+.hb .proj .sect .v .path-preview .mut { font-size: 14px; }
+.hb .proj .olist .orow { grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: baseline; }
+.hb .proj .olist .orow .p { font-family: var(--hb-ui); font-size: 14px; color: var(--hb-muted); text-align: right; }
+.hb .proj .olist .orow .n { font-size: 18px; }
+.hb .proj .sect .v .olist .orow { padding: 12px 0; border-bottom: 1px solid var(--hb-rule-soft); }
+.hb .proj .sect .v .olist .orow:last-child { border-bottom: 0; }
+.hb .proj .sect .v .opt-list { margin-top: 0; border-top: 0; }
+.hb .proj .sect .v .opt-empty { margin: 0; }
+.hb .proj .opt-row input {
+  flex: 1; min-width: 0; width: auto; height: auto; min-height: 42px; line-height: 1.4;
+  font-family: var(--hb-ui); font-size: 15px; color: var(--hb-ink);
+  background-color: var(--hb-paper); border: 1px solid var(--hb-rule); border-radius: 0; padding: 10px 12px;
+}
+.hb .proj .opt-field { border-top: 0; padding-top: 0; }
+.hb .proj .opt-field .acts { margin-top: 6px; }
+.hb .proj .listacts { padding-top: 6px; }
+.hb .proj .listacts .lnk { margin: 0; }
+
+@media (max-width: 760px) {
+  .hb .proj .mode-ack { min-height: 40px; align-items: center; }
+  .hb .proj .mode-ack input { margin-top: 0; width: 20px; height: 20px; }
+  .hb .proj .field input, .hb .proj .opt-row input { min-height: 44px; }
+  .hb .proj .sect .v .error-note { margin-top: 14px; padding: 12px 14px; }
 }

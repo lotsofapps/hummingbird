@@ -13,7 +13,19 @@ export type OfferView =
   { kind: 'index' } | { kind: 'plans' } | { kind: 'offer'; id: string };
 
 export type SetupView =
-  'index' | 'project' | 'mode' | 'your-service' | 'server-keys' | 'activity';
+  | 'index'
+  | 'project'
+  | 'project/name'
+  | 'project/payment'
+  | 'project/offer-options'
+  | 'project/archive'
+  | 'mode'
+  | 'your-service'
+  | 'your-service/endpoint'
+  | 'your-service/services'
+  | 'your-service/guide'
+  | 'server-keys'
+  | 'activity';
 
 export type AccountView = 'index' | 'plan' | 'notifications' | 'identity';
 
@@ -25,8 +37,15 @@ export type Route =
 
 const setupViews = new Set<SetupView>([
   'project',
+  'project/name',
+  'project/payment',
+  'project/offer-options',
+  'project/archive',
   'mode',
   'your-service',
+  'your-service/endpoint',
+  'your-service/services',
+  'your-service/guide',
   'server-keys',
   'activity',
 ]);

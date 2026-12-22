@@ -2647,7 +2647,7 @@ suite('db offers integration', () => {
       useCases.removeProjectService(creatorId, projectId, service.id),
     ).rejects.toMatchObject({
       code: 'conflict',
-      message: '1 offer(s) use this service. Archive those offers first.',
+      message: '1 offer uses this service. Archive that offer first.',
     });
     await useCases.archiveItem(creatorId, projectId, created.id);
     await expect(

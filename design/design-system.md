@@ -1,11 +1,14 @@
-<!-- design:locked:b7d7854 2026-12-21 -->
+<!-- design:locked:87ad93b 2026-12-22 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
 frame, a 13 px type floor, and the dark control deck.
 Re-locked 2026-12-18 to restore the header bird-and-word lockup at that px scale.
-The structure (three places, one trail level, one pane per page, one term per icon) is unchanged
-and stays in [`ux.md`](ux.md). Git history holds the old visual language.
+Re-locked 2026-12-22 to the Setup / Project and Setup / Your service topic pages: index pages
+and topic pages with inline editors, confirm in place, notes and the quiet `?`.
+The structure (three places, one pane per page, one term per icon) is unchanged
+and stays in [`ux.md`](ux.md); a trail now carries up to three crumbs. Git history holds the
+old visual language.
 
 ## What this document covers
 
@@ -102,8 +105,9 @@ Orange is the active filter, the primary button, and the attention count.
   next row.
 - Offers, Plans, Offer, Activity and Server keys: primary actions, summary counts and the
   buy link sit in this deck.
-- Setup index, Project and Project mode have no page-level controls. They omit the deck, so
-  the band meets the paper with no empty dark strip.
+- Setup index, Project and Project mode, the Project and Your service topic pages, and the
+  four Account pages have no page-level controls. They omit the deck, so the band meets the
+  paper with no empty dark strip.
 
 ## Type
 
@@ -131,12 +135,15 @@ used for type.
   The current place is an orange block with an ink edge.
 - Main: no side inset. Band, optional deck and paper run edge to edge in the main column.
   Every console page opens with its trail and title first, with nothing above the band.
-- One level of trail only. Every console page except sign-in puts one trail inside the
+- At most three crumbs. Every console page except sign-in puts one trail inside the
   band, including the three Places (`← Back · Sales`, `← Back · Offers`, `← Back · Setup`),
-  the Account index (`← Back · Account`) and child pages like `← Back · Offers / <slug>`,
-  `← Back · Offers / Plans`, `← Back · Setup / <page>` and `← Back · Account / <topic>`.
-  Loading, error, empty and no-project heads use the same trail. On Account pages the rail
-  marks no place; the account chip is the only current marker.
+  the Account index (`← Back · Account`), child pages like `← Back · Offers / <slug>`,
+  `← Back · Offers / Plans`, `← Back · Setup / <page>` and `← Back · Account / <topic>`, and
+  topic pages like `← Back · Setup / Project / <Topic>` and `← Back · Setup / Your service /
+  <Topic>`. Loading, error, empty and no-project heads use the same trail. On Account pages
+  the rail marks no place; the account chip is the only current marker. On Setup topic pages
+  the rail marks Setup and the account chip is a link, not current. Crumb words never wrap
+  inside a crumb; a three-crumb trail wraps between crumbs with an 8 px row gap.
 - The sign-in page has no rail, no trail and no band. Its paper column holds a
   compact card (content up to 440 px wide) beside the decorative world-map graphic at
   desktop, stacked in one column at 760 and below.
@@ -169,8 +176,10 @@ used for type.
 - **Trail** (`.trail`): 13 px mono uppercase inside the band on every console page except
   sign-in. It leads with a `← Back` button, a centered dot, then the place (and page where
   there is one): `Sales`, `Offers`, `Offers / <slug>`, `Offers / Plans`, `Setup`, or
-  `Setup / <page>`. Back calls browser history and is disabled and a lighter tint on a
-  first page; an Account topic opened with no history goes back to the Account index.
+  `Setup / <page>`, or `Setup / Project / <Topic>` and `Setup / Your service / <Topic>`. Back
+  calls browser history and is disabled and a lighter tint on a first page; a topic page
+  opened with no history goes back to its index page. A three-crumb trail wraps between
+  crumbs on a narrow screen (8 px row gap); each crumb is one unbroken word.
   The place (or `Account`) is a link; the current page sits after a slash; clickable words
   are dark ink and the current crumb is full ink (`--hb-ink`) at weight 600 (5.73:1 on
   orange), with no permanent underline; hover underlines a link and keyboard focus draws
@@ -219,6 +228,9 @@ used for type.
   (`#191a1b`) with a rust underline (`--hb-rust-line`); the danger heading is rust
   (`--hb-rust`). Orange is never the colour of those words on cream. Focus is a 2 px ink
   ring at 3 px offset, cream when the control sits on charcoal.
+- **Topic pages** (Setup / Project and Setup / Your service): the index pages
+  (`.cols.setuphead` + `.slist` rows, like Account) and their topic pages on paper with no
+  deck. The checkable rules are in **Topic page rules** below.
 - **Account pages**: the Account index (`.cols.setuphead` + `.slist` rows), and the Plan,
   Notifications and Identity pages on paper with no deck. **Plan picker** (`.planpick`,
   `.planopt`, `.ptext`, `.planx`, `.planfoot`): radio rows with the circle mark in the first
@@ -236,9 +248,163 @@ used for type.
   transparent background; no tile, disc, ring, ticks, grid or gradient. `app-icon.svg` and the
   maskable variant.
 
+## Topic page rules
+
+Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.html`,
+`project-payment.html`, `project-offer-options.html`, `project-archive.html`,
+`your-service.html`, `your-service-endpoint.html`, `your-service-services.html`,
+`your-service-guide.html`). Each rule maps to the `Locked 2026-12-22` block at the end of
+`components.css`.
+
+**Page structure**
+
+1. An index page uses the Account index: trail `← Back · <place> / <page>`, Anton title,
+   `.cols.setuphead` head (`Topic`, `Summary`) and `.slist` rows with the term's icon, the
+   topic name and one plain-words summary. Each row opens its topic page.
+2. A topic page opens with its trail (`← Back · Setup / Project / <Topic>` or
+   `← Back · Setup / Your service / <Topic>`), then the topic name in the band. It has no
+   deck: band then paper.
+3. Every topic page except Archive is rows inside `.sect`: mono label in the key column (`.k`), value in the value column (`.v`). A read value is bold: `.projval` is Barlow 600 at 17 px, ink, `overflow-wrap: anywhere`. Archive (`project-archive.html`) has no `.sect` rows: it is one `.danger` block holding the heading, the sentence, the actions and any error note.
+4. Only one row is in edit or confirm at a time. Every other row stays in its read view. On Archive the confirm replaces the action inside the block.
+
+**Actions and fields**
+
+5. Text actions are `button.lnk` as shipped: Barlow Condensed 600, 15 px inside `.acts`,
+   uppercase, letter-spacing .06em, no box, 2 px orange underline, padding `0 0 3px`. Hover
+   underline is rust (`--hb-rust-line`). Disabled is muted (`--hb-muted`) with a `--hb-rule`
+   underline and `cursor: not-allowed`. A destructive action is ink with a rust underline: the
+   Endpoint row Remove, the Services row Remove, Archive project, Unarchive project,
+   Regenerate, and every confirm button in rule 13; inside `.danger` the first action is rust
+   and the quiet cancel is `rgba(25,26,27,.45)`. The offer options editor row Remove is not
+   destructive: it is a plain `button.lnk` with the orange underline, like the Add actions,
+   because it only edits the draft list until Save offer options.
+6. A quiet action or hint (`.quiet` inside `.acts` or `.listacts`) is Barlow 400 at 14 px,
+   `--hb-muted`, mixed case, letter-spacing 0. It is the `Cancel`, `Keep …` or
+   `The project is archived.` text beside the actions.
+7. `.acts` sits 10 px under the value, wraps, and has a 16 px × 22 px gap.
+8. A field (`.field`) has a mono 13 px label with a quiet `?` where the explanation applies,
+   and an input at `--hb-paper`, 1 px `--hb-rule` border, square corners, padding `10px 12px`,
+   min-height 42 px, Barlow 15 px, ink. Focus draws a 2 px ink outline at 2 px offset.
+9. Field widths: `.sect .v .field` max 520 px; a URL field (`.field.urlfield`) max 420 px.
+   Two stacked fields are 12 px apart; a `.mode-ack` under a URL field is 14 px below it.
+10. A checkbox row (`.mode-ack`) is Barlow 15 px, flex with a 10 px gap, 18 px checkbox at
+    `accent-color: --hb-ink`, margin-top 8 px. The bold path name is followed by its quiet `?`.
+11. An inline error under a field is `.note.err`: Barlow 600, `--hb-rust`, 6 px under the
+    input (the field's own 6 px gap, margin 0). A `.note` inside `.sect .v` has margin-top
+    6 px, no padding and no border.
+
+**Confirm in place**
+
+12. A destructive action asks once on its row. A Barlow 15 px sentence comes first
+    (`.confirmq`, `--hb-ink-2`, margin-right 6 px), then the destructive `button.lnk`, then the
+    quiet cancel. On one line the sentence sits 28 px left of the destructive button (22 px gap
+    plus 6 px margin) and the two buttons are 22 px apart. When the row wraps, the sentence
+    takes the first line and the buttons drop below it, 16 px apart. The row read actions are
+    replaced, not added to.
+13. Confirm texts: `Archive <name>` / `Keep project`; `Unarchive <name>` / `Keep archived`;
+    `Remove endpoint` / `Keep endpoint`; `Regenerate secret` / `Keep secret`;
+    `Remove service` / `Keep service`.
+
+**Notes**
+
+14. `.error-note`: orange (`--hb-orange`) fill, 1 px ink border, ink text, padding
+    `14px 16px`, margin-top 16 px; label `.clab` in mono 13 px, 600, letter-spacing .14em,
+    uppercase; message in Barlow 15 px, 600, line-height 1.45, 6 px under the label. A
+    diagnosis paragraph `.note-detail` (weight 400) and a service-words paragraph
+    `.note-said` (weight 400, italic) are further Barlow 15 px paragraphs in the same
+    colour, each 6 px under the paragraph before. Inside `.sect .v` it is 10 px under the
+    value and max 560 px wide; inside `.danger` it spans the block. At 760 and below it is
+    14 px from the value with padding `12px 14px`.
+15. `.done-note`: `--hb-paper` fill, 1 px ink border, a 5 px orange left border, padding
+    `12px 14px`, margin-top 12 px; same label and message type (message 5 px under the
+    label; `.note-detail` weight 400 and `.note-said` weight 400, italic, each 5 px under
+    the paragraph before). Inside `.sect .v` it is 10 px under the value and max 560 px
+    wide.
+16. A save that works returns the row to its read view and prints `Saved.` in a done note or
+    `.note` under the value; the index summary updates. A save that fails keeps the form open
+    and prints an `.error-note` with `Could not save` (or the endpoint's own label) and the
+    reason.
+
+**Offer options editor**
+
+17. The read view is four lists under the quiet `?` note `Lists`: `Currencies`, `Units`,
+    `Validity presets`, `Operation names`. Each value row (`.olist .orow`) is a two-column
+    grid, `minmax(0,1fr) auto`, 16 px column gap, baseline aligned, padding `12px 0`, 1 px
+    `--hb-rule-soft` bottom rule, none on the last row. The value is `.n` (condensed 18 px)
+    and the descriptor `.p` is Barlow 14 px, `--hb-muted`, right aligned.
+18. The edit view turns each list into `.opt-list` rows: an input (same look as a field
+    input, min-height 42 px, line-height 1.4) and a `Remove` action, 8 px apart, wrapping. An
+    `Add …` action sits under each list. The validity rows also show `.opt-preview` (mono
+    13 px, muted, min-width 64 px) beside the input.
+19. A list problem is `.opt-error`: margin-top 4 px, padding `6px 10px`, 2 px orange left
+    border, Barlow 500 14 px, ink. An empty list is `.opt-empty`: padding `8px 10px`, 1 px
+    dashed `--hb-rule` border, Barlow 14 px, muted.
+20. The editor sits directly on the paper: no top rule on `.opt-list`, no side inset.
+    `Save offer options` and the quiet `Cancel` sit in `.listacts`, 6 px under the last list.
+
+**Service path row and endpoint secret pane**
+
+21. The Path field is `.path-row`: the read-only endpoint base (`.path-base`, mono 14 px,
+    muted, paper, 1 px rule border, no right border, padding `10px 12px`, max 55% width,
+    `overflow-wrap: anywhere`) sits directly beside the path input, which takes the rest.
+    The composed link shows under it as `Full URL` (`.path-preview`, 6 px below; `.svc-url`
+    is mono 14 px, muted, `overflow-wrap: anywhere`). At 760 and below the base takes its own
+    line at full width with a full border, and the input drops under it.
+22. The endpoint secret after `Regenerate` is shown in a `.pane` inside the secret row,
+    never in a sheet: margin-top 10 px, max 560 px wide, charcoal with the 3 px orange top
+    rule and barcode as the shipped pane. Its actions are `.pane .pacts button` in cream,
+    condensed 15 px, uppercase, 2 px underline (`--hb-char-rule`, orange on the first action
+    and on hover, `--hb-on-char-2` when disabled): `Copy` (reads `Copied` after a copy) and
+    `Close`.
+
+**Quiet `?`**
+
+23. The mark is the shipped quiet-help button: a raised orange `?` after the label text, no
+    box, no border. Hover or open fills orange with ink text; on a deck or pane it is
+    `--hb-orange-2`. Focus draws a 2 px ink outline (cream on charcoal) at 2 px offset on the
+    mark. The invisible tap area is 44 px wide and the full height of the label row.
+24. The popover `.qhelp-pop` is fixed, `min(420px, calc(100vw - 32px))` wide, paper, 1 px ink
+    border, square, shadow `4px 4px 0` ink, padding `12px 14px 13px`, Barlow 15 px, line-height
+    1.45. Its title is mono 13 px, 600, letter-spacing .12em, uppercase, `--hb-ink-2`, 6 px
+    over the body; paragraphs are 8 px apart. A 10 px square arrow points at the `?`; the
+    popover opens below the mark and flips above only when there is no room. It stays inside
+    the frame with a 16 px margin.
+25. The `?` sits on: Name, Buyer-facing name; Payment paths, the mode heading, Provider
+    checkout, Direct sale, Checkout URL; Lists and each list label; Creator endpoint URL,
+    Endpoint secret, Name, Path; Picked by offers; Public guide. See
+    [`explanations.md`](explanations.md).
+
+**States and breakpoints**
+
+26. Archived: the Edit, Remove, Add and Regenerate actions are disabled and the row prints
+    `The project is archived.` as a quiet hint. The Archive topic page offers
+    `Unarchive project` instead of `Archive project`.
+27. Testing: `Test` keeps its label, is disabled and carries `aria-busy="true"`. The test
+    makes one check per platform call: availability in the project's mode (`live` when the
+    project is live, `sandbox` otherwise), then each checkout URL of a mode with Provider
+    checkout on, sandbox before live. It prints one note per check under the URL, above the
+    actions, each 10 px under the note above it (rules 14 and 15): a done note when the check
+    passes, an error note when it fails. The label (`.clab`) names the check and its state:
+    `Availability · live · Passed` or `Availability · live · Failed` (`sandbox` for a sandbox
+    project), `Sandbox checkout URL · Passed`, `Live checkout URL · Passed`, `Sandbox
+    checkout URL · Reachable` or `Live checkout URL · Reachable` (a 4xx that asks for the
+    order details), or `Sandbox checkout URL · Failed` / `Live checkout URL · Failed`. The
+    message under the label is bold. A diagnosis paragraph `.note-detail` (weight 400) and
+    the service's own words as `.note-said` (weight 400, italic): `Service said: “…”` follow
+    it. A failed request that returns no checks prints one error note without a label:
+    `Failed · <status> · <message>` or `Failed · the platform did not answer`.
+28. Empty: `Not set`, `Not chosen`, `No endpoint yet`, `No services yet`, `No services yet.
+    Add the services offers can pick from.`, `No offer uses this endpoint yet.`, and `—`.
+29. At 760 and below: `.mode-ack` is a 40 px row with a 20 px checkbox centred; field and
+    option inputs are at least 44 px high; `.path-row` stacks; `.error-note` tightens. At 360
+    and below the band title drops to 30 px as on every page. Nothing in a topic page
+    overflows the frame at 390 or 320.
+
 ## States
 
 - **Open**: paper row, orange bar, `open` stamp, pane below. One open row at a time.
+- **Topic row**: read, edit, confirm, saved (done note) and failed (error note) states per
+  row; only one row open at a time. See **Topic page rules**.
 - **Needs a person**: `.st.warn` is an orange fill with ink text (`failed`). Completed and live
   states (`.done`) are charcoal with cream text. Waiting and draft stay an outline. The deck
   counts them: `N Needs you` and `M We are retrying`, each with `Show`.
@@ -268,7 +434,9 @@ used for type.
 - Tap targets on mobile are at least 40 px high (rail links 44 px, buttons 38 px with the
   row padding around them). On Account pages at 760 and below the account chip, the trail
   Back and link, and `.lnk` text actions extend an invisible 40 px tap area, `.btn` is
-  44 px high, and the stepper buttons and number field are 44 px. A disabled `.btn` keeps
+  44 px high, and the stepper buttons and number field are 44 px. On the Project and Your
+  service topic pages the quiet `?` tap area is 44 px wide and the full label-row height,
+  `.mode-ack` is a 40 px row, and inputs are at least 44 px high. A disabled `.btn` keeps
   its label; its muted text on cream-2 is exempt from the text rule as an inactive control.
 - No text under 13 px. Placeholder text meets the same floor and stays inside its field.
 - Reduced motion: travel becomes a 120 ms crossfade; skeleton bones, status marks, busy
@@ -296,6 +464,11 @@ used for type.
 - The four Account kit pages were rendered at 1280 and 390 on 2026-12-21 and checked for
   overflow, for the open Messages popover sitting inside its frame, and for contrast:
   [`docs/evidence/design-kit-account/`](../docs/evidence/design-kit-account/).
+- The nine Project and Your service kit pages were rendered at 1280 and 390 on 2026-12-22
+  and checked for overflow, unresolved icon references, console errors and computed-style
+  parity with the approved mock frames:
+  [`docs/evidence/design-kit-project/`](../docs/evidence/design-kit-project/) and
+  [`docs/evidence/design-kit-your-service/`](../docs/evidence/design-kit-your-service/).
 
 ## Open
 
@@ -354,4 +527,10 @@ used for type.
   Studio extra-block stepper and sticky footer, the masked email field with its error note,
   the in-place confirm, the three new icon symbols, and 40 px mobile tap areas for the chip,
   trail and text actions (`<!-- design:locked:b7d7854 2026-12-21 -->`).
+- Re-locked again on 2026-12-22 to the Setup / Project and Setup / Your service topic pages:
+  index pages and topic pages, inline editors, confirm in place, `.error-note` and
+  `.done-note`, the option list editor, the service path row and `Full URL` preview, the
+  endpoint secret pane, the quiet `?` marks with their popover, text-action `button.lnk`
+  styles, quiet actions, the three-crumb trail that wraps, and six new icon symbols (28
+  total) (`<!-- design:locked:87ad93b 2026-12-22 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
