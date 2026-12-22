@@ -206,79 +206,78 @@ function readBoundedText(
 function readJsonResponse(
   response: IncomingMessage,
   req: ReturnType<typeof httpsRequest>,
-): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    if (
-      response.statusCode === undefined ||
-      response.statusCode < 200 ||
-      response.statusCode >= 300
-    ) {
-      const status = response.statusCode;
-      if (status === undefined) {
-        response.resume();
-        reject(
-          new CreatorRequestError('http_status', 'creator request failed'),
-        );
-        return;
-      }
-      void readBoundedText(response, maxResponseBytes).then((text) => {
-        reject(
-          new CreatorRequestError(
-            'http_status',
-            `creator request failed with status ${status}`,
-            status,
-            undefined,
-            text,
-          ),
-        );
-      });
+  resolve: (value: unknown) => void,
+  reject: (error: unknown) => void,
+): void {
+  if (
+    response.statusCode === undefined ||
+    response.statusCode < 200 ||
+    response.statusCode >= 300
+  ) {
+    const status = response.statusCode;
+    if (status === undefined) {
+      response.resume();
+      reject(new CreatorRequestError('http_status', 'creator request failed'));
       return;
     }
-    const declared = Number(response.headers['content-length']);
-    if (Number.isFinite(declared) && declared > maxResponseBytes) {
-      req.destroy(new Error('creator response too large'));
+    void readBoundedText(response, maxResponseBytes).then((text) => {
+      reject(
+        new CreatorRequestError(
+          'http_status',
+          `creator request failed with status ${status}`,
+          status,
+          undefined,
+          text,
+        ),
+      );
+    });
+    return;
+  }
+  const declared = Number(response.headers['content-length']);
+  if (Number.isFinite(declared) && declared > maxResponseBytes) {
+    reject(
+      new CreatorRequestError('invalid_response', 'creator response too large'),
+    );
+    req.destroy();
+    return;
+  }
+  const chunks: Buffer[] = [];
+  let length = 0;
+  let tooLarge = false;
+  response.on('data', (chunk: Buffer | string) => {
+    if (tooLarge) return;
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    length += bytes.length;
+    if (length > maxResponseBytes) {
+      tooLarge = true;
       reject(
         new CreatorRequestError(
           'invalid_response',
           'creator response too large',
         ),
       );
+      req.destroy();
       return;
     }
-    const chunks: Buffer[] = [];
-    let length = 0;
-    response.on('data', (chunk: Buffer | string) => {
-      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      length += bytes.length;
-      if (length > maxResponseBytes) {
-        req.destroy(new Error('creator response too large'));
-        reject(
-          new CreatorRequestError(
-            'invalid_response',
-            'creator response too large',
-          ),
-        );
-        return;
-      }
-      chunks.push(bytes);
-    });
-    response.on('error', reject);
-    response.on('end', () => {
-      const text = Buffer.concat(chunks).toString('utf8');
-      try {
-        resolve(JSON.parse(text) as unknown);
-      } catch {
-        reject(
-          new CreatorRequestError(
-            'invalid_response',
-            'invalid creator response',
-            undefined,
-            undefined,
-            text,
-          ),
-        );
-      }
-    });
+    chunks.push(bytes);
+  });
+  response.on('error', reject);
+  response.on('end', () => {
+    if (tooLarge) return;
+    const text = Buffer.concat(chunks).toString('utf8');
+    try {
+      resolve(JSON.parse(text) as unknown);
+    } catch {
+      reject(
+        new CreatorRequestError(
+          'invalid_response',
+          'invalid creator response',
+          undefined,
+          undefined,
+          text,
+        ),
+      );
+    }
   });
 }
 
@@ -321,14 +320,25 @@ const requestReachable: Requester = async (url, options, body): Promise<void> =>
 
 const requestJson: Requester = async (url, options, body): Promise<unknown> =>
   new Promise((resolve, reject) => {
+    let settled = false;
+    const succeed = (value: unknown) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
     const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
     const req = send(url, options, (response) => {
-      void readJsonResponse(response, req).then(resolve, reject);
+      readJsonResponse(response, req, succeed, fail);
     });
     req.on('error', (error) => {
       // The shared deadline aborts the request; keep the cause nameable as a
       // timeout so the publish log can say what happened.
-      reject(
+      fail(
         options.signal?.aborted
           ? new CreatorRequestError('timeout', 'creator request timed out')
           : error,

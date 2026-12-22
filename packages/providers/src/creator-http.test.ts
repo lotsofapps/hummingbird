@@ -911,6 +911,63 @@ describe('creator HTTP client', () => {
     }
   });
 
+  it.each(['chunked', 'content-length'] as const)(
+    'reports a 2xx availability body over the response cap as invalid_response (%s)',
+    async (framing) => {
+      const oversized = JSON.stringify({
+        available: true,
+        padding: 'x'.repeat(20 * 1024),
+      });
+      const server = createServer((request, response) => {
+        request.resume();
+        request.on('end', () => {
+          if (framing === 'content-length') {
+            response.writeHead(200, {
+              'content-type': 'application/json',
+              'content-length': String(Buffer.byteLength(oversized)),
+            });
+            response.end(oversized);
+            return;
+          }
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.write(oversized);
+          response.end();
+        });
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = server.address() as AddressInfo;
+      try {
+        const service = createCreatorService(
+          {
+            forCreatorConnection: vi.fn(async () => ({
+              endpointUrl: `http://127.0.0.1:${port}/creator`,
+              bearerToken: 'secret-token',
+            })),
+          },
+          {
+            allowlist: parseCreatorEndpointAllowlist(
+              `http://127.0.0.1:${port}`,
+            ),
+          },
+        );
+        await expect(
+          service.testEndpoint({
+            endpointUrl: `http://127.0.0.1:${port}/creator`,
+            bearerToken: 'secret-token',
+          }),
+        ).resolves.toEqual({
+          availability: { outcome: 'invalid_response' },
+          checkoutUrls: [],
+        });
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+  );
+
   it('reports an unreachable test call and checkout URL as not_answering', async () => {
     const request = vi.fn(async () => {
       const error = new Error('connect ECONNREFUSED 93.184.216.34:443');
