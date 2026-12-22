@@ -1,4 +1,4 @@
-<!-- design:locked:0d02239 2026-12-22 -->
+<!-- design:locked:fc853ee 2026-12-22 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -117,7 +117,7 @@ Open `index.html` in a browser to see the pack.
   `Copy env line` action, and Service secrets with `hummingbird_service_secret` and
   `Copy env line`. Renames the Setup page file to `api-tokens.html`, the icon to `token`, and
   the band and table parts to `band-tokens` and `tokenshead`
-  (`<!-- design:locked:0d02239 2026-12-22 -->`).
+  (`<!-- design:locked:fc853ee 2026-12-22 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).
