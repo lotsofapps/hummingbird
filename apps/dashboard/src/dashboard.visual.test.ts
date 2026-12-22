@@ -6000,6 +6000,10 @@ describe('dashboard visual', () => {
           page.locator('a.srow[href="/setup/project/name"]'),
           'project index name row',
         );
+        const liveArchiveRow = page.locator(
+          'a.srow[href="/setup/project/archive"]',
+        );
+        expect(await text(liveArchiveRow)).toContain('live');
         await page.locator('a.srow[href="/setup/project/name"]').click();
         await visible(
           page.getByText('Acme Studio', { exact: true }),
@@ -6280,7 +6284,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows Live on the Archive row for a sandbox project and singular summaries',
+    'shows Sandbox on the Archive row for a sandbox project and singular summaries',
     { timeout: 120_000 },
     async () => {
       const sandboxProject = { ...project, status: 'sandbox' };
@@ -6307,8 +6311,8 @@ describe('dashboard visual', () => {
           'a.srow[href="/setup/project/archive"]',
         );
         await visible(archiveRow, 'project index archive row');
-        expect(await text(archiveRow)).toContain('live');
-        expect(await text(archiveRow)).not.toContain('sandbox');
+        expect(await text(archiveRow)).toContain('sandbox');
+        expect(await text(archiveRow)).not.toContain('live');
         const optionsRow = indexPage.page.locator(
           'a.srow[href="/setup/project/offer-options"]',
         );

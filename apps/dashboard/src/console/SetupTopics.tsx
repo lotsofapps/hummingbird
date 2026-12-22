@@ -21,6 +21,7 @@ import { api, ApiError } from '../api';
 import { formatDate, formatDuration } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
+import { statusLabel } from './consoleView';
 import {
   composeServiceUrl,
   serviceOrigin,
@@ -288,9 +289,7 @@ export function ProjectIndexPage({
             <Icon name="archive" size={16} />
             Archive
           </span>
-          <span className="d">
-            {project.status === 'archived' ? 'Archived' : 'Live'}
-          </span>
+          <span className="d">{statusLabel(project.status)}</span>
         </a>
       </div>
     </>

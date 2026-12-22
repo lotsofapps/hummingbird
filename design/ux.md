@@ -184,8 +184,8 @@ A new creator sees:
   - Index summaries: Name (`<name> · buyers see <buyer-facing name>`), Payment
     (`Sandbox: <paths> · Live: <paths>`), Offer options (`N currencies · N units · N validity
     presets · N operation names`, each count in its singular form when it is one: `1
-    currency`, `1 unit`, `1 validity preset`, `1 operation name`), Archive (`Live` or
-    `Archived`).
+    currency`, `1 unit`, `1 validity preset`, `1 operation name`), Archive (`Sandbox`,
+    `Live` or `Archived`).
   - Name (`/name`): rows `Name` and `Buyer-facing name`, each with its quiet `?`, its value in
     bold and one action, `Rename` or `Change name` (`Add name` when empty). An empty
     buyer-facing name reads `Not set`. The action opens the field in place on the row with
