@@ -595,7 +595,7 @@ export function SalesPage({
     [data],
   );
 
-  const allOrders = data?.orders ?? [];
+  const allOrders = useMemo(() => data?.orders ?? [], [data]);
   const orders = useMemo(
     () => ordersInView(allOrders, view),
     [allOrders, view],

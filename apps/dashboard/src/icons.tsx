@@ -43,9 +43,9 @@ export function Icon({
   );
 }
 
-export function IconSprite() {
+function IconSpritePart1() {
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" style={{ display: 'none' }}>
+    <>
       <symbol id="i-sales" viewBox="0 0 24 24">
         <path d="M6.3 3.5h11.4v16.7l-1.6-1-1.6 1-1.6-1-1.6 1-1.6-1-1.6 1-1.8-1.1z" />
         <path d="M9 6.4h6M9 9.4h6M9 12.4h3.6" />
@@ -87,6 +87,13 @@ export function IconSprite() {
         <path d="M3.2 4.9c5.9-.5 11.8-.5 17.6 0M3.2 19.1c5.9.5 11.8.5 17.6 0" />
         <path d="M3.2 12h3.2l2-4.4 3 8.8 2.4-5.8 1.6 3.4h5.4" />
       </symbol>
+    </>
+  );
+}
+
+function IconSpritePart2() {
+  return (
+    <>
       <symbol id="i-claim" viewBox="0 0 24 24">
         <path d="M3.4 8.4a2 2 0 0 1 2-2h13.2a2 2 0 0 1 2 2v1.4a1.6 1.6 0 0 0 0 3.2v1.4a2 2 0 0 1-2 2H5.4a2 2 0 0 1-2-2v-1.4a1.6 1.6 0 0 0 0-3.2z" />
         <path d="M13.9 6.6v10.8" strokeDasharray="1.4 2" />
@@ -127,6 +134,13 @@ export function IconSprite() {
         <path d="M19.9 15.6c-4.3.6-8.7.5-13.2-.2" />
         <path d="M9.6 18.6l-3.1-3.1 3.1-3.1" />
       </symbol>
+    </>
+  );
+}
+
+function IconSpritePart3() {
+  return (
+    <>
       <symbol id="i-remove" viewBox="0 0 24 24">
         <path d="M12 3.5c2.2 0 4.2.8 5.7 2.3 1.5 1.5 2.3 3.5 2.3 5.7 0 2.2-.8 4.2-2.3 5.7-1.5 1.5-3.5 2.3-5.7 2.3s-4.2-.8-5.7-2.3C4.8 15.7 4 13.7 4 11.5c0-2.2.8-4.2 2.3-5.7C7.8 4.3 9.8 3.5 12 3.5z" />
         <path d="M8.6 11.5h6.8" />
@@ -169,6 +183,13 @@ export function IconSprite() {
         <path d="M6.2 15.6h5.6" />
         <path d="M13.6 10h4.2M13.6 13.4h4.2" />
       </symbol>
+    </>
+  );
+}
+
+function IconSpritePart4() {
+  return (
+    <>
       <symbol id="i-name" viewBox="0 0 24 24">
         <path d="M4.4 19.6l1.1-4.4L16.3 4.4a1.5 1.5 0 0 1 2.1 0l1.2 1.2a1.5 1.5 0 0 1 0 2.1L8.8 18.5z" />
         <path d="M14.8 5.9l3.3 3.3" />
@@ -198,6 +219,17 @@ export function IconSprite() {
         <path d="M12 6.8C10.3 5.4 7.5 4.9 4.5 5.3v12.4c3-.4 5.8.1 7.5 1.5 1.7-1.4 4.5-1.9 7.5-1.5V5.3c-3-.4-5.8.1-7.5 1.5z" />
         <path d="M12 6.8v12.4" />
       </symbol>
+    </>
+  );
+}
+
+export function IconSprite() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" style={{ display: 'none' }}>
+      <IconSpritePart1 />
+      <IconSpritePart2 />
+      <IconSpritePart3 />
+      <IconSpritePart4 />
     </svg>
   );
 }

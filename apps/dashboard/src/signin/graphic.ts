@@ -199,7 +199,19 @@ function polyAt(
   return { p: [x, y], a, i };
 }
 
-function polySeg(pts: Point[], cum: number[], s0: number, s1: number): string {
+type CubicPoints = readonly [Point, Point, Point, Point];
+
+function polySeg({
+  pts,
+  cum,
+  s0,
+  s1,
+}: {
+  pts: Point[];
+  cum: number[];
+  s0: number;
+  s1: number;
+}): string {
   if (Math.abs(s1 - s0) < 0.3) return '';
   const forward = s1 >= s0;
   const a = forward ? s0 : s1;
@@ -217,13 +229,7 @@ function polySeg(pts: Point[], cum: number[], s0: number, s1: number): string {
   );
 }
 
-function cubicBez(
-  p0: Point,
-  p1: Point,
-  p2: Point,
-  p3: Point,
-  t: number,
-): Point {
+function cubicBez([p0, p1, p2, p3]: CubicPoints, t: number): Point {
   const u = 1 - t;
   const tt = t * t;
   const uu = u * u;
@@ -233,16 +239,9 @@ function cubicBez(
   ];
 }
 
-function sampleCubic(
-  p0: Point,
-  p1: Point,
-  p2: Point,
-  p3: Point,
-  steps = 32,
-): Point[] {
+function sampleCubic(points: CubicPoints, steps = 32): Point[] {
   const pts: Point[] = [];
-  for (let i = 0; i <= steps; i++)
-    pts.push(cubicBez(p0, p1, p2, p3, i / steps));
+  for (let i = 0; i <= steps; i++) pts.push(cubicBez(points, i / steps));
   return pts;
 }
 
@@ -260,22 +259,32 @@ function catmullPts(ctrl: Point[], stepsPerSeg = 24): Point[] {
       const t = k / stepsPerSeg;
       const t2 = t * t;
       const t3 = t2 * t;
-      const cr = (a: number, b: number, c: number, d: number) =>
+      const cr = ([a, b, c, d]: readonly [number, number, number, number]) =>
         0.5 *
         (2 * b +
           (-a + c) * t +
           (2 * a - 5 * b + 4 * c - d) * t2 +
           (-a + 3 * b - 3 * c + d) * t3);
       pts.push([
-        cr(p0[0], p1[0], p2[0], p3[0]),
-        cr(p0[1], p1[1], p2[1], p3[1]),
+        cr([p0[0], p1[0], p2[0], p3[0]]),
+        cr([p0[1], p1[1], p2[1], p3[1]]),
       ]);
     }
   }
   return pts;
 }
 
-function buildMap(svg: SVGElement, L: GraphicLayout, clipId: string, geo: Geo) {
+function buildMap({
+  svg,
+  L,
+  clipId,
+  geo,
+}: {
+  svg: SVGElement;
+  L: GraphicLayout;
+  clipId: string;
+  geo: Geo;
+}) {
   const defs = el('defs', {}, svg);
   const cp = el('clipPath', { id: clipId }, defs);
   el(
@@ -363,13 +372,19 @@ function pickLineIdx(lines: Line[], x: number, y: number): number {
   return best;
 }
 
-function buildFlowPath(
-  ln: Line,
-  srcPt: Point,
-  dstPt: Point,
-  L: GraphicLayout,
+function buildFlowPath({
+  ln,
+  srcPt,
+  dstPt,
+  L,
   reverseDir = false,
-): PathObj {
+}: {
+  ln: Line;
+  srcPt: Point;
+  dstPt: Point;
+  L: GraphicLayout;
+  reverseDir?: boolean;
+}): PathObj {
   const dir = reverseDir ? -1 : 1;
   const dx = Math.abs(dstPt[0] - srcPt[0]);
   const mergeDx = clamp(dx * 0.2, L.w < 420 ? 20 : 28, L.w < 420 ? 48 : 70);
@@ -390,7 +405,7 @@ function buildFlowPath(
     joinQ.p[0] - Math.cos(joinRad) * h2 * dir,
     joinQ.p[1] - Math.sin(joinRad) * h2 * dir,
   ];
-  const mergePts = sampleCubic(srcPt, c1, c2, joinQ.p, 16);
+  const mergePts = sampleCubic([srcPt, c1, c2, joinQ.p], 16);
 
   const flowDist = Math.abs(sEnd - sJoin);
   const flowSteps = Math.max(18, Math.round(flowDist / 6.5));
@@ -408,14 +423,21 @@ function buildFlowPath(
   return { pts, cum, len: cum[cum.length - 1] ?? 0 };
 }
 
-function taperSeg(
-  pts: Point[],
-  cum: number[],
-  s0: number,
-  s1: number,
-  w0: number,
-  w1: number,
-): string {
+function taperSeg({
+  pts,
+  cum,
+  s0,
+  s1,
+  w0,
+  w1,
+}: {
+  pts: Point[];
+  cum: number[];
+  s0: number;
+  s1: number;
+  w0: number;
+  w1: number;
+}): string {
   const span = s1 - s0;
   if (span < 0.4) return '';
   const n = Math.max(4, Math.ceil(span / 2.2));
@@ -445,18 +467,23 @@ function taperSeg(
   );
 }
 
-function createStreak(
-  gLayer: Element,
-  pathObj: PathObj,
+function createStreak({
+  gLayer,
+  pathObj,
+  cfg,
+  L,
+}: {
+  gLayer: Element;
+  pathObj: PathObj;
   cfg: {
     t0: number;
     dur: number;
     orange: boolean;
     isReturn: boolean;
     easePow: number;
-  },
-  L: GraphicLayout,
-) {
+  };
+  L: GraphicLayout;
+}) {
   const color = cfg.orange ? ORANGE : INK;
   const halo = el('path', { fill: color, stroke: 'none', opacity: 0 }, gLayer);
   const body = el('path', { fill: color, stroke: 'none', opacity: 0 }, gLayer);
@@ -493,11 +520,25 @@ function createStreak(
 
     body.setAttribute(
       'd',
-      taperSeg(pathObj.pts, pathObj.cum, sTail, sNow, wTail, wHead),
+      taperSeg({
+        pts: pathObj.pts,
+        cum: pathObj.cum,
+        s0: sTail,
+        s1: sNow,
+        w0: wTail,
+        w1: wHead,
+      }),
     );
     halo.setAttribute(
       'd',
-      taperSeg(pathObj.pts, pathObj.cum, sTail, sNow, wTail + 0.5, wHead + 1.1),
+      taperSeg({
+        pts: pathObj.pts,
+        cum: pathObj.cum,
+        s0: sTail,
+        s1: sNow,
+        w0: wTail + 0.5,
+        w1: wHead + 1.1,
+      }),
     );
     body.setAttribute(
       'opacity',
@@ -512,16 +553,25 @@ function createStreak(
   return { update };
 }
 
-function createExchangePair(
-  gPieces: Element,
-  lines: Line[],
-  srcPt: Point,
-  dstPt: Point,
-  returnPt: Point,
-  cfg: { t0: number; outDur: number; retDur: number; retDelay: number },
-  L: GraphicLayout,
-  T: number,
-) {
+function createExchangePair({
+  gPieces,
+  lines,
+  srcPt,
+  dstPt,
+  returnPt,
+  cfg,
+  L,
+  T,
+}: {
+  gPieces: Element;
+  lines: Line[];
+  srcPt: Point;
+  dstPt: Point;
+  returnPt: Point;
+  cfg: { t0: number; outDur: number; retDur: number; retDelay: number };
+  L: GraphicLayout;
+  T: number;
+}) {
   const outIdx = pickLineIdx(lines, dstPt[0], dstPt[1]);
   const retOffset = outIdx < lines.length - 1 ? 1 : -1;
   const retIdx = clamp(outIdx + retOffset, 0, lines.length - 1);
@@ -530,13 +580,25 @@ function createExchangePair(
   const retLine = lines[retIdx] ?? outLine;
   const alignedRet: Point = [returnPt[0], yAtX(retLine, returnPt[0])];
 
-  const outPath = buildFlowPath(outLine, srcPt, dstPt, L, false);
-  const retPath = buildFlowPath(retLine, dstPt, alignedRet, L, true);
+  const outPath = buildFlowPath({
+    ln: outLine,
+    srcPt,
+    dstPt,
+    L,
+    reverseDir: false,
+  });
+  const retPath = buildFlowPath({
+    ln: retLine,
+    srcPt: dstPt,
+    dstPt: alignedRet,
+    L,
+    reverseDir: true,
+  });
 
-  const outStreak = createStreak(
-    gPieces,
-    outPath,
-    {
+  const outStreak = createStreak({
+    gLayer: gPieces,
+    pathObj: outPath,
+    cfg: {
       t0: mod(cfg.t0, T),
       dur: cfg.outDur,
       orange: false,
@@ -544,11 +606,11 @@ function createExchangePair(
       easePow: 2,
     },
     L,
-  );
-  const retStreak = createStreak(
-    gPieces,
-    retPath,
-    {
+  });
+  const retStreak = createStreak({
+    gLayer: gPieces,
+    pathObj: retPath,
+    cfg: {
       t0: mod(cfg.t0 + cfg.outDur + cfg.retDelay, T),
       dur: cfg.retDur,
       orange: true,
@@ -556,7 +618,7 @@ function createExchangePair(
       easePow: 1.85,
     },
     L,
-  );
+  });
 
   return {
     update(t: number) {
@@ -566,14 +628,19 @@ function createExchangePair(
   };
 }
 
-function buildGraphic(
-  svg: SVGElement,
-  L: GraphicLayout,
-  clipId: string,
-  geo: Geo,
-) {
+function buildGraphic({
+  svg,
+  L,
+  clipId,
+  geo,
+}: {
+  svg: SVGElement;
+  L: GraphicLayout;
+  clipId: string;
+  geo: Geo;
+}) {
   const T = L.period;
-  const { gMap, lines } = buildMap(svg, L, clipId, geo);
+  const { gMap, lines } = buildMap({ svg, L, clipId, geo });
   const P = projFlat(L.map);
   const mx = L.map.x;
   const my = L.map.y;
@@ -675,13 +742,13 @@ function buildGraphic(
       const q = polyAt(tr.pts, cum, sRel);
       const dst = P(ex.lon, ex.lat);
       const retPt: Point = [mx + 4, dst[1]];
-      return createExchangePair(
+      return createExchangePair({
         gPieces,
         lines,
-        q.p,
-        dst,
-        retPt,
-        {
+        srcPt: q.p,
+        dstPt: dst,
+        returnPt: retPt,
+        cfg: {
           t0: mod(tr.t0 + ex.u * tr.dur, T),
           outDur: ex.outDur,
           retDur: ex.retDur,
@@ -689,7 +756,7 @@ function buildGraphic(
         },
         L,
         T,
-      );
+      });
     });
 
     return { tr, cum, len, tailSoft, tailMid, tailLead, progOf, pairs };
@@ -715,15 +782,30 @@ function buildGraphic(
 
       to.tailSoft.setAttribute(
         'd',
-        polySeg(to.tr.pts, to.cum, Math.max(0, sNow - softLen), sNow),
+        polySeg({
+          pts: to.tr.pts,
+          cum: to.cum,
+          s0: Math.max(0, sNow - softLen),
+          s1: sNow,
+        }),
       );
       to.tailMid.setAttribute(
         'd',
-        polySeg(to.tr.pts, to.cum, Math.max(0, sNow - midLen), sNow),
+        polySeg({
+          pts: to.tr.pts,
+          cum: to.cum,
+          s0: Math.max(0, sNow - midLen),
+          s1: sNow,
+        }),
       );
       to.tailLead.setAttribute(
         'd',
-        polySeg(to.tr.pts, to.cum, Math.max(0, sNow - leadLen), sNow),
+        polySeg({
+          pts: to.tr.pts,
+          cum: to.cum,
+          s0: Math.max(0, sNow - leadLen),
+          s1: sNow,
+        }),
       );
 
       to.tailSoft.setAttribute('opacity', (env * 0.24 * L.traceOp).toFixed(3));
@@ -762,7 +844,7 @@ export function mountSignInGraphic(
   }) as SVGSVGElement;
   host.appendChild(svg);
 
-  const graphic = buildGraphic(svg, L, clipId, geo);
+  const graphic = buildGraphic({ svg, L, clipId, geo });
   graphic.update(L.still);
 
   return {

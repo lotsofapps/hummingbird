@@ -48,6 +48,7 @@ import type {
   UpdateItemRequest,
   UpdateProjectServiceRequest,
 } from '@hummingbird/contracts';
+import { ApiError, errorMessage, requestJson } from '@hummingbird/buyer-ui';
 
 const baseUrl = (
   (import.meta.env.VITE_CREATOR_API_URL as string | undefined) ?? ''
@@ -61,53 +62,10 @@ const baseUrl = (
 export const creatorApiBase =
   baseUrl || (typeof window === 'undefined' ? '' : window.location.origin);
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly requestId?: string,
-    /** The failure body, for a refusal that names data the page must show. */
-    readonly payload?: unknown,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
+export { ApiError, errorMessage };
 
-async function request<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-  headers: Record<string, string> = {},
-): Promise<T> {
-  const init: RequestInit = {
-    method,
-    credentials: 'include',
-    headers:
-      body === undefined
-        ? headers
-        : { ...headers, 'content-type': 'application/json' },
-  };
-  if (body !== undefined) init.body = JSON.stringify(body);
-  const response = await fetch(`${baseUrl}${path}`, init);
-  if (response.status === 204) return undefined as T;
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const failure = payload as {
-      code?: unknown;
-      message?: unknown;
-      request_id?: unknown;
-    } | null;
-    throw new ApiError(
-      response.status,
-      typeof failure?.code === 'string' ? failure.code : 'unavailable',
-      typeof failure?.message === 'string' ? failure.message : 'Request failed',
-      typeof failure?.request_id === 'string' ? failure.request_id : undefined,
-      failure,
-    );
-  }
-  return payload as T;
+function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return requestJson<T>({ baseUrl, method, path, body });
 }
 
 export type SignInProvider = {
@@ -410,8 +368,11 @@ export const api = {
     request<{ buyer_url: string | null }>('GET', '/v1/public/config'),
 
   operatorRequests: (token: string) =>
-    request<OperatorRequestsView>('GET', '/v1/operator/requests', undefined, {
-      authorization: `Bearer ${token}`,
+    requestJson<OperatorRequestsView>({
+      baseUrl,
+      method: 'GET',
+      path: '/v1/operator/requests',
+      headers: { authorization: `Bearer ${token}` },
     }),
 };
 
@@ -421,13 +382,4 @@ export function errorFixUrl(error: unknown): string | null {
   return typeof payload?.fix_url === 'string' && payload.fix_url.length > 0
     ? payload.fix_url
     : null;
-}
-
-export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.requestId
-      ? `${error.message} (request ${error.requestId})`
-      : error.message;
-  }
-  return error instanceof Error ? error.message : 'Request failed';
 }

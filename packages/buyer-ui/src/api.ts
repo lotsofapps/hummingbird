@@ -13,25 +13,64 @@ import type {
   TicketView,
 } from '@hummingbird/contracts';
 
+export type ApiErrorInit = {
+  status: number;
+  code: string;
+  message: string;
+  requestId?: string | undefined;
+  payload?: unknown;
+};
+
 export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly requestId?: string,
-    readonly payload?: unknown,
-  ) {
+  readonly status: number;
+  readonly code: string;
+  readonly requestId: string | undefined;
+  readonly payload: unknown;
+
+  constructor({ status, code, message, requestId, payload }: ApiErrorInit) {
     super(message);
     this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.requestId = requestId;
+    this.payload = payload;
   }
 }
 
-async function request<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-  headers: Record<string, string> = {},
-): Promise<T> {
+type ErrorPayload = {
+  code?: unknown;
+  message?: unknown;
+  request_id?: unknown;
+} | null;
+
+function jsonError(status: number, payload: unknown): ApiError {
+  const failure = payload as ErrorPayload;
+  return new ApiError({
+    status,
+    code: typeof failure?.code === 'string' ? failure.code : 'unavailable',
+    message:
+      typeof failure?.message === 'string' ? failure.message : 'Request failed',
+    requestId:
+      typeof failure?.request_id === 'string' ? failure.request_id : undefined,
+    payload,
+  });
+}
+
+export type JsonRequest = {
+  baseUrl?: string;
+  method: string;
+  path: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+};
+
+export async function requestJson<T>({
+  baseUrl = '',
+  method,
+  path,
+  body,
+  headers = {},
+}: JsonRequest): Promise<T> {
   const init: RequestInit = {
     method,
     credentials: 'include',
@@ -41,24 +80,15 @@ async function request<T>(
         : { ...headers, 'content-type': 'application/json' },
   };
   if (body !== undefined) init.body = JSON.stringify(body);
-  const response = await fetch(path, init);
+  const response = await fetch(`${baseUrl}${path}`, init);
   if (response.status === 204) return undefined as T;
   const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const failure = payload as {
-      code?: unknown;
-      message?: unknown;
-      request_id?: unknown;
-    } | null;
-    throw new ApiError(
-      response.status,
-      typeof failure?.code === 'string' ? failure.code : 'unavailable',
-      typeof failure?.message === 'string' ? failure.message : 'Request failed',
-      typeof failure?.request_id === 'string' ? failure.request_id : undefined,
-      failure,
-    );
-  }
+  if (!response.ok) throw jsonError(response.status, payload);
   return payload as T;
+}
+
+function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return requestJson<T>({ method, path, body });
 }
 
 async function listPurchases(): Promise<PurchaseList> {
@@ -134,19 +164,18 @@ export const api = {
       code,
     }),
   recoveryOrders: (session: string) =>
-    request<RecoveryOrders>(
-      'GET',
-      '/v1/public/purchase-recovery/orders',
-      undefined,
-      { authorization: `Bearer ${session}` },
-    ),
+    requestJson<RecoveryOrders>({
+      method: 'GET',
+      path: '/v1/public/purchase-recovery/orders',
+      headers: { authorization: `Bearer ${session}` },
+    }),
   recoveryHandle: (session: string, order_id: string) =>
-    request<RecoveryHandleResponse>(
-      'POST',
-      '/v1/public/purchase-recovery/handle',
-      { order_id },
-      { authorization: `Bearer ${session}` },
-    ),
+    requestJson<RecoveryHandleResponse>({
+      method: 'POST',
+      path: '/v1/public/purchase-recovery/handle',
+      body: { order_id },
+      headers: { authorization: `Bearer ${session}` },
+    }),
 };
 
 export function errorMessage(error: unknown): string {

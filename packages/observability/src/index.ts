@@ -211,15 +211,15 @@ export class LogLineRefused extends Error {
  * catalogue. Refused, with the field named but never its value: a secret-shaped
  * key, a claim code, an access secret or an email-shaped value.
  */
-export function assertLogLine(line: unknown): asserts line is LogLine {
-  if (!line || typeof line !== 'object' || Array.isArray(line))
-    throw new LogLineRefused('not_an_object', 'a line is one JSON object');
-  const record = line as LogLine;
+function assertRequiredFields(record: LogLine): void {
   for (const field of requiredFields) {
     const value = record[field];
     if (typeof value !== 'string' || value.length === 0)
       throw new LogLineRefused('missing_field', field);
   }
+}
+
+function assertKnownFields(record: LogLine): void {
   if (!levels.has(record.level as string))
     throw new LogLineRefused('invalid_field', 'level');
   if (!services.has(record.service as string))
@@ -228,14 +228,25 @@ export function assertLogLine(line: unknown): asserts line is LogLine {
     throw new LogLineRefused('invalid_field', 'ts');
   if (!catalogue.has(record.event as string))
     throw new LogLineRefused('unknown_event', String(record.event));
-  for (const [field, value] of Object.entries(record)) {
-    if (secretFieldPattern.test(field))
-      throw new LogLineRefused('secret_field', field);
-    if (typeof value === 'string' && emailValuePattern.test(value))
-      throw new LogLineRefused('email_value', field);
-    if (typeof value === 'string' && useCodeValuePattern.test(value))
-      throw new LogLineRefused('use_code_value', field);
-  }
+}
+
+function assertSafeField(field: string, value: unknown): void {
+  if (secretFieldPattern.test(field))
+    throw new LogLineRefused('secret_field', field);
+  if (typeof value === 'string' && emailValuePattern.test(value))
+    throw new LogLineRefused('email_value', field);
+  if (typeof value === 'string' && useCodeValuePattern.test(value))
+    throw new LogLineRefused('use_code_value', field);
+}
+
+export function assertLogLine(line: unknown): asserts line is LogLine {
+  if (!line || typeof line !== 'object' || Array.isArray(line))
+    throw new LogLineRefused('not_an_object', 'a line is one JSON object');
+  const record = line as LogLine;
+  assertRequiredFields(record);
+  assertKnownFields(record);
+  for (const [field, value] of Object.entries(record))
+    assertSafeField(field, value);
 }
 
 /** A field that may be copied: not secret-shaped, and not an email value. */
@@ -457,142 +468,182 @@ function withExtraLabel(labels: MetricLabels, name: string, value: string) {
   return { ...labels, [name]: value };
 }
 
+type HistogramRegistration = {
+  name: string;
+  help: string;
+  buckets: readonly number[];
+};
+
+function sortedEntries<T>(map: Map<string, T>): [string, T][] {
+  return [...map.entries()].sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+}
+
+function counterState(
+  states: Map<string, MetricState>,
+  name: string,
+  help: string,
+): CounterState {
+  const existing = states.get(name);
+  if (existing) {
+    if (existing.kind !== 'counter')
+      throw new Error(
+        `Metric ${name} is already registered as ${existing.kind}`,
+      );
+    return existing;
+  }
+  const created: CounterState = { kind: 'counter', help, series: new Map() };
+  states.set(name, created);
+  return created;
+}
+
+function histogramState(
+  states: Map<string, MetricState>,
+  { name, help, buckets }: HistogramRegistration,
+): HistogramState {
+  const existing = states.get(name);
+  if (existing) {
+    if (existing.kind !== 'histogram')
+      throw new Error(
+        `Metric ${name} is already registered as ${existing.kind}`,
+      );
+    return existing;
+  }
+  const created: HistogramState = {
+    kind: 'histogram',
+    help,
+    buckets: [...buckets].sort((left, right) => left - right),
+    series: new Map(),
+  };
+  states.set(name, created);
+  return created;
+}
+
+function assertLabelNames(labels: MetricLabels): void {
+  for (const labelName of Object.keys(labels))
+    assertName(labelName, labelNamePattern, 'label');
+}
+
+function registerCounter(
+  states: Map<string, MetricState>,
+  name: string,
+  help: string,
+): Counter {
+  assertName(name, metricNamePattern, 'metric');
+  const state = counterState(states, name, help);
+  return {
+    inc(labels = {}, amount = 1) {
+      assertLabelNames(labels);
+      const key = seriesKey(labels);
+      const series = state.series.get(key);
+      if (series) series.value += amount;
+      else state.series.set(key, { labels, value: amount });
+    },
+  };
+}
+
+function registerHistogram(
+  states: Map<string, MetricState>,
+  options: HistogramRegistration,
+): Histogram {
+  const { name, buckets } = options;
+  assertName(name, metricNamePattern, 'metric');
+  if (buckets.length === 0)
+    throw new Error(`Histogram ${name} needs at least one bucket`);
+  const state = histogramState(states, options);
+  return {
+    observe(labels, value) {
+      assertLabelNames(labels);
+      if (!Number.isFinite(value))
+        throw new Error(`Histogram ${name} observed a non-finite value`);
+      const key = seriesKey(labels);
+      const existing = state.series.get(key);
+      const series = existing ?? {
+        labels,
+        bucketCounts: state.buckets.map(() => 0),
+        count: 0,
+        sum: 0,
+      };
+      if (!existing) state.series.set(key, series);
+      const bucket = state.buckets.findIndex((limit) => value <= limit);
+      if (bucket >= 0) {
+        const current = series.bucketCounts[bucket];
+        series.bucketCounts[bucket] = (current ?? 0) + 1;
+      }
+      series.count += 1;
+      series.sum += value;
+    },
+  };
+}
+
+function renderCounterSeries(
+  name: string,
+  state: CounterState,
+  lines: string[],
+): void {
+  for (const [, series] of sortedEntries(state.series))
+    lines.push(`${name}${formatLabels(series.labels)} ${String(series.value)}`);
+}
+
+function renderHistogramSeries(
+  name: string,
+  state: HistogramState,
+  lines: string[],
+): void {
+  for (const [, series] of sortedEntries(state.series)) {
+    let cumulative = 0;
+    for (const [index, limit] of state.buckets.entries()) {
+      cumulative += series.bucketCounts[index] ?? 0;
+      lines.push(
+        `${name}_bucket${formatLabels(
+          withExtraLabel(series.labels, 'le', String(limit)),
+        )} ${String(cumulative)}`,
+      );
+    }
+    lines.push(
+      `${name}_bucket${formatLabels(
+        withExtraLabel(series.labels, 'le', '+Inf'),
+      )} ${String(series.count)}`,
+    );
+    lines.push(
+      `${name}_sum${formatLabels(series.labels)} ${String(series.sum)}`,
+    );
+    lines.push(
+      `${name}_count${formatLabels(series.labels)} ${String(series.count)}`,
+    );
+  }
+}
+
+function renderGauge(gauge: Gauge, lines: string[]): void {
+  assertName(gauge.name, metricNamePattern, 'metric');
+  lines.push(`# HELP ${gauge.name} ${escapeHelp(gauge.help)}`);
+  lines.push(`# TYPE ${gauge.name} gauge`);
+  lines.push(`${gauge.name} ${String(gauge.value)}`);
+}
+
+function renderMetrics(
+  states: Map<string, MetricState>,
+  gauges: readonly Gauge[],
+): string {
+  const lines: string[] = [];
+  for (const [name, state] of states) {
+    lines.push(`# HELP ${name} ${escapeHelp(state.help)}`);
+    lines.push(`# TYPE ${name} ${state.kind}`);
+    if (state.kind === 'counter') renderCounterSeries(name, state, lines);
+    else renderHistogramSeries(name, state, lines);
+  }
+  for (const gauge of gauges) renderGauge(gauge, lines);
+  return lines.length ? `${lines.join('\n')}\n` : '';
+}
+
 export function createMetricsRegistry(): Metrics {
   const states = new Map<string, MetricState>();
-
-  function duplicateMetric(name: string, kind: string): Error {
-    return new Error(`Metric ${name} is already registered as ${kind}`);
-  }
-
-  function counterState(name: string, help: string): CounterState {
-    const existing = states.get(name);
-    if (existing) {
-      if (existing.kind !== 'counter')
-        throw duplicateMetric(name, existing.kind);
-      return existing;
-    }
-    const created: CounterState = { kind: 'counter', help, series: new Map() };
-    states.set(name, created);
-    return created;
-  }
-
-  function histogramState(
-    name: string,
-    help: string,
-    buckets: readonly number[],
-  ): HistogramState {
-    const existing = states.get(name);
-    if (existing) {
-      if (existing.kind !== 'histogram')
-        throw duplicateMetric(name, existing.kind);
-      return existing;
-    }
-    const created: HistogramState = {
-      kind: 'histogram',
-      help,
-      buckets: [...buckets].sort((left, right) => left - right),
-      series: new Map(),
-    };
-    states.set(name, created);
-    return created;
-  }
-
   return {
-    counter(name, help) {
-      assertName(name, metricNamePattern, 'metric');
-      const state = counterState(name, help);
-      return {
-        inc(labels = {}, amount = 1) {
-          for (const labelName of Object.keys(labels))
-            assertName(labelName, labelNamePattern, 'label');
-          const key = seriesKey(labels);
-          const series = state.series.get(key);
-          if (series) series.value += amount;
-          else state.series.set(key, { labels, value: amount });
-        },
-      };
-    },
-
-    histogram(name, help, buckets) {
-      assertName(name, metricNamePattern, 'metric');
-      if (buckets.length === 0)
-        throw new Error(`Histogram ${name} needs at least one bucket`);
-      const state = histogramState(name, help, buckets);
-      return {
-        observe(labels, value) {
-          for (const labelName of Object.keys(labels))
-            assertName(labelName, labelNamePattern, 'label');
-          if (!Number.isFinite(value))
-            throw new Error(`Histogram ${name} observed a non-finite value`);
-          const key = seriesKey(labels);
-          const existing = state.series.get(key);
-          const series = existing ?? {
-            labels,
-            bucketCounts: state.buckets.map(() => 0),
-            count: 0,
-            sum: 0,
-          };
-          if (!existing) state.series.set(key, series);
-          const bucket = state.buckets.findIndex((limit) => value <= limit);
-          if (bucket >= 0) {
-            const current = series.bucketCounts[bucket];
-            series.bucketCounts[bucket] = (current ?? 0) + 1;
-          }
-          series.count += 1;
-          series.sum += value;
-        },
-      };
-    },
-
-    render(gauges = []) {
-      const lines: string[] = [];
-      for (const [name, state] of states) {
-        lines.push(`# HELP ${name} ${escapeHelp(state.help)}`);
-        lines.push(`# TYPE ${name} ${state.kind}`);
-        if (state.kind === 'counter') {
-          const entries = [...state.series.entries()].sort(([left], [right]) =>
-            left < right ? -1 : left > right ? 1 : 0,
-          );
-          for (const [, series] of entries)
-            lines.push(
-              `${name}${formatLabels(series.labels)} ${String(series.value)}`,
-            );
-          continue;
-        }
-        const entries = [...state.series.entries()].sort(([left], [right]) =>
-          left < right ? -1 : left > right ? 1 : 0,
-        );
-        for (const [, series] of entries) {
-          let cumulative = 0;
-          for (const [index, limit] of state.buckets.entries()) {
-            cumulative += series.bucketCounts[index] ?? 0;
-            lines.push(
-              `${name}_bucket${formatLabels(
-                withExtraLabel(series.labels, 'le', String(limit)),
-              )} ${String(cumulative)}`,
-            );
-          }
-          lines.push(
-            `${name}_bucket${formatLabels(
-              withExtraLabel(series.labels, 'le', '+Inf'),
-            )} ${String(series.count)}`,
-          );
-          lines.push(
-            `${name}_sum${formatLabels(series.labels)} ${String(series.sum)}`,
-          );
-          lines.push(
-            `${name}_count${formatLabels(series.labels)} ${String(series.count)}`,
-          );
-        }
-      }
-      for (const gauge of gauges) {
-        assertName(gauge.name, metricNamePattern, 'metric');
-        lines.push(`# HELP ${gauge.name} ${escapeHelp(gauge.help)}`);
-        lines.push(`# TYPE ${gauge.name} gauge`);
-        lines.push(`${gauge.name} ${String(gauge.value)}`);
-      }
-      return lines.length ? `${lines.join('\n')}\n` : '';
-    },
+    counter: (name, help) => registerCounter(states, name, help),
+    histogram: (name, help, buckets) =>
+      registerHistogram(states, { name, help, buckets }),
+    render: (gauges = []) => renderMetrics(states, gauges),
   };
 }
 

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type SyntheticEvent,
@@ -2287,7 +2288,11 @@ export function YourServiceServicesPage({
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
 
   const header = <ServiceHead title="Services" navigate={navigate} />;
-  const services = localServices ?? remote.data?.services ?? [];
+  const remoteServices = remote.data?.services;
+  const services = useMemo(
+    () => localServices ?? remoteServices ?? [],
+    [localServices, remoteServices],
+  );
   const connection = remote.data?.connections.creator_connections[0];
 
   useEffect(() => {
@@ -2297,7 +2302,7 @@ export function YourServiceServicesPage({
       button.focus();
       setFocusId(null);
     }
-  }, [focusId, localServices, services]);
+  }, [focusId, services]);
 
   async function removeService(service: ProjectServiceView) {
     setRemoveBusy(true);
