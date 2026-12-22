@@ -90,7 +90,7 @@ jobs:
           echo "adapter=${adapter}" >>"$GITHUB_OUTPUT"
           echo "${ENVIRONMENT} is implemented by the ${adapter} adapter"
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}

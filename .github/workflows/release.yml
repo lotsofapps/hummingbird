@@ -129,7 +129,7 @@ jobs:
           use-gha-cache: enabled
           use-flakehub: disabled
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -190,7 +190,7 @@ jobs:
       ROLES: ${{ inputs.roles || 'creator-api usage-api buyer jobs edge' }}
       DATABASE_URL: postgresql://flea:smoke@postgres:5432/flea
     steps:
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -301,7 +301,7 @@ jobs:
       PREBUILT: ${{ inputs.prebuilt }}
       ROLES: ${{ inputs.roles || 'creator-api usage-api buyer jobs edge' }}
     steps:
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
