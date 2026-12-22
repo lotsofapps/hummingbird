@@ -11,7 +11,7 @@
     "boundaries": "depcruise --config .dependency-cruiser.cjs --output-type err-long apps packages",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,yaml,yml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,yaml,yml}\"",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "test": "pnpm -r --if-present test",
     "test:integration": "pnpm --filter @hummingbird/db test:integration && pnpm --filter @hummingbird/creator-api test:integration && pnpm --filter @hummingbird/fake-buyer test:integration",
     "typecheck": "pnpm -r --if-present typecheck"
@@ -20,12 +20,12 @@
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.0",
     "dependency-cruiser": "^16.10.4",
-    "eslint": "^9.39.1",
+    "eslint": "9.39.5",
     "globals": "^16.5.0",
     "prettier": "^3.6.2",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.48.1",
+    "typescript-eslint": "8.72.0",
     "vitest": "^3.2.4"
   }
 }

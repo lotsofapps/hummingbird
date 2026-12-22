@@ -57,7 +57,7 @@ jobs:
         if: steps.nix-inputs.outputs.changed == 'true'
         run: nix build --no-link 'path:.#default'
       - name: Verify
-        run: nix develop --command bash -lc 'pnpm install --frozen-lockfile && pnpm check && pnpm test:integration'
+        run: nix develop --command bash -lc 'pnpm install --frozen-lockfile && pnpm audit --audit-level=high --ignore-registry-errors && pnpm check && pnpm test:integration'
 
   images:
     # Pull requests prove the code. Only a merge to master produces the images
