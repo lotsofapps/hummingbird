@@ -7,13 +7,13 @@ import type {
 import { api } from '../api';
 import { ErrorNote } from './ui';
 
-export const tierOptions: Array<{
+export const tierOptions: {
   tier: PaidServicePlanTier;
   label: string;
   priceMinor: number;
   liveServices: number;
   sandboxProjects: number;
-}> = [
+}[] = [
   {
     tier: 'starter',
     label: 'Starter',

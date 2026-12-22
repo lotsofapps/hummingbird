@@ -7,7 +7,7 @@
     "build": "vite build",
     "dev": "vite --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --coverage --passWithNoTests"
   },
   "dependencies": {
     "@hummingbird/contracts": "workspace:*",

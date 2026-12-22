@@ -8,7 +8,7 @@
     "dev": "vite --host 0.0.0.0",
     "start": "node dist/server/index.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --coverage --passWithNoTests"
   },
   "dependencies": {
     "@hummingbird/buyer-ui": "workspace:*",

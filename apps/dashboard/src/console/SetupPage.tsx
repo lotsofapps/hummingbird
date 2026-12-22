@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import type {
   AuditEntryView,
   ApiTokenView,
@@ -8,6 +9,7 @@ import type {
 import { api } from '../api';
 import { formatDate, shortId } from '../format';
 import { Icon } from '../icons';
+import type { IconName } from '../icons';
 import { useRemote } from '../useRemote';
 import { statusLabel } from './consoleView';
 import { ProjectModeSwitch } from './ProjectModeSwitch';
@@ -57,6 +59,186 @@ function SectionHead({
   );
 }
 
+async function fetchSetup(projectId: string) {
+  const [connections, apiTokens, audit, items, services] = await Promise.all([
+    api.listConnections(projectId),
+    api.listApiTokens(),
+    api.listAudit(projectId, 100),
+    api.listItems(projectId),
+    api.listServices(projectId),
+  ]);
+  return { connections, apiTokens, audit, items, services };
+}
+
+type SetupIndexData = Awaited<ReturnType<typeof fetchSetup>>;
+
+function SetupRow({
+  href,
+  icon,
+  title,
+  navigate,
+  children,
+}: {
+  href: string;
+  icon: IconName;
+  title: string;
+  navigate: (next: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      className="srow"
+      href={href}
+      onClick={(event) => {
+        event.preventDefault();
+        navigate(href);
+      }}
+    >
+      <span className="n">
+        <Icon name={icon} />
+        {title}
+      </span>
+      <span className="d">{children}</span>
+    </a>
+  );
+}
+
+function ProjectSummaryRow({
+  project,
+  navigate,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
+  return (
+    <SetupRow
+      href="/setup/project"
+      icon="project"
+      title="Project"
+      navigate={navigate}
+    >
+      {project.name} ·{' '}
+      {project.status === 'archived' ? 'Archived' : 'buyers see this name'}
+    </SetupRow>
+  );
+}
+
+function ModeSummaryRow({
+  project,
+  navigate,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
+  return (
+    <SetupRow
+      href="/setup/mode"
+      icon="replace"
+      title="Project mode"
+      navigate={navigate}
+    >
+      {statusLabel(project.status)} ·{' '}
+      {project.on_sale.on_sale
+        ? 'On sale'
+        : `Not selling — ${project.on_sale.reason}`}
+    </SetupRow>
+  );
+}
+
+function ServiceSummaryRow({
+  data,
+  navigate,
+}: {
+  data: SetupIndexData | undefined;
+  navigate: (next: string) => void;
+}) {
+  const endpoint = data?.connections.creator_connections[0];
+  const services = data?.services ?? [];
+  const offerName = data?.items[0]?.slug;
+  const serviceNote =
+    services.length === 1 ? '1 service' : `${services.length} services`;
+  return (
+    <SetupRow
+      href="/setup/your-service"
+      icon="service"
+      title="Your service"
+      navigate={navigate}
+    >
+      {serviceNote}
+      {endpoint
+        ? ` · platform calls ${endpoint.endpoint_url}`
+        : ' · no endpoint yet'}
+      {offerName ? ` · used by ${offerName}` : ''}
+    </SetupRow>
+  );
+}
+
+function TokenSummaryRow({
+  data,
+  navigate,
+}: {
+  data: SetupIndexData | undefined;
+  navigate: (next: string) => void;
+}) {
+  const tokens = data?.apiTokens.api_tokens ?? [];
+  const activeTokens = tokens.filter(
+    (token) => token.revoked_at === null,
+  ).length;
+  return (
+    <SetupRow
+      href="/setup/api-tokens"
+      icon="token"
+      title="API tokens"
+      navigate={navigate}
+    >
+      {tokens.length} tokens · {activeTokens} active
+    </SetupRow>
+  );
+}
+
+function ActivitySummaryRow({
+  data,
+  navigate,
+}: {
+  data: SetupIndexData | undefined;
+  navigate: (next: string) => void;
+}) {
+  const today = (data?.audit ?? []).filter(
+    (entry) =>
+      new Date(entry.occurred_at).toDateString() === new Date().toDateString(),
+  ).length;
+  return (
+    <SetupRow
+      href="/setup/activity"
+      icon="activity"
+      title="Activity"
+      navigate={navigate}
+    >
+      {today} {today === 1 ? 'event' : 'events'} today
+    </SetupRow>
+  );
+}
+
+function SetupRows({
+  data,
+  project,
+  navigate,
+}: {
+  data: SetupIndexData | undefined;
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
+  return (
+    <div className="slist">
+      <ProjectSummaryRow project={project} navigate={navigate} />
+      <ModeSummaryRow project={project} navigate={navigate} />
+      <ServiceSummaryRow data={data} navigate={navigate} />
+      <TokenSummaryRow data={data} navigate={navigate} />
+      <ActivitySummaryRow data={data} navigate={navigate} />
+    </div>
+  );
+}
+
 function SetupIndex({
   project,
   navigate,
@@ -64,16 +246,7 @@ function SetupIndex({
   project: ProjectView;
   navigate: (next: string) => void;
 }) {
-  const load = useCallback(async () => {
-    const [connections, apiTokens, audit, items, services] = await Promise.all([
-      api.listConnections(project.id),
-      api.listApiTokens(),
-      api.listAudit(project.id, 100),
-      api.listItems(project.id),
-      api.listServices(project.id),
-    ]);
-    return { connections, apiTokens, audit, items, services };
-  }, [project.id]);
+  const load = useCallback(() => fetchSetup(project.id), [project.id]);
   const remote = useRemote(load);
 
   const header = (
@@ -100,16 +273,6 @@ function SetupIndex({
     );
   }
 
-  const endpoint = remote.data?.connections.creator_connections[0];
-  const activeTokens = (remote.data?.apiTokens.api_tokens ?? []).filter(
-    (token) => token.revoked_at === null,
-  ).length;
-  const today = (remote.data?.audit ?? []).filter(
-    (entry) =>
-      new Date(entry.occurred_at).toDateString() === new Date().toDateString(),
-  ).length;
-  const offerName = remote.data?.items[0]?.slug;
-
   return (
     <>
       {header}
@@ -118,100 +281,11 @@ function SetupIndex({
         <span>Section</span>
         <span className="c-sum">Summary</span>
       </div>
-      <div className="slist">
-        <a
-          className="srow"
-          href="/setup/project"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup/project');
-          }}
-        >
-          <span className="n">
-            <Icon name="project" />
-            Project
-          </span>
-          <span className="d">
-            {project.name} ·{' '}
-            {project.status === 'archived'
-              ? 'Archived'
-              : 'buyers see this name'}
-          </span>
-        </a>
-        <a
-          className="srow"
-          href="/setup/mode"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup/mode');
-          }}
-        >
-          <span className="n">
-            <Icon name="replace" />
-            Project mode
-          </span>
-          <span className="d">
-            {statusLabel(project.status)} ·{' '}
-            {project.on_sale.on_sale
-              ? 'On sale'
-              : `Not selling — ${project.on_sale.reason}`}
-          </span>
-        </a>
-        <a
-          className="srow"
-          href="/setup/your-service"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup/your-service');
-          }}
-        >
-          <span className="n">
-            <Icon name="service" />
-            Your service
-          </span>
-          <span className="d">
-            {remote.data?.services.length ?? 0}{' '}
-            {remote.data?.services.length === 1 ? 'service' : 'services'}
-            {endpoint
-              ? ` · platform calls ${endpoint.endpoint_url}`
-              : ' · no endpoint yet'}
-            {offerName ? ` · used by ${offerName}` : ''}
-          </span>
-        </a>
-        <a
-          className="srow"
-          href="/setup/api-tokens"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup/api-tokens');
-          }}
-        >
-          <span className="n">
-            <Icon name="token" />
-            API tokens
-          </span>
-          <span className="d">
-            {remote.data?.apiTokens.api_tokens.length ?? 0} tokens ·{' '}
-            {activeTokens} active
-          </span>
-        </a>
-        <a
-          className="srow"
-          href="/setup/activity"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/setup/activity');
-          }}
-        >
-          <span className="n">
-            <Icon name="activity" />
-            Activity
-          </span>
-          <span className="d">
-            {today} {today === 1 ? 'event' : 'events'} today
-          </span>
-        </a>
-      </div>
+      <SetupRows
+        data={remote.data ?? undefined}
+        project={project}
+        navigate={navigate}
+      />
     </>
   );
 }
@@ -238,6 +312,183 @@ export function ProjectStatus({ project }: { project: ProjectView }) {
   );
 }
 
+function useLifecycleAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, run };
+}
+
+function ConfirmActionView({
+  confirmPrompt,
+  confirmLabel,
+  busy,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  confirmPrompt: string;
+  confirmLabel: string;
+  busy: boolean;
+  error: unknown;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <>
+      <p className="mut">{confirmPrompt}</p>
+      <div className="acts">
+        <button
+          type="button"
+          className="lnk dngr"
+          onClick={onConfirm}
+          disabled={busy}
+          aria-busy={busy || undefined}
+        >
+          {confirmLabel}
+        </button>
+        <button type="button" className="lnk" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      <ErrorNote error={error} />
+    </>
+  );
+}
+
+function DangerAction({
+  initialLabel,
+  confirmPrompt,
+  confirmLabel,
+  busy,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  initialLabel: string;
+  confirmPrompt: string;
+  confirmLabel: string;
+  busy: boolean;
+  error: unknown;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  if (!confirm) {
+    return (
+      <div className="acts">
+        <button
+          type="button"
+          className="lnk dngr"
+          onClick={() => setConfirm(true)}
+        >
+          {initialLabel}
+        </button>
+        <button type="button" className="lnk" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+  return (
+    <ConfirmActionView
+      confirmPrompt={confirmPrompt}
+      confirmLabel={confirmLabel}
+      busy={busy}
+      error={error}
+      onConfirm={onConfirm}
+      onCancel={() => setConfirm(false)}
+    />
+  );
+}
+
+function UnarchivePanel({
+  project,
+  navigate,
+  onProjectsChanged,
+  onChanged,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+  onProjectsChanged: () => void;
+  onChanged: () => void;
+}) {
+  const { busy, error, run } = useLifecycleAction();
+  function unarchive() {
+    return run(async () => {
+      await api.unarchiveProject(project.id);
+      onProjectsChanged();
+      onChanged();
+    });
+  }
+  return (
+    <div className="danger">
+      <div className="dhead">Unarchive project</div>
+      <p>
+        This project is archived. Unarchiving returns it to Sandbox, where you
+        can create, edit and publish offers. It will not sell until you go live
+        again.
+      </p>
+      <DangerAction
+        initialLabel="Unarchive project"
+        confirmPrompt={`Two-step confirm: unarchive ${project.name} and return it to Sandbox.`}
+        confirmLabel={`Unarchive ${project.name}`}
+        busy={busy}
+        error={error}
+        onConfirm={() => void unarchive()}
+        onCancel={() => navigate('/setup')}
+      />
+    </div>
+  );
+}
+
+function ArchivePanel({
+  project,
+  navigate,
+  onProjectsChanged,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+  onProjectsChanged: () => void;
+}) {
+  const { busy, error, run } = useLifecycleAction();
+  function archive() {
+    return run(async () => {
+      await api.archiveProject(project.id);
+      onProjectsChanged();
+      navigate('/sales');
+    });
+  }
+  return (
+    <div className="danger">
+      <div className="dhead">Archive project</div>
+      <p>
+        This stops selling the service. Buyers can no longer open the project or
+        its offers.
+      </p>
+      <DangerAction
+        initialLabel="Archive project"
+        confirmPrompt={`Two-step confirm: archiving ${project.name} stops selling its offers. You can unarchive it later from this page.`}
+        confirmLabel={`Archive ${project.name}`}
+        busy={busy}
+        error={error}
+        onConfirm={() => void archive()}
+        onCancel={() => navigate('/setup')}
+      />
+    </div>
+  );
+}
+
 export function ProjectLifecycle({
   project,
   navigate,
@@ -249,215 +500,34 @@ export function ProjectLifecycle({
   onProjectsChanged: () => void;
   onChanged: () => void;
 }) {
-  const archived = project.status === 'archived';
-  const [confirmArchive, setConfirmArchive] = useState(false);
-  const [confirmUnarchive, setConfirmUnarchive] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  async function archive() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.archiveProject(project.id);
-      onProjectsChanged();
-      navigate('/sales');
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function unarchive() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.unarchiveProject(project.id);
-      setConfirmUnarchive(false);
-      onProjectsChanged();
-      onChanged();
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (archived) {
+  if (project.status === 'archived') {
     return (
-      <div className="danger">
-        <div className="dhead">Unarchive project</div>
-        <p>
-          This project is archived. Unarchiving returns it to Sandbox, where you
-          can create, edit and publish offers. It will not sell until you go
-          live again.
-        </p>
-        {confirmUnarchive ? (
-          <>
-            <p className="mut">
-              Two-step confirm: unarchive {project.name} and return it to
-              Sandbox.
-            </p>
-            <div className="acts">
-              <button
-                type="button"
-                className="lnk dngr"
-                onClick={() => void unarchive()}
-                disabled={busy}
-                aria-busy={busy || undefined}
-              >
-                {`Unarchive ${project.name}`}
-              </button>
-              <button
-                type="button"
-                className="lnk"
-                onClick={() => setConfirmUnarchive(false)}
-              >
-                Cancel
-              </button>
-            </div>
-            <ErrorNote error={error} />
-          </>
-        ) : (
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk dngr"
-              onClick={() => setConfirmUnarchive(true)}
-            >
-              Unarchive project
-            </button>
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => navigate('/setup')}
-            >
-              Cancel
-            </button>
-          </div>
-        )}
-      </div>
+      <UnarchivePanel
+        project={project}
+        navigate={navigate}
+        onProjectsChanged={onProjectsChanged}
+        onChanged={onChanged}
+      />
     );
   }
-
   return (
-    <div className="danger">
-      <div className="dhead">Archive project</div>
-      <p>
-        This stops selling the service. Buyers can no longer open the project or
-        its offers.
-      </p>
-      {confirmArchive ? (
-        <>
-          <p className="mut">
-            Two-step confirm: archiving {project.name} stops selling its offers.
-            You can unarchive it later from this page.
-          </p>
-          <div className="acts">
-            <button
-              type="button"
-              className="lnk dngr"
-              onClick={() => void archive()}
-              disabled={busy}
-              aria-busy={busy || undefined}
-            >
-              {`Archive ${project.name}`}
-            </button>
-            <button
-              type="button"
-              className="lnk"
-              onClick={() => setConfirmArchive(false)}
-            >
-              Cancel
-            </button>
-          </div>
-          <ErrorNote error={error} />
-        </>
-      ) : (
-        <div className="acts">
-          <button
-            type="button"
-            className="lnk dngr"
-            onClick={() => setConfirmArchive(true)}
-          >
-            Archive project
-          </button>
-          <button
-            type="button"
-            className="lnk"
-            onClick={() => navigate('/setup')}
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-    </div>
+    <ArchivePanel
+      project={project}
+      navigate={navigate}
+      onProjectsChanged={onProjectsChanged}
+    />
   );
 }
 
-function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
-  const load = useCallback(async () => api.listApiTokens(), []);
-  const remote = useRemote(load);
-  const [issue, setIssue] = useState(false);
-  const [revoke, setRevoke] = useState<ApiTokenView | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  const header = (
-    <SectionHead
-      title="API tokens"
-      now="API tokens"
-      band="band-tokens"
-      navigate={navigate}
-    />
-  );
-
-  if (remote.loading && !remote.data && !remote.error) {
-    return (
-      <>
-        {header}
-        <LoadingNote what="API tokens" layout="rows" rows={4} />
-      </>
-    );
-  }
-  if (remote.error && !remote.data) {
-    return (
-      <>
-        {header}
-        <ErrorNote error={remote.error} label="Could not read API tokens" />
-      </>
-    );
-  }
-
-  const tokens = remote.data!.api_tokens;
-
-  async function revokeToken() {
-    if (!revoke) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.revokeApiToken(revoke.id);
-      remote.reload();
-      setRevoke(null);
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
-
+function TokenList({
+  tokens,
+  onRevoke,
+}: {
+  tokens: ApiTokenView[];
+  onRevoke: (token: ApiTokenView) => void;
+}) {
   return (
     <>
-      {header}
-      <RefreshStatus loading={remote.loading} error={remote.error} />
-      <div className="deck">
-        <div className="deckctl">
-          <button type="button" className="btn" onClick={() => setIssue(true)}>
-            Issue token
-          </button>
-        </div>
-      </div>
       <div className="cols tokenshead">
         <span>Token</span>
         <span>Id</span>
@@ -479,7 +549,7 @@ function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
                   <button
                     type="button"
                     className="lnk dngr"
-                    onClick={() => setRevoke(token)}
+                    onClick={() => onRevoke(token)}
                   >
                     Revoke
                   </button>
@@ -492,6 +562,13 @@ function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
           <div className="empty">No tokens yet.</div>
         ) : null}
       </div>
+    </>
+  );
+}
+
+function TokenHelp() {
+  return (
+    <>
       <div className="sect">
         <div className="k">
           Where it goes
@@ -509,7 +586,7 @@ function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
               type="button"
               className="lnk"
               onClick={() => {
-                void navigator.clipboard?.writeText('hummingbird_api_token=');
+                void navigator.clipboard.writeText('hummingbird_api_token=');
               }}
             >
               Copy env line
@@ -526,51 +603,291 @@ function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
           </div>
         </div>
       </div>
+    </>
+  );
+}
 
+function RevokeTokenSheet({
+  revoke,
+  busy,
+  error,
+  onRevoke,
+  onClose,
+}: {
+  revoke: ApiTokenView;
+  busy: boolean;
+  error: unknown;
+  onRevoke: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet
+      label="API token"
+      name="Revoke token"
+      meta={shortId(revoke.id)}
+      onClose={onClose}
+    >
+      <div className="confirm">
+        <div className="clab">Confirm revoke</div>
+        <p className="cline">
+          Revoke <b>{shortId(revoke.id)}</b> now.
+        </p>
+        <p className="csub">
+          Your service stops at the next call. There is no grace period.
+        </p>
+        <div className="acts">
+          <button
+            type="button"
+            className="lnk dngr"
+            onClick={onRevoke}
+            disabled={busy}
+            aria-busy={busy || undefined}
+          >
+            Revoke token
+          </button>
+          <button type="button" className="lnk" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+      <ErrorNote error={error} />
+    </Sheet>
+  );
+}
+
+function IssueTokenButton({ onIssue }: { onIssue: () => void }) {
+  return (
+    <div className="deck">
+      <div className="deckctl">
+        <button type="button" className="btn" onClick={onIssue}>
+          Issue token
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ApiTokensLoaded({
+  tokens,
+  loading,
+  error,
+  reload,
+}: {
+  tokens: ApiTokenView[];
+  loading: boolean;
+  error: string | null;
+  reload: () => void;
+}) {
+  const [issue, setIssue] = useState(false);
+  const [revoke, setRevoke] = useState<ApiTokenView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<unknown>(null);
+  async function revokeToken() {
+    if (!revoke) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await api.revokeApiToken(revoke.id);
+      reload();
+      setRevoke(null);
+    } catch (failure) {
+      setActionError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <RefreshStatus loading={loading} error={error} />
+      <IssueTokenButton onIssue={() => setIssue(true)} />
+      <TokenList tokens={tokens} onRevoke={setRevoke} />
+      <TokenHelp />
       {issue ? (
-        <IssueTokenSheet
-          onClose={() => setIssue(false)}
-          onIssued={remote.reload}
-        />
+        <IssueTokenSheet onClose={() => setIssue(false)} onIssued={reload} />
       ) : null}
       {revoke ? (
-        <Sheet
-          label="API token"
-          name="Revoke token"
-          meta={shortId(revoke.id)}
+        <RevokeTokenSheet
+          revoke={revoke}
+          busy={busy}
+          error={actionError}
+          onRevoke={() => void revokeToken()}
           onClose={() => setRevoke(null)}
-        >
-          <div className="confirm">
-            <div className="clab">Confirm revoke</div>
-            <p className="cline">
-              Revoke <b>{shortId(revoke.id)}</b> now.
-            </p>
-            <p className="csub">
-              Your service stops at the next call. There is no grace period.
-            </p>
-            <div className="acts">
-              <button
-                type="button"
-                className="lnk dngr"
-                onClick={() => void revokeToken()}
-                disabled={busy}
-                aria-busy={busy || undefined}
-              >
-                Revoke token
-              </button>
-              <button
-                type="button"
-                className="lnk"
-                onClick={() => setRevoke(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-          <ErrorNote error={error} />
-        </Sheet>
+        />
       ) : null}
     </>
+  );
+}
+
+function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
+  const load = useCallback(async () => api.listApiTokens(), []);
+  const remote = useRemote(load);
+  const header = (
+    <SectionHead
+      title="API tokens"
+      now="API tokens"
+      band="band-tokens"
+      navigate={navigate}
+    />
+  );
+  if (remote.loading && !remote.data && !remote.error) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="API tokens" layout="rows" rows={4} />
+      </>
+    );
+  }
+  if (remote.error && !remote.data) {
+    return (
+      <>
+        {header}
+        <ErrorNote error={remote.error} label="Could not read API tokens" />
+      </>
+    );
+  }
+  if (!remote.data) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="API tokens" layout="rows" rows={4} />
+      </>
+    );
+  }
+  return (
+    <>
+      {header}
+      <ApiTokensLoaded
+        tokens={remote.data.api_tokens}
+        loading={remote.loading}
+        error={remote.error}
+        reload={remote.reload}
+      />
+    </>
+  );
+}
+
+function TokenCopyActions({ secret }: { secret: string }) {
+  return (
+    <div className="pacts">
+      <button
+        type="button"
+        className="lnk"
+        onClick={() => {
+          void navigator.clipboard.writeText(secret);
+        }}
+      >
+        Copy
+      </button>
+      <button
+        type="button"
+        className="lnk"
+        onClick={() => {
+          void navigator.clipboard.writeText(`hummingbird_api_token=${secret}`);
+        }}
+      >
+        Copy env line
+      </button>
+    </div>
+  );
+}
+
+function IssuedToken({
+  secret,
+  onClose,
+}: {
+  secret: string;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      <div className="sect first">
+        <div className="k">Token</div>
+        <div className="v">
+          <div className="pane">
+            <div className="plabel">API token</div>
+            <div className="pkey">{secret}</div>
+            <div className="pnote">
+              This is the only time the console shows it. Copy it now.
+            </div>
+            <div className="pnote">
+              Set it as <code>hummingbird_api_token</code> in your service. Your
+              service sends it as <code>Authorization: Bearer</code> on calls
+              into Hummingbird. It is not the service secret.
+            </div>
+            <TokenCopyActions secret={secret} />
+          </div>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k" />
+        <div className="v">
+          <div className="acts">
+            <button type="button" className="lnk" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function IssueTokenForm({
+  busy,
+  error,
+  onIssue,
+  onClose,
+}: {
+  busy: boolean;
+  error: unknown;
+  onIssue: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      <div className="sect first">
+        <div className="k">
+          Scope
+          <QuietHelp label="Scope" title="Scope">
+            your service · no offer edits
+          </QuietHelp>
+        </div>
+        <div className="v">read entitlements</div>
+      </div>
+      <TokenOnceNotice />
+      <div className="sect">
+        <div className="k" />
+        <div className="v">
+          <div className="acts">
+            <button
+              type="button"
+              className="btn"
+              onClick={onIssue}
+              disabled={busy}
+              aria-busy={busy || undefined}
+            >
+              Issue token
+            </button>
+            <button type="button" className="lnk" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+          <ErrorNote error={error} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function TokenOnceNotice() {
+  return (
+    <div className="sect">
+      <div className="k">Token</div>
+      <div className="v">
+        <b>shown once after issue</b>{' '}
+        <span className="mut">the console never shows it again</span>
+      </div>
+    </div>
   );
 }
 
@@ -584,7 +901,6 @@ function IssueTokenSheet({
   const [secret, setSecret] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-
   async function issue() {
     setBusy(true);
     setError(null);
@@ -598,7 +914,6 @@ function IssueTokenSheet({
       setBusy(false);
     }
   }
-
   return (
     <Sheet
       label="API token"
@@ -607,98 +922,154 @@ function IssueTokenSheet({
       onClose={onClose}
     >
       {secret ? (
-        <>
-          <div className="sect first">
-            <div className="k">Token</div>
-            <div className="v">
-              <div className="pane">
-                <div className="plabel">API token</div>
-                <div className="pkey">{secret}</div>
-                <div className="pnote">
-                  This is the only time the console shows it. Copy it now.
-                </div>
-                <div className="pnote">
-                  Set it as <code>hummingbird_api_token</code> in your service.
-                  Your service sends it as <code>Authorization: Bearer</code> on
-                  calls into Hummingbird. It is not the service secret.
-                </div>
-                <div className="pacts">
-                  <button
-                    type="button"
-                    className="lnk"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(secret);
-                    }}
-                  >
-                    Copy
-                  </button>
-                  <button
-                    type="button"
-                    className="lnk"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(
-                        `hummingbird_api_token=${secret}`,
-                      );
-                    }}
-                  >
-                    Copy env line
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="sect">
-            <div className="k" />
-            <div className="v">
-              <div className="acts">
-                <button type="button" className="lnk" onClick={onClose}>
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </>
+        <IssuedToken secret={secret} onClose={onClose} />
       ) : (
-        <>
-          <div className="sect first">
-            <div className="k">
-              Scope
-              <QuietHelp label="Scope" title="Scope">
-                your service · no offer edits
-              </QuietHelp>
-            </div>
-            <div className="v">read entitlements</div>
-          </div>
-          <div className="sect">
-            <div className="k">Token</div>
-            <div className="v">
-              <b>shown once after issue</b>{' '}
-              <span className="mut">the console never shows it again</span>
-            </div>
-          </div>
-          <div className="sect">
-            <div className="k" />
-            <div className="v">
-              <div className="acts">
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => void issue()}
-                  disabled={busy}
-                  aria-busy={busy || undefined}
-                >
-                  Issue token
-                </button>
-                <button type="button" className="lnk" onClick={onClose}>
-                  Cancel
-                </button>
-              </div>
-              <ErrorNote error={error} />
-            </div>
-          </div>
-        </>
+        <IssueTokenForm
+          busy={busy}
+          error={error}
+          onIssue={() => void issue()}
+          onClose={onClose}
+        />
       )}
     </Sheet>
+  );
+}
+
+function activityActor(entry: AuditEntryView): string {
+  if (entry.actor_type === 'creator') return 'you';
+  return entry.actor_type;
+}
+
+function filterActivity(all: AuditEntryView[], sevenDays: boolean) {
+  if (sevenDays) {
+    const cutoff = Date.now() - 7 * 86_400_000;
+    return all.filter(
+      (entry) => new Date(entry.occurred_at).getTime() >= cutoff,
+    );
+  }
+  return all.filter(
+    (entry) =>
+      new Date(entry.occurred_at).toDateString() === new Date().toDateString(),
+  );
+}
+
+function ActivityTable({
+  entries,
+  sevenDays,
+  onOpen,
+}: {
+  entries: AuditEntryView[];
+  sevenDays: boolean;
+  onOpen: (entry: AuditEntryView) => void;
+}) {
+  return (
+    <>
+      <div className="cols activityhead">
+        <span>Time</span>
+        <span>Event</span>
+        <span className="r">Actor</span>
+      </div>
+      <div className="olist">
+        {entries.map((entry) => (
+          <button
+            type="button"
+            className="orow"
+            key={entry.id}
+            onClick={() => onOpen(entry)}
+          >
+            <span className="n">{clock(entry.occurred_at)}</span>
+            <span className="p">
+              {entry.action.replaceAll('.', ' ')} · {entry.entity_type}{' '}
+              {shortId(entry.entity_id)}
+            </span>
+            <span className="s">{activityActor(entry)}</span>
+          </button>
+        ))}
+        {entries.length === 0 ? (
+          <div className="empty">
+            {sevenDays ? 'No events in the last 7 days.' : 'No events today.'}
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function ActivitySheet({
+  entry,
+  onClose,
+}: {
+  entry: AuditEntryView;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet
+      label="Activity"
+      name={entry.action.replaceAll('.', ' ')}
+      meta={`${dayLabel(entry.occurred_at)} · ${clock(entry.occurred_at)}`}
+      onClose={onClose}
+    >
+      <div className="sect first">
+        <div className="k">Actor</div>
+        <div className="v">
+          {activityActor(entry)}{' '}
+          <span className="mut">{shortId(entry.actor_id)}</span>
+        </div>
+      </div>
+      <div className="sect">
+        <div className="k">Entity</div>
+        <div className="v">
+          {entry.entity_type}{' '}
+          <span className="mut">{shortId(entry.entity_id)}</span>
+        </div>
+      </div>
+      {Object.keys(entry.before_state).length > 0 ? (
+        <div className="sect">
+          <div className="k">Before</div>
+          <div className="v">{JSON.stringify(entry.before_state)}</div>
+        </div>
+      ) : null}
+      {Object.keys(entry.after_state).length > 0 ? (
+        <div className="sect">
+          <div className="k">After</div>
+          <div className="v">{JSON.stringify(entry.after_state)}</div>
+        </div>
+      ) : null}
+    </Sheet>
+  );
+}
+
+function ActivityLoaded({
+  all,
+  loading,
+  error,
+}: {
+  all: AuditEntryView[];
+  loading: boolean;
+  error: string | null;
+}) {
+  const [sevenDays, setSevenDays] = useState(false);
+  const [open, setOpen] = useState<AuditEntryView | null>(null);
+  const entries = filterActivity(all, sevenDays);
+  return (
+    <>
+      <RefreshStatus loading={loading} error={error} />
+      <div className="deck">
+        <div className="deckctl">
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => setSevenDays((value) => !value)}
+          >
+            {sevenDays ? 'Show today' : 'Show last 7 days'}
+          </button>
+        </div>
+      </div>
+      <ActivityTable entries={entries} sevenDays={sevenDays} onOpen={setOpen} />
+      {open ? (
+        <ActivitySheet entry={open} onClose={() => setOpen(null)} />
+      ) : null}
+    </>
   );
 }
 
@@ -711,9 +1082,6 @@ function ActivitySection({
 }) {
   const load = useCallback(() => api.listAudit(project.id, 100), [project.id]);
   const remote = useRemote(load);
-  const [sevenDays, setSevenDays] = useState(false);
-  const [open, setOpen] = useState<AuditEntryView | null>(null);
-
   const header = (
     <SectionHead
       title="Activity"
@@ -722,7 +1090,6 @@ function ActivitySection({
       navigate={navigate}
     />
   );
-
   if (remote.loading && !remote.data && !remote.error) {
     return (
       <>
@@ -739,100 +1106,106 @@ function ActivitySection({
       </>
     );
   }
-
-  const all = remote.data ?? [];
-  const cutoff = Date.now() - 7 * 86_400_000;
-  const entries = sevenDays
-    ? all.filter((entry) => new Date(entry.occurred_at).getTime() >= cutoff)
-    : all.filter(
-        (entry) =>
-          new Date(entry.occurred_at).toDateString() ===
-          new Date().toDateString(),
-      );
-
-  function actor(entry: AuditEntryView): string {
-    if (entry.actor_type === 'creator') return 'you';
-    return entry.actor_type;
-  }
-
   return (
     <>
       {header}
-      <RefreshStatus loading={remote.loading} error={remote.error} />
-      <div className="deck">
-        <div className="deckctl">
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => setSevenDays((value) => !value)}
-          >
-            {sevenDays ? 'Show today' : 'Show last 7 days'}
-          </button>
-        </div>
-      </div>
-      <div className="cols activityhead">
-        <span>Time</span>
-        <span>Event</span>
-        <span className="r">Actor</span>
-      </div>
-      <div className="olist">
-        {entries.map((entry) => (
-          <button
-            type="button"
-            className="orow"
-            key={entry.id}
-            onClick={() => setOpen(entry)}
-          >
-            <span className="n">{clock(entry.occurred_at)}</span>
-            <span className="p">
-              {entry.action.replaceAll('.', ' ')} · {entry.entity_type}{' '}
-              {shortId(entry.entity_id)}
-            </span>
-            <span className="s">{actor(entry)}</span>
-          </button>
-        ))}
-        {entries.length === 0 ? (
-          <div className="empty">
-            {sevenDays ? 'No events in the last 7 days.' : 'No events today.'}
-          </div>
-        ) : null}
-      </div>
-      {open ? (
-        <Sheet
-          label="Activity"
-          name={open.action.replaceAll('.', ' ')}
-          meta={`${dayLabel(open.occurred_at)} · ${clock(open.occurred_at)}`}
-          onClose={() => setOpen(null)}
-        >
-          <div className="sect first">
-            <div className="k">Actor</div>
-            <div className="v">
-              {actor(open)}{' '}
-              <span className="mut">{shortId(open.actor_id)}</span>
-            </div>
-          </div>
-          <div className="sect">
-            <div className="k">Entity</div>
-            <div className="v">
-              {open.entity_type}{' '}
-              <span className="mut">{shortId(open.entity_id)}</span>
-            </div>
-          </div>
-          {Object.keys(open.before_state).length > 0 ? (
-            <div className="sect">
-              <div className="k">Before</div>
-              <div className="v">{JSON.stringify(open.before_state)}</div>
-            </div>
-          ) : null}
-          {Object.keys(open.after_state).length > 0 ? (
-            <div className="sect">
-              <div className="k">After</div>
-              <div className="v">{JSON.stringify(open.after_state)}</div>
-            </div>
-          ) : null}
-        </Sheet>
-      ) : null}
+      <ActivityLoaded
+        all={remote.data ?? []}
+        loading={remote.loading}
+        error={remote.error}
+      />
     </>
+  );
+}
+
+function plainClick(event: MouseEvent) {
+  return !(
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0
+  );
+}
+
+function OnSaleLine({
+  project,
+  navigate,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+}) {
+  const onSale = project.on_sale;
+  return (
+    <p
+      className="on-sale-line"
+      data-on-sale={onSale.on_sale ? 'true' : 'false'}
+    >
+      {onSale.on_sale ? (
+        'On sale'
+      ) : (
+        <>
+          Not selling — {onSale.reason}{' '}
+          <a
+            href="/setup/project"
+            onClick={(event) => {
+              if (!plainClick(event)) return;
+              event.preventDefault();
+              navigate('/setup/project');
+            }}
+          >
+            Settings
+          </a>
+        </>
+      )}
+    </p>
+  );
+}
+
+function pausedOnSale(project: ProjectView) {
+  const onSale = project.on_sale;
+  if (onSale.on_sale) return null;
+  return onSale.reason_code === 'plan_unpaid' ||
+    onSale.reason_code === 'over_live_slots'
+    ? onSale
+    : null;
+}
+
+function ProjectModeStatus({
+  project,
+  navigate,
+  servicePlan,
+  onChanged,
+}: {
+  project: ProjectView;
+  navigate: (next: string) => void;
+  servicePlan: ServicePlanView | null;
+  onChanged: () => void;
+}) {
+  const paused = pausedOnSale(project);
+  return (
+    <div className="v">
+      <div className="project-mode-top">
+        <span
+          className="status-badge"
+          data-status-badge
+          data-status={project.status}
+        >
+          {statusLabel(project.status)}
+        </span>
+        <ProjectModeSwitch
+          project={project}
+          plan={servicePlan}
+          onChanged={onChanged}
+        />
+      </div>
+      <OnSaleLine project={project} navigate={navigate} />
+      {paused ? (
+        <p className="paused-notice" role="status" data-paused-notice>
+          Selling is paused — {paused.reason}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -849,11 +1222,6 @@ function ProjectModeSection({
   onProjectsChanged: () => void;
   onServicePlanChanged: () => void;
 }) {
-  const onSale = project.on_sale;
-  const paused =
-    !onSale.on_sale &&
-    (onSale.reason_code === 'plan_unpaid' ||
-      onSale.reason_code === 'over_live_slots');
   return (
     <>
       <SectionHead
@@ -864,73 +1232,21 @@ function ProjectModeSection({
       />
       <div className="sect first project-mode" data-project-mode>
         <div className="k">Status</div>
-        <div className="v">
-          <div className="project-mode-top">
-            <span
-              className="status-badge"
-              data-status-badge
-              data-status={project.status}
-            >
-              {statusLabel(project.status)}
-            </span>
-            <ProjectModeSwitch
-              project={project}
-              plan={servicePlan}
-              onChanged={() => {
-                onProjectsChanged();
-                onServicePlanChanged();
-              }}
-            />
-          </div>
-          <p
-            className="on-sale-line"
-            data-on-sale={onSale.on_sale ? 'true' : 'false'}
-          >
-            {onSale.on_sale ? (
-              'On sale'
-            ) : (
-              <>
-                Not selling — {onSale.reason}{' '}
-                <a
-                  href="/setup/project"
-                  onClick={(event) => {
-                    if (
-                      event.metaKey ||
-                      event.ctrlKey ||
-                      event.shiftKey ||
-                      event.altKey ||
-                      event.button !== 0
-                    )
-                      return;
-                    event.preventDefault();
-                    navigate('/setup/project');
-                  }}
-                >
-                  Settings
-                </a>
-              </>
-            )}
-          </p>
-          {paused && !onSale.on_sale ? (
-            <p className="paused-notice" role="status" data-paused-notice>
-              Selling is paused — {onSale.reason}
-            </p>
-          ) : null}
-        </div>
+        <ProjectModeStatus
+          project={project}
+          navigate={navigate}
+          servicePlan={servicePlan}
+          onChanged={() => {
+            onProjectsChanged();
+            onServicePlanChanged();
+          }}
+        />
       </div>
     </>
   );
 }
 
-export function SetupPage({
-  project,
-  view,
-  navigate,
-  servicePlan = null,
-  onProjectsChanged,
-  onProjectUpdated = () => undefined,
-  onServicePlanChanged = () => undefined,
-}: {
+type SetupPageProps = {
   project: ProjectView;
   view: SetupView;
   navigate: (next: string) => void;
@@ -938,68 +1254,86 @@ export function SetupPage({
   onProjectsChanged: () => void;
   onProjectUpdated?: (project: ProjectView) => void;
   onServicePlanChanged?: () => void;
-}) {
-  if (view === 'index') {
-    return <SetupIndex project={project} navigate={navigate} />;
-  }
-  if (view === 'project') {
-    return <ProjectIndexPage project={project} navigate={navigate} />;
-  }
-  if (view === 'project/name') {
-    return (
-      <ProjectNamePage
-        project={project}
-        navigate={navigate}
-        onProjectUpdated={onProjectUpdated}
-      />
-    );
-  }
-  if (view === 'project/payment') {
-    return (
-      <ProjectPaymentPage
-        project={project}
-        navigate={navigate}
-        onProjectUpdated={onProjectUpdated}
-      />
-    );
-  }
-  if (view === 'project/offer-options') {
-    return <ProjectOfferOptionsPage project={project} navigate={navigate} />;
-  }
-  if (view === 'project/archive') {
-    return (
-      <ProjectArchivePage
-        project={project}
-        navigate={navigate}
-        onProjectUpdated={onProjectUpdated}
-      />
-    );
-  }
-  if (view === 'mode') {
-    return (
-      <ProjectModeSection
-        project={project}
-        navigate={navigate}
-        servicePlan={servicePlan}
-        onProjectsChanged={onProjectsChanged}
-        onServicePlanChanged={onServicePlanChanged}
-      />
-    );
-  }
-  if (view === 'your-service') {
-    return <YourServiceIndexPage project={project} navigate={navigate} />;
-  }
-  if (view === 'your-service/endpoint') {
-    return <YourServiceEndpointPage project={project} navigate={navigate} />;
-  }
-  if (view === 'your-service/services') {
-    return <YourServiceServicesPage project={project} navigate={navigate} />;
-  }
-  if (view === 'your-service/guide') {
-    return <YourServiceGuidePage navigate={navigate} />;
-  }
-  if (view === 'api-tokens') {
-    return <ApiTokensSection navigate={navigate} />;
-  }
-  return <ActivitySection project={project} navigate={navigate} />;
+};
+
+type SetupRenderProps = SetupPageProps & {
+  servicePlan: ServicePlanView | null;
+  onProjectUpdated: (project: ProjectView) => void;
+  onServicePlanChanged: () => void;
+};
+
+const setupViewRenders: Record<
+  SetupView,
+  (props: SetupRenderProps) => ReactNode
+> = {
+  index: ({ project, navigate }) => (
+    <SetupIndex project={project} navigate={navigate} />
+  ),
+  project: ({ project, navigate }) => (
+    <ProjectIndexPage project={project} navigate={navigate} />
+  ),
+  'project/name': ({ project, navigate, onProjectUpdated }) => (
+    <ProjectNamePage
+      project={project}
+      navigate={navigate}
+      onProjectUpdated={onProjectUpdated}
+    />
+  ),
+  'project/payment': ({ project, navigate, onProjectUpdated }) => (
+    <ProjectPaymentPage
+      project={project}
+      navigate={navigate}
+      onProjectUpdated={onProjectUpdated}
+    />
+  ),
+  'project/offer-options': ({ project, navigate }) => (
+    <ProjectOfferOptionsPage project={project} navigate={navigate} />
+  ),
+  'project/archive': ({ project, navigate, onProjectUpdated }) => (
+    <ProjectArchivePage
+      project={project}
+      navigate={navigate}
+      onProjectUpdated={onProjectUpdated}
+    />
+  ),
+  mode: ({
+    project,
+    navigate,
+    servicePlan,
+    onProjectsChanged,
+    onServicePlanChanged,
+  }) => (
+    <ProjectModeSection
+      project={project}
+      navigate={navigate}
+      servicePlan={servicePlan}
+      onProjectsChanged={onProjectsChanged}
+      onServicePlanChanged={onServicePlanChanged}
+    />
+  ),
+  'your-service': ({ project, navigate }) => (
+    <YourServiceIndexPage project={project} navigate={navigate} />
+  ),
+  'your-service/endpoint': ({ project, navigate }) => (
+    <YourServiceEndpointPage project={project} navigate={navigate} />
+  ),
+  'your-service/services': ({ project, navigate }) => (
+    <YourServiceServicesPage project={project} navigate={navigate} />
+  ),
+  'your-service/guide': ({ navigate }) => (
+    <YourServiceGuidePage navigate={navigate} />
+  ),
+  'api-tokens': ({ navigate }) => <ApiTokensSection navigate={navigate} />,
+  activity: ({ project, navigate }) => (
+    <ActivitySection project={project} navigate={navigate} />
+  ),
+};
+
+export function SetupPage(props: SetupPageProps) {
+  return setupViewRenders[props.view]({
+    ...props,
+    servicePlan: props.servicePlan ?? null,
+    onProjectUpdated: props.onProjectUpdated ?? (() => undefined),
+    onServicePlanChanged: props.onServicePlanChanged ?? (() => undefined),
+  });
 }

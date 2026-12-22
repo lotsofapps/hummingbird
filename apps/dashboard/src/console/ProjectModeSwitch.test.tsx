@@ -122,13 +122,13 @@ describe('sandbox switch dialog', () => {
 
   it('shows the sandbox limit refusal with the plan link and busy state', () => {
     const refused = render({
-      actionError: new ApiError(
-        409,
-        'sandbox_limit',
-        'The sandbox project limit (1) is reached. Choose a larger plan for another sandbox project.',
-        undefined,
-        { fix_url: '/setup' },
-      ),
+      actionError: new ApiError({
+        status: 409,
+        code: 'sandbox_limit',
+        message:
+          'The sandbox project limit (1) is reached. Choose a larger plan for another sandbox project.',
+        payload: { fix_url: '/setup' },
+      }),
     });
     expect(refused).toContain('Could not switch to sandbox');
     expect(refused).toContain('sandbox project limit (1) is reached');

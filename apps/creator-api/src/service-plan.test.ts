@@ -63,20 +63,20 @@ type FixtureService = {
 
 type FixtureOptions = {
   plans?: Record<string, Partial<ServicePlanRecord>>;
-  projects?: Array<{
+  projects?: {
     id: string;
     creatorId?: string;
     name?: string;
     status?: 'sandbox' | 'live' | 'archived';
     madeLiveAt?: Date | null;
     createdAt?: Date;
-  }>;
-  services?: Array<{
+  }[];
+  services?: {
     id: string;
     projectId: string;
     name?: string;
     createdAt?: Date;
-  }>;
+  }[];
 };
 
 function defaultPlan(creatorId: string): ServicePlanRecord {
@@ -234,7 +234,7 @@ function setup(options: FixtureOptions = {}) {
     },
     async promoteProject({ creatorId, projectId, now, audit }) {
       const project = projects.get(projectId);
-      if (!project || project.creatorId !== creatorId)
+      if (project?.creatorId !== creatorId)
         throw new CommerceError('not_found', 'project not found');
       const plan = planFor(creatorId);
       if (!activePlanStatus(effectivePlanStatus(plan, now)))
@@ -275,7 +275,7 @@ function setup(options: FixtureOptions = {}) {
     },
     async demoteProject({ creatorId, projectId, now, audit }) {
       const project = projects.get(projectId);
-      if (!project || project.creatorId !== creatorId)
+      if (project?.creatorId !== creatorId)
         throw new CommerceError('not_found', 'project not found');
       if (project.status === 'archived')
         throw new CommerceError(
@@ -420,9 +420,7 @@ function setup(options: FixtureOptions = {}) {
     ),
     findProject: vi.fn(async (creatorId: string, projectId: string) => {
       const project = projects.get(projectId);
-      return project && project.creatorId === creatorId
-        ? projectRecord(project)
-        : null;
+      return project?.creatorId === creatorId ? projectRecord(project) : null;
     }),
     listPlans: vi.fn(async () => []),
     listItems: vi.fn(async () => []),

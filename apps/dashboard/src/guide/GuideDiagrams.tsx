@@ -1,5 +1,3 @@
-/** Figures for the public human guide. */
-
 export function ArchitectureDiagram() {
   return (
     <svg
@@ -8,6 +6,103 @@ export function ArchitectureDiagram() {
       role="img"
       aria-label="How the buyer, Hummingbird, the creator service and the checkout page connect"
     >
+      <Part1 />
+      <Part6 />
+      <Part7 />
+    </svg>
+  );
+}
+
+export function PurchaseSequenceDiagram() {
+  return (
+    <svg
+      viewBox="0 0 920 980"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="Sequence of a card purchase, from the buy link to metered use"
+    >
+      <Part8 />
+      <Part10 />
+      <Part11 />
+      <Part12 />
+      <Part15 />
+      <Part16 />
+    </svg>
+  );
+}
+
+export function UsageHoldDiagram() {
+  return (
+    <svg
+      viewBox="0 0 560 430"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="A usage hold is placed, then settled or released"
+    >
+      <Part17 />
+      <Part18 />
+      <Part19 />
+      <Part20 />
+    </svg>
+  );
+}
+
+export function ClaimPathsDiagram() {
+  return (
+    <svg
+      viewBox="0 0 900 250"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="A card sale and a Direct sale both become an entitlement, then the creator service"
+    >
+      <Part21 />
+      <Part22 />
+      <Part23 />
+      <Part24 />
+      <Part25 />
+      <Part26 />
+      <Part27 />
+    </svg>
+  );
+}
+
+export function OffPlatformDiagram() {
+  return (
+    <svg
+      viewBox="0 0 900 430"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="A Direct sale becomes a ticket link or a claim code, then an entitlement"
+    >
+      <Part28 />
+      <Part29 />
+      <Part30 />
+      <Part31 />
+      <Part32 />
+      <Part33 />
+      <Part34 />
+    </svg>
+  );
+}
+
+export function RecoveryDiagram() {
+  return (
+    <svg
+      viewBox="0 0 900 250"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="Recovery: email, six-digit code, orders, then the purchase page"
+    >
+      <Part35 />
+      <Part41 />
+      <Part42 />
+    </svg>
+  );
+}
+
+function Part1() {
+  return (
+    <>
       <defs>
         <marker
           id="arr"
@@ -20,154 +115,196 @@ export function ArchitectureDiagram() {
           <path d="M0 0 L8 4 L0 8 Z" fill="#191a1b" />
         </marker>
       </defs>
+    </>
+  );
+}
+
+function Part2() {
+  return (
+    <>
+      <rect
+        x="24"
+        y="28"
+        width="188"
+        height="96"
+        fill="#e9e1cd"
+        stroke="#191a1b"
+      />
+      <text
+        x="40"
+        y="52"
+        fontFamily="IBM Plex Mono, monospace"
+        fontSize="11"
+        letterSpacing="1.6"
+        fill="#635c4e"
+      >
+        NO ACCOUNT
+      </text>
+      <text
+        x="40"
+        y="84"
+        fontFamily="Barlow Condensed, sans-serif"
+        fontWeight="700"
+        fontSize="30"
+        fill="#191a1b"
+      >
+        BUYER
+      </text>
+      <text
+        x="40"
+        y="106"
+        fontFamily="Barlow, sans-serif"
+        fontSize="13"
+        fill="#3d3a33"
+      >
+        Opens the link, pays, redeems
+      </text>
+    </>
+  );
+}
+
+function Part3() {
+  return (
+    <>
+      <rect x="356" y="28" width="196" height="96" fill="#1b1d1e" />
+      <rect x="356" y="28" width="196" height="4" fill="#f26b21" />
+      <text
+        x="372"
+        y="54"
+        fontFamily="IBM Plex Mono, monospace"
+        fontSize="11"
+        letterSpacing="1.6"
+        fill="rgba(233,225,205,.68)"
+      >
+        KEEPS THE BOOKS
+      </text>
+      <text
+        x="372"
+        y="86"
+        fontFamily="Barlow Condensed, sans-serif"
+        fontWeight="700"
+        fontSize="28"
+        fill="#e9e1cd"
+      >
+        HUMMINGBIRD
+      </text>
+      <text
+        x="372"
+        y="106"
+        fontFamily="Barlow, sans-serif"
+        fontSize="13"
+        fill="rgba(233,225,205,.8)"
+      >
+        Sale, claim, budget ledger
+      </text>
+    </>
+  );
+}
+
+function Part4() {
+  return (
+    <>
+      <rect
+        x="688"
+        y="28"
+        width="188"
+        height="96"
+        fill="#e9e1cd"
+        stroke="#191a1b"
+      />
+      <text
+        x="704"
+        y="52"
+        fontFamily="IBM Plex Mono, monospace"
+        fontSize="11"
+        letterSpacing="1.6"
+        fill="#635c4e"
+      >
+        RUNS THE MODEL
+      </text>
+      <text
+        x="704"
+        y="84"
+        fontFamily="Barlow Condensed, sans-serif"
+        fontWeight="700"
+        fontSize="24"
+        fill="#191a1b"
+      >
+        CREATOR SERVICE
+      </text>
+      <text
+        x="704"
+        y="106"
+        fontFamily="Barlow, sans-serif"
+        fontSize="13"
+        fill="#3d3a33"
+      >
+        Answers availability, does the work
+      </text>
+    </>
+  );
+}
+
+function Part5() {
+  return (
+    <>
+      <rect
+        x="24"
+        y="320"
+        width="188"
+        height="96"
+        fill="#ded3b8"
+        stroke="#191a1b"
+      />
+      <text
+        x="40"
+        y="344"
+        fontFamily="IBM Plex Mono, monospace"
+        fontSize="11"
+        letterSpacing="1.6"
+        fill="#635c4e"
+      >
+        TAKES THE CARD
+      </text>
+      <text
+        x="40"
+        y="374"
+        fontFamily="Barlow Condensed, sans-serif"
+        fontWeight="700"
+        fontSize="22"
+        fill="#191a1b"
+      >
+        CHECKOUT PAGE
+      </text>
+      <text
+        x="40"
+        y="396"
+        fontFamily="Barlow, sans-serif"
+        fontSize="13"
+        fill="#3d3a33"
+      >
+        Webhook goes to the creator
+      </text>
+    </>
+  );
+}
+
+function Part6() {
+  return (
+    <>
       <g>
-        <rect
-          x="24"
-          y="28"
-          width="188"
-          height="96"
-          fill="#e9e1cd"
-          stroke="#191a1b"
-        />
-        <text
-          x="40"
-          y="52"
-          fontFamily="IBM Plex Mono, monospace"
-          fontSize="11"
-          letterSpacing="1.6"
-          fill="#635c4e"
-        >
-          NO ACCOUNT
-        </text>
-        <text
-          x="40"
-          y="84"
-          fontFamily="Barlow Condensed, sans-serif"
-          fontWeight="700"
-          fontSize="30"
-          fill="#191a1b"
-        >
-          BUYER
-        </text>
-        <text
-          x="40"
-          y="106"
-          fontFamily="Barlow, sans-serif"
-          fontSize="13"
-          fill="#3d3a33"
-        >
-          Opens the link, pays, redeems
-        </text>
-
-        <rect x="356" y="28" width="196" height="96" fill="#1b1d1e" />
-        <rect x="356" y="28" width="196" height="4" fill="#f26b21" />
-        <text
-          x="372"
-          y="54"
-          fontFamily="IBM Plex Mono, monospace"
-          fontSize="11"
-          letterSpacing="1.6"
-          fill="rgba(233,225,205,.68)"
-        >
-          KEEPS THE BOOKS
-        </text>
-        <text
-          x="372"
-          y="86"
-          fontFamily="Barlow Condensed, sans-serif"
-          fontWeight="700"
-          fontSize="28"
-          fill="#e9e1cd"
-        >
-          HUMMINGBIRD
-        </text>
-        <text
-          x="372"
-          y="106"
-          fontFamily="Barlow, sans-serif"
-          fontSize="13"
-          fill="rgba(233,225,205,.8)"
-        >
-          Sale, claim, budget ledger
-        </text>
-
-        <rect
-          x="688"
-          y="28"
-          width="188"
-          height="96"
-          fill="#e9e1cd"
-          stroke="#191a1b"
-        />
-        <text
-          x="704"
-          y="52"
-          fontFamily="IBM Plex Mono, monospace"
-          fontSize="11"
-          letterSpacing="1.6"
-          fill="#635c4e"
-        >
-          RUNS THE MODEL
-        </text>
-        <text
-          x="704"
-          y="84"
-          fontFamily="Barlow Condensed, sans-serif"
-          fontWeight="700"
-          fontSize="24"
-          fill="#191a1b"
-        >
-          CREATOR SERVICE
-        </text>
-        <text
-          x="704"
-          y="106"
-          fontFamily="Barlow, sans-serif"
-          fontSize="13"
-          fill="#3d3a33"
-        >
-          Answers availability, does the work
-        </text>
-
-        <rect
-          x="24"
-          y="320"
-          width="188"
-          height="96"
-          fill="#ded3b8"
-          stroke="#191a1b"
-        />
-        <text
-          x="40"
-          y="344"
-          fontFamily="IBM Plex Mono, monospace"
-          fontSize="11"
-          letterSpacing="1.6"
-          fill="#635c4e"
-        >
-          TAKES THE CARD
-        </text>
-        <text
-          x="40"
-          y="374"
-          fontFamily="Barlow Condensed, sans-serif"
-          fontWeight="700"
-          fontSize="22"
-          fill="#191a1b"
-        >
-          CHECKOUT PAGE
-        </text>
-        <text
-          x="40"
-          y="396"
-          fontFamily="Barlow, sans-serif"
-          fontSize="13"
-          fill="#3d3a33"
-        >
-          Webhook goes to the creator
-        </text>
+        <Part2 />
+        <Part3 />
+        <Part4 />
+        <Part5 />
       </g>
+    </>
+  );
+}
 
+function Part7() {
+  return (
+    <>
       <g stroke="#191a1b" strokeWidth="1.5" fill="none" markerEnd="url(#arr)">
         <line x1="212" y1="62" x2="350" y2="62" />
         <line x1="552" y1="62" x2="682" y2="62" />
@@ -199,18 +336,13 @@ export function ArchitectureDiagram() {
           use link
         </text>
       </g>
-    </svg>
+    </>
   );
 }
 
-export function PurchaseSequenceDiagram() {
+function Part8() {
   return (
-    <svg
-      viewBox="0 0 920 980"
-      xmlns="http://www.w3.org/2000/svg"
-      role="img"
-      aria-label="Sequence of a card purchase, from the buy link to metered use"
-    >
+    <>
       <defs>
         <marker
           id="a2"
@@ -223,57 +355,78 @@ export function PurchaseSequenceDiagram() {
           <path d="M0 0 L8 4 L0 8 Z" fill="#191a1b" />
         </marker>
       </defs>
+    </>
+  );
+}
+
+function Part9() {
+  return (
+    <>
+      <rect
+        x="70"
+        y="18"
+        width="160"
+        height="46"
+        fill="#e9e1cd"
+        stroke="#191a1b"
+      />
+      <text x="150" y="48" textAnchor="middle">
+        BUYER
+      </text>
+      <rect x="300" y="18" width="170" height="46" fill="#1b1d1e" />
+      <rect x="300" y="18" width="170" height="4" fill="#f26b21" />
+      <text x="385" y="48" textAnchor="middle" fill="#e9e1cd">
+        HUMMINGBIRD
+      </text>
+      <rect
+        x="540"
+        y="18"
+        width="180"
+        height="46"
+        fill="#e9e1cd"
+        stroke="#191a1b"
+      />
+      <text x="630" y="48" textAnchor="middle">
+        CREATOR SERVICE
+      </text>
+      <rect
+        x="760"
+        y="18"
+        width="140"
+        height="46"
+        fill="#ded3b8"
+        stroke="#191a1b"
+      />
+      <text x="830" y="47" textAnchor="middle" fontSize="18">
+        CHECKOUT
+      </text>
+    </>
+  );
+}
+
+function Part10() {
+  return (
+    <>
       <g
         fontFamily="Barlow Condensed, sans-serif"
         fontWeight="700"
         fontSize="22"
       >
-        <rect
-          x="70"
-          y="18"
-          width="160"
-          height="46"
-          fill="#e9e1cd"
-          stroke="#191a1b"
-        />
-        <text x="150" y="48" textAnchor="middle">
-          BUYER
-        </text>
-        <rect x="300" y="18" width="170" height="46" fill="#1b1d1e" />
-        <rect x="300" y="18" width="170" height="4" fill="#f26b21" />
-        <text x="385" y="48" textAnchor="middle" fill="#e9e1cd">
-          HUMMINGBIRD
-        </text>
-        <rect
-          x="540"
-          y="18"
-          width="180"
-          height="46"
-          fill="#e9e1cd"
-          stroke="#191a1b"
-        />
-        <text x="630" y="48" textAnchor="middle">
-          CREATOR SERVICE
-        </text>
-        <rect
-          x="760"
-          y="18"
-          width="140"
-          height="46"
-          fill="#ded3b8"
-          stroke="#191a1b"
-        />
-        <text x="830" y="47" textAnchor="middle" fontSize="18">
-          CHECKOUT
-        </text>
+        <Part9 />
       </g>
+    </>
+  );
+}
+
+function Part11() {
+  return (
+    <>
       <g stroke="#191a1b" strokeWidth="1" opacity=".45">
         <line x1="150" y1="64" x2="150" y2="950" />
         <line x1="385" y1="64" x2="385" y2="950" />
         <line x1="630" y1="64" x2="630" y2="950" />
         <line x1="830" y1="64" x2="830" y2="950" />
       </g>
-
       {/* phase labels */}
       <g
         fontFamily="IBM Plex Mono, monospace"
@@ -299,7 +452,13 @@ export function PurchaseSequenceDiagram() {
         <line x1="16" y1="530" x2="904" y2="530" />
         <line x1="16" y1="760" x2="904" y2="760" />
       </g>
+    </>
+  );
+}
 
+function Part12() {
+  return (
+    <>
       <g stroke="#191a1b" strokeWidth="1.5" fill="none" markerEnd="url(#a2)">
         <line x1="150" y1="128" x2="378" y2="128" />
         <line x1="385" y1="178" x2="622" y2="178" />
@@ -317,64 +476,81 @@ export function PurchaseSequenceDiagram() {
         <line x1="150" y1="828" x2="622" y2="828" />
         <line x1="630" y1="882" x2="393" y2="882" />
       </g>
-      <g fontFamily="Barlow, sans-serif" fontSize="14" fill="#191a1b">
-        <text x="168" y="120">
-          {'1  Opens /buy/<link_id>'}
-        </text>
-        <text x="400" y="170">
-          2 Checks availability
-        </text>
-        <text x="168" y="220">
-          3 Starts checkout
-        </text>
-        <text x="176" y="266">
-          4 Sends the buyer to checkout
-        </text>
-
-        <text x="250" y="360">
-          5 Pays on checkout
-        </text>
-        <text x="648" y="416">
-          6 Signed webhook
-        </text>
-        <text x="410" y="472">
-          7 Paid notice, with amount and currency
-        </text>
-
-        <text x="385" y="582">
-          8 Issues the claim code at once
-        </text>
-        <text x="176" y="638">
-          9 Claim code, on /purchase
-        </text>
-        <text x="168" y="698">
-          10 Redeems the claim
-        </text>
-        <text x="176" y="738">
-          11 Access secret, expiry, use link
-        </text>
-
-        <text x="200" y="820">
-          12 Opens the use link
-        </text>
-        <text x="410" y="874">
-          13 Hold a block, then settle or release
-        </text>
-      </g>
-
-      {/* claim moment */}
-    </svg>
+    </>
   );
 }
 
-export function UsageHoldDiagram() {
+function Part13() {
   return (
-    <svg
-      viewBox="0 0 560 430"
-      xmlns="http://www.w3.org/2000/svg"
-      role="img"
-      aria-label="A usage hold is placed, then settled or released"
-    >
+    <>
+      <text x="168" y="120">
+        {'1  Opens /buy/<link_id>'}
+      </text>
+      <text x="400" y="170">
+        2 Checks availability
+      </text>
+      <text x="168" y="220">
+        3 Starts checkout
+      </text>
+      <text x="176" y="266">
+        4 Sends the buyer to checkout
+      </text>
+      <text x="250" y="360">
+        5 Pays on checkout
+      </text>
+      <text x="648" y="416">
+        6 Signed webhook
+      </text>
+      <text x="410" y="472">
+        7 Paid notice, with amount and currency
+      </text>
+      <text x="385" y="582">
+        8 Issues the claim code at once
+      </text>
+      <text x="176" y="638">
+        9 Claim code, on /purchase
+      </text>
+      <text x="168" y="698">
+        10 Redeems the claim
+      </text>
+      <text x="176" y="738">
+        11 Access secret, expiry, use link
+      </text>
+    </>
+  );
+}
+
+function Part14() {
+  return (
+    <>
+      <text x="200" y="820">
+        12 Opens the use link
+      </text>
+      <text x="410" y="874">
+        13 Hold a block, then settle or release
+      </text>
+    </>
+  );
+}
+
+function Part15() {
+  return (
+    <>
+      <g fontFamily="Barlow, sans-serif" fontSize="14" fill="#191a1b">
+        <Part13 />
+        <Part14 />
+      </g>
+    </>
+  );
+}
+
+function Part16() {
+  return <>{/* claim moment */}</>;
+}
+
+function Part17() {
+  return (
+    <>
       <defs>
         <marker
           id="a3"
@@ -408,7 +584,13 @@ export function UsageHoldDiagram() {
       >
         REMAINING
       </text>
+    </>
+  );
+}
 
+function Part18() {
+  return (
+    <>
       <line
         x1="275"
         y1="102"
@@ -421,7 +603,6 @@ export function UsageHoldDiagram() {
       <text x="288" y="136" fontFamily="Barlow, sans-serif" fontSize="14">
         Hold reserves a block of units
       </text>
-
       <rect
         x="150"
         y="160"
@@ -440,6 +621,13 @@ export function UsageHoldDiagram() {
       >
         HOLD · ttl_seconds (default 300)
       </text>
+    </>
+  );
+}
+
+function Part19() {
+  return (
+    <>
       <text
         x="170"
         y="218"
@@ -449,7 +637,6 @@ export function UsageHoldDiagram() {
       >
         RESERVED, NOT SPENT
       </text>
-
       <path
         d="M210 238 V286 H120 V330"
         fill="none"
@@ -464,7 +651,6 @@ export function UsageHoldDiagram() {
         strokeWidth="1.5"
         markerEnd="url(#a3)"
       />
-
       <rect x="28" y="334" width="200" height="72" fill="#f26b21" />
       <text
         x="44"
@@ -475,6 +661,13 @@ export function UsageHoldDiagram() {
       >
         WORK RAN
       </text>
+    </>
+  );
+}
+
+function Part20() {
+  return (
+    <>
       <text
         x="44"
         y="390"
@@ -484,7 +677,6 @@ export function UsageHoldDiagram() {
       >
         SETTLE
       </text>
-
       <rect
         x="332"
         y="334"
@@ -512,18 +704,13 @@ export function UsageHoldDiagram() {
       >
         RELEASE
       </text>
-    </svg>
+    </>
   );
 }
 
-export function ClaimPathsDiagram() {
+function Part21() {
   return (
-    <svg
-      viewBox="0 0 900 250"
-      xmlns="http://www.w3.org/2000/svg"
-      role="img"
-      aria-label="A card sale and a Direct sale both become an entitlement, then the creator service"
-    >
+    <>
       <defs>
         <marker
           id="a4"
@@ -554,6 +741,13 @@ export function ClaimPathsDiagram() {
       >
         CARD SALE
       </text>
+    </>
+  );
+}
+
+function Part22() {
+  return (
+    <>
       <text
         x="32"
         y="70"
@@ -581,7 +775,6 @@ export function ClaimPathsDiagram() {
       >
         after the paid notice.
       </text>
-
       <rect
         x="16"
         y="136"
@@ -590,6 +783,13 @@ export function ClaimPathsDiagram() {
         fill="#e9e1cd"
         stroke="#191a1b"
       />
+    </>
+  );
+}
+
+function Part23() {
+  return (
+    <>
       <text
         x="32"
         y="160"
@@ -627,7 +827,13 @@ export function ClaimPathsDiagram() {
       >
         gives a ticket link or a code.
       </text>
+    </>
+  );
+}
 
+function Part24() {
+  return (
+    <>
       <path
         d="M266 66 H318 V184 H266"
         fill="none"
@@ -652,7 +858,6 @@ export function ClaimPathsDiagram() {
       >
         redeem
       </text>
-
       <rect x="400" y="62" width="230" height="126" fill="#1b1d1e" />
       <rect x="400" y="62" width="230" height="4" fill="#f26b21" />
       <text
@@ -665,6 +870,13 @@ export function ClaimPathsDiagram() {
       >
         REDEEM
       </text>
+    </>
+  );
+}
+
+function Part25() {
+  return (
+    <>
       <text
         x="416"
         y="120"
@@ -702,7 +914,13 @@ export function ClaimPathsDiagram() {
       >
         a service URL.
       </text>
+    </>
+  );
+}
 
+function Part26() {
+  return (
+    <>
       <line
         x1="630"
         y1="125"
@@ -712,7 +930,6 @@ export function ClaimPathsDiagram() {
         strokeWidth="1.5"
         markerEnd="url(#a4)"
       />
-
       <rect
         x="686"
         y="62"
@@ -740,6 +957,13 @@ export function ClaimPathsDiagram() {
       >
         CREATOR SERVICE
       </text>
+    </>
+  );
+}
+
+function Part27() {
+  return (
+    <>
       <text
         x="702"
         y="146"
@@ -767,18 +991,13 @@ export function ClaimPathsDiagram() {
       >
         is checked on the ledger.
       </text>
-    </svg>
+    </>
   );
 }
 
-export function OffPlatformDiagram() {
+function Part28() {
   return (
-    <svg
-      viewBox="0 0 900 430"
-      xmlns="http://www.w3.org/2000/svg"
-      role="img"
-      aria-label="A Direct sale becomes a ticket link or a claim code, then an entitlement"
-    >
+    <>
       <defs>
         <marker
           id="ao"
@@ -813,6 +1032,13 @@ export function OffPlatformDiagram() {
       >
         DIRECT SALE
       </text>
+    </>
+  );
+}
+
+function Part29() {
+  return (
+    <>
       <text
         x="36"
         y="234"
@@ -822,7 +1048,6 @@ export function OffPlatformDiagram() {
       >
         One unit issued.
       </text>
-
       <path
         d="M220 186 H268 V78 H330"
         fill="none"
@@ -844,7 +1069,13 @@ export function OffPlatformDiagram() {
         strokeWidth="1.5"
         markerEnd="url(#ao)"
       />
+    </>
+  );
+}
 
+function Part30() {
+  return (
+    <>
       <rect
         x="338"
         y="28"
@@ -881,7 +1112,13 @@ export function OffPlatformDiagram() {
       >
         Access secret, or a claim code.
       </text>
+    </>
+  );
+}
 
+function Part31() {
+  return (
+    <>
       <rect
         x="338"
         y="150"
@@ -918,7 +1155,13 @@ export function OffPlatformDiagram() {
       >
         Redeemed on /redeem.
       </text>
+    </>
+  );
+}
 
+function Part32() {
+  return (
+    <>
       <rect
         x="338"
         y="286"
@@ -955,7 +1198,13 @@ export function OffPlatformDiagram() {
       >
         An outside system gets a code.
       </text>
+    </>
+  );
+}
 
+function Part33() {
+  return (
+    <>
       <path
         d="M568 76 H620 V196 H668"
         fill="none"
@@ -978,7 +1227,6 @@ export function OffPlatformDiagram() {
         strokeWidth="1.5"
         markerEnd="url(#ao)"
       />
-
       <rect
         x="708"
         y="142"
@@ -987,6 +1235,13 @@ export function OffPlatformDiagram() {
         fill="#e9e1cd"
         stroke="#191a1b"
       />
+    </>
+  );
+}
+
+function Part34() {
+  return (
+    <>
       <text
         x="724"
         y="170"
@@ -1015,18 +1270,13 @@ export function OffPlatformDiagram() {
       >
         Same as a card sale.
       </text>
-    </svg>
+    </>
   );
 }
 
-export function RecoveryDiagram() {
+function Part35() {
   return (
-    <svg
-      viewBox="0 0 900 250"
-      xmlns="http://www.w3.org/2000/svg"
-      role="img"
-      aria-label="Recovery: email, six-digit code, orders, then the purchase page"
-    >
+    <>
       <defs>
         <marker
           id="ar"
@@ -1039,174 +1289,225 @@ export function RecoveryDiagram() {
           <path d="M0 0 L8 4 L0 8 Z" fill="#191a1b" />
         </marker>
       </defs>
+    </>
+  );
+}
+
+function Part36() {
+  return (
+    <>
+      <rect
+        x="16"
+        y="48"
+        width="180"
+        height="140"
+        fill="#e9e1cd"
+        stroke="#191a1b"
+      />
+      <text
+        x="32"
+        y="78"
+        fontFamily="IBM Plex Mono, monospace"
+        fontSize="11"
+        letterSpacing="1.4"
+        fill="#635c4e"
+      >
+        1 · /recover
+      </text>
+      <text x="32" y="112" fontSize="26">
+        EMAIL
+      </text>
+      <text
+        x="32"
+        y="140"
+        fontFamily="Barlow, sans-serif"
+        fontWeight="400"
+        fontSize="13"
+        fill="#3d3a33"
+      >
+        The answer is always
+      </text>
+    </>
+  );
+}
+
+function Part37() {
+  return (
+    <>
+      <text
+        x="32"
+        y="158"
+        fontFamily="Barlow, sans-serif"
+        fontWeight="400"
+        fontSize="13"
+        fill="#3d3a33"
+      >
+        received, match or not.
+      </text>
+      <rect
+        x="246"
+        y="48"
+        width="180"
+        height="140"
+        fill="#e9e1cd"
+        stroke="#191a1b"
+      />
+      <text
+        x="262"
+        y="78"
+        fontFamily="IBM Plex Mono, monospace"
+        fontSize="11"
+        letterSpacing="1.4"
+        fill="#635c4e"
+      >
+        2 · IF IT MATCHES
+      </text>
+      <text x="262" y="112" fontSize="26">
+        SIX-DIGIT CODE
+      </text>
+    </>
+  );
+}
+
+function Part38() {
+  return (
+    <>
+      <text
+        x="262"
+        y="140"
+        fontFamily="Barlow, sans-serif"
+        fontWeight="400"
+        fontSize="13"
+        fill="#3d3a33"
+      >
+        15 minutes, once,
+      </text>
+      <text
+        x="262"
+        y="158"
+        fontFamily="Barlow, sans-serif"
+        fontWeight="400"
+        fontSize="13"
+        fill="#3d3a33"
+      >
+        five attempts.
+      </text>
+      <rect
+        x="476"
+        y="48"
+        width="180"
+        height="140"
+        fill="#e9e1cd"
+        stroke="#191a1b"
+      />
+    </>
+  );
+}
+
+function Part39() {
+  return (
+    <>
+      <text
+        x="492"
+        y="78"
+        fontFamily="IBM Plex Mono, monospace"
+        fontSize="11"
+        letterSpacing="1.4"
+        fill="#635c4e"
+      >
+        3 · SESSION 10 MIN
+      </text>
+      <text x="492" y="112" fontSize="26">
+        ORDERS
+      </text>
+      <text
+        x="492"
+        y="140"
+        fontFamily="Barlow, sans-serif"
+        fontWeight="400"
+        fontSize="13"
+        fill="#3d3a33"
+      >
+        Only orders that still
+      </text>
+      <text
+        x="492"
+        y="158"
+        fontFamily="Barlow, sans-serif"
+        fontWeight="400"
+        fontSize="13"
+        fill="#3d3a33"
+      >
+        have access to recover.
+      </text>
+      <rect x="706" y="48" width="178" height="140" fill="#1b1d1e" />
+      <rect x="706" y="48" width="178" height="4" fill="#f26b21" />
+    </>
+  );
+}
+
+function Part40() {
+  return (
+    <>
+      <text
+        x="722"
+        y="78"
+        fontFamily="IBM Plex Mono, monospace"
+        fontSize="11"
+        letterSpacing="1.4"
+        fill="rgba(233,225,205,.68)"
+      >
+        4 · COOKIE SET
+      </text>
+      <text x="722" y="112" fontSize="26" fill="#e9e1cd">
+        /purchase
+      </text>
+      <text
+        x="722"
+        y="140"
+        fontFamily="Barlow, sans-serif"
+        fontWeight="400"
+        fontSize="13"
+        fill="rgba(233,225,205,.82)"
+      >
+        Status, claim code,
+      </text>
+      <text
+        x="722"
+        y="158"
+        fontFamily="Barlow, sans-serif"
+        fontWeight="400"
+        fontSize="13"
+        fill="rgba(233,225,205,.82)"
+      >
+        or the use link.
+      </text>
+    </>
+  );
+}
+
+function Part41() {
+  return (
+    <>
       <g fontFamily="Barlow Condensed, sans-serif" fontWeight="700">
-        <rect
-          x="16"
-          y="48"
-          width="180"
-          height="140"
-          fill="#e9e1cd"
-          stroke="#191a1b"
-        />
-        <text
-          x="32"
-          y="78"
-          fontFamily="IBM Plex Mono, monospace"
-          fontSize="11"
-          letterSpacing="1.4"
-          fill="#635c4e"
-        >
-          1 · /recover
-        </text>
-        <text x="32" y="112" fontSize="26">
-          EMAIL
-        </text>
-        <text
-          x="32"
-          y="140"
-          fontFamily="Barlow, sans-serif"
-          fontWeight="400"
-          fontSize="13"
-          fill="#3d3a33"
-        >
-          The answer is always
-        </text>
-        <text
-          x="32"
-          y="158"
-          fontFamily="Barlow, sans-serif"
-          fontWeight="400"
-          fontSize="13"
-          fill="#3d3a33"
-        >
-          received, match or not.
-        </text>
-
-        <rect
-          x="246"
-          y="48"
-          width="180"
-          height="140"
-          fill="#e9e1cd"
-          stroke="#191a1b"
-        />
-        <text
-          x="262"
-          y="78"
-          fontFamily="IBM Plex Mono, monospace"
-          fontSize="11"
-          letterSpacing="1.4"
-          fill="#635c4e"
-        >
-          2 · IF IT MATCHES
-        </text>
-        <text x="262" y="112" fontSize="26">
-          SIX-DIGIT CODE
-        </text>
-        <text
-          x="262"
-          y="140"
-          fontFamily="Barlow, sans-serif"
-          fontWeight="400"
-          fontSize="13"
-          fill="#3d3a33"
-        >
-          15 minutes, once,
-        </text>
-        <text
-          x="262"
-          y="158"
-          fontFamily="Barlow, sans-serif"
-          fontWeight="400"
-          fontSize="13"
-          fill="#3d3a33"
-        >
-          five attempts.
-        </text>
-
-        <rect
-          x="476"
-          y="48"
-          width="180"
-          height="140"
-          fill="#e9e1cd"
-          stroke="#191a1b"
-        />
-        <text
-          x="492"
-          y="78"
-          fontFamily="IBM Plex Mono, monospace"
-          fontSize="11"
-          letterSpacing="1.4"
-          fill="#635c4e"
-        >
-          3 · SESSION 10 MIN
-        </text>
-        <text x="492" y="112" fontSize="26">
-          ORDERS
-        </text>
-        <text
-          x="492"
-          y="140"
-          fontFamily="Barlow, sans-serif"
-          fontWeight="400"
-          fontSize="13"
-          fill="#3d3a33"
-        >
-          Only orders that still
-        </text>
-        <text
-          x="492"
-          y="158"
-          fontFamily="Barlow, sans-serif"
-          fontWeight="400"
-          fontSize="13"
-          fill="#3d3a33"
-        >
-          have access to recover.
-        </text>
-
-        <rect x="706" y="48" width="178" height="140" fill="#1b1d1e" />
-        <rect x="706" y="48" width="178" height="4" fill="#f26b21" />
-        <text
-          x="722"
-          y="78"
-          fontFamily="IBM Plex Mono, monospace"
-          fontSize="11"
-          letterSpacing="1.4"
-          fill="rgba(233,225,205,.68)"
-        >
-          4 · COOKIE SET
-        </text>
-        <text x="722" y="112" fontSize="26" fill="#e9e1cd">
-          /purchase
-        </text>
-        <text
-          x="722"
-          y="140"
-          fontFamily="Barlow, sans-serif"
-          fontWeight="400"
-          fontSize="13"
-          fill="rgba(233,225,205,.82)"
-        >
-          Status, claim code,
-        </text>
-        <text
-          x="722"
-          y="158"
-          fontFamily="Barlow, sans-serif"
-          fontWeight="400"
-          fontSize="13"
-          fill="rgba(233,225,205,.82)"
-        >
-          or the use link.
-        </text>
+        <Part36 />
+        <Part37 />
+        <Part38 />
+        <Part39 />
+        <Part40 />
       </g>
+    </>
+  );
+}
+
+function Part42() {
+  return (
+    <>
       <g stroke="#191a1b" strokeWidth="1.5" markerEnd="url(#ar)">
         <line x1="196" y1="118" x2="240" y2="118" />
         <line x1="426" y1="118" x2="470" y2="118" />
         <line x1="656" y1="118" x2="700" y2="118" />
       </g>
-    </svg>
+    </>
   );
 }

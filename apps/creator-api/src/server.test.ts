@@ -215,13 +215,13 @@ function emptyReads(): CreatorReadStore {
 function inMemoryConnections(
   heldByItems: Record<string, string[]> = {},
 ): ConnectionStore {
-  const creatorRows: Array<{
+  const creatorRows: {
     id: string;
     creatorId: string;
     projectId: string;
     endpointUrl: string;
     serviceSecret: string;
-  }> = [];
+  }[] = [];
   let issued = 0;
   function nextId(): string {
     issued += 1;
@@ -3216,12 +3216,12 @@ describe('creator-api server', () => {
   beforeEach(() => vi.clearAllMocks());
 
   function readStore(
-    provisioned: ReadonlyArray<{
+    provisioned: readonly {
       issuer: string;
       subject: string;
       email?: string;
       creatorId: string;
-    }>,
+    }[],
   ): CreatorReadStore {
     const linked = provisioned.map((entry) => ({ ...entry }));
     return {
@@ -4192,7 +4192,7 @@ describe('creator-api server', () => {
       ticketState: null,
       createdAt: new Date('2026-03-01T00:00:00Z'),
     });
-    const rows: Array<{ creatorId: string; order: OrderRecord }> = [
+    const rows: { creatorId: string; order: OrderRecord }[] = [
       {
         creatorId: 'creator-1',
         order: order('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', projectId),
@@ -6997,7 +6997,7 @@ describe('off-platform ticket routes', () => {
     const store = ticketStore();
     server = creatorServer(inMemoryConnections(), {}, { store });
 
-    const routes: Array<{ method: 'GET' | 'POST'; url: string }> = [
+    const routes: { method: 'GET' | 'POST'; url: string }[] = [
       { method: 'GET', url: `/v1/public/tickets/${token}` },
       { method: 'POST', url: `/v1/public/tickets/${token}/redeem` },
       { method: 'POST', url: `/v1/public/tickets/${token}/claim-code` },

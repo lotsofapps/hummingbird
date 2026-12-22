@@ -512,12 +512,12 @@ describe('dashboard API client', () => {
   });
 
   it('appends the request id to an error message', () => {
-    const error = new ApiError(
-      503,
-      'unavailable',
-      'Service unavailable',
-      'req-9',
-    );
+    const error = new ApiError({
+      status: 503,
+      code: 'unavailable',
+      message: 'Service unavailable',
+      requestId: 'req-9',
+    });
     expect(errorMessage(error)).toBe('Service unavailable (request req-9)');
     expect(errorMessage(new Error('network'))).toBe('network');
   });

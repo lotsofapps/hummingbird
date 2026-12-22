@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const id = z.string().uuid();
+const id = z.uuid();
 const idempotencyKey = z.string().min(1).max(255);
 
 export const holdRequest = z.object({
@@ -8,14 +8,14 @@ export const holdRequest = z.object({
   entitlement_id: id.optional(),
   access_secret: z.string().min(1).max(256),
   operation: z.string().min(1).max(128),
-  units: z.number().int().positive().safe(),
+  units: z.number().int().positive(),
   ttl_seconds: z.number().int().min(1).max(3600).default(300),
   idempotency_key: idempotencyKey,
 });
 
 export const settleRequest = z.object({
   hold_id: id,
-  actual_units: z.number().int().positive().safe(),
+  actual_units: z.number().int().positive(),
   idempotency_key: idempotencyKey,
 });
 

@@ -48,66 +48,16 @@ import type {
   UpdateItemRequest,
   UpdateProjectServiceRequest,
 } from '@hummingbird/contracts';
+import { ApiError, errorMessage, requestJson } from '@hummingbird/buyer-ui';
 
 const baseUrl = (
   (import.meta.env.VITE_CREATOR_API_URL as string | undefined) ?? ''
 ).replace(/\/$/, '');
 
-/**
- * The absolute base a creator service calls. In the hosted shapes the
- * dashboard is served from the same host as the API, so the page origin is the
- * API base; a split deployment sets VITE_CREATOR_API_URL instead.
- */
-export const creatorApiBase =
-  baseUrl || (typeof window === 'undefined' ? '' : window.location.origin);
+export { ApiError, errorMessage };
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly requestId?: string,
-    /** The failure body, for a refusal that names data the page must show. */
-    readonly payload?: unknown,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
-
-async function request<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-  headers: Record<string, string> = {},
-): Promise<T> {
-  const init: RequestInit = {
-    method,
-    credentials: 'include',
-    headers:
-      body === undefined
-        ? headers
-        : { ...headers, 'content-type': 'application/json' },
-  };
-  if (body !== undefined) init.body = JSON.stringify(body);
-  const response = await fetch(`${baseUrl}${path}`, init);
-  if (response.status === 204) return undefined as T;
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const failure = payload as {
-      code?: unknown;
-      message?: unknown;
-      request_id?: unknown;
-    } | null;
-    throw new ApiError(
-      response.status,
-      typeof failure?.code === 'string' ? failure.code : 'unavailable',
-      typeof failure?.message === 'string' ? failure.message : 'Request failed',
-      typeof failure?.request_id === 'string' ? failure.request_id : undefined,
-      failure,
-    );
-  }
-  return payload as T;
+function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return requestJson<T>({ baseUrl, method, path, body });
 }
 
 export type SignInProvider = {
@@ -130,7 +80,7 @@ export const api = {
     }
   },
 
-  logout: () => request<void>('POST', '/auth/logout'),
+  logout: () => request<undefined>('POST', '/auth/logout'),
 
   signInProviders: () =>
     request<{ providers: SignInProvider[] }>('GET', '/auth/providers'),
@@ -161,7 +111,10 @@ export const api = {
   issueApiToken: () =>
     request<{ token_id: string; api_token: string }>('POST', '/v1/api-tokens'),
   revokeApiToken: (tokenId: string) =>
-    request<void>('DELETE', `/v1/api-tokens/${encodeURIComponent(tokenId)}`),
+    request<undefined>(
+      'DELETE',
+      `/v1/api-tokens/${encodeURIComponent(tokenId)}`,
+    ),
   createProject: (input: CreateProjectRequest) =>
     request<ProjectView>('POST', '/v1/projects', input),
   renameProject: (id: string, input: RenameProjectRequest) =>
@@ -383,7 +336,7 @@ export const api = {
       { project_id: projectId },
     ),
   revokeIntegrationLink: (projectId: string, linkId: string) =>
-    request<void>(
+    request<undefined>(
       'DELETE',
       `/v1/integration-links/${encodeURIComponent(linkId)}?project_id=${encodeURIComponent(projectId)}`,
     ),
@@ -410,8 +363,11 @@ export const api = {
     request<{ buyer_url: string | null }>('GET', '/v1/public/config'),
 
   operatorRequests: (token: string) =>
-    request<OperatorRequestsView>('GET', '/v1/operator/requests', undefined, {
-      authorization: `Bearer ${token}`,
+    requestJson<OperatorRequestsView>({
+      baseUrl,
+      method: 'GET',
+      path: '/v1/operator/requests',
+      headers: { authorization: `Bearer ${token}` },
     }),
 };
 
@@ -421,13 +377,4 @@ export function errorFixUrl(error: unknown): string | null {
   return typeof payload?.fix_url === 'string' && payload.fix_url.length > 0
     ? payload.fix_url
     : null;
-}
-
-export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.requestId
-      ? `${error.message} (request ${error.requestId})`
-      : error.message;
-  }
-  return error instanceof Error ? error.message : 'Request failed';
 }

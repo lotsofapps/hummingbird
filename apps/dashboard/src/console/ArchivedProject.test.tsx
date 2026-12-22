@@ -238,7 +238,11 @@ describe('archived project console', () => {
     const html = renderToStaticMarkup(
       <ErrorNote
         error={
-          new ApiError(409, 'project_archived', 'The project is archived.')
+          new ApiError({
+            status: 409,
+            code: 'project_archived',
+            message: 'The project is archived.',
+          })
         }
       />,
     );

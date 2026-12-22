@@ -867,7 +867,7 @@ export async function runFakeBuyer(
           '/v1/usage/release',
         );
         expect(
-          booleanField(result.payload, 'released') === true,
+          booleanField(result.payload, 'released'),
           'release did not return the hold',
         );
         expect(

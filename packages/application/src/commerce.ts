@@ -849,7 +849,7 @@ export function createCommerceUseCases({
   handles,
   encryption,
   email,
-  alert = async () => {},
+  alert = () => Promise.resolve(),
   log = { warn: () => undefined },
   runFor = () => noRunLog,
   now = () => new Date(),
@@ -1020,7 +1020,7 @@ export function createCommerceUseCases({
           { fulfillmentStatus: 'pending_confirmation' },
           { fulfillmentStatus: 'fulfilled' },
           sha256(work.orderId),
-          sha256(work.confirmationKey ?? work.orderId),
+          sha256(work.confirmationKey),
           now(),
         ),
         run,
@@ -1115,8 +1115,7 @@ export function createCommerceUseCases({
   function storedMetadata(
     item: PublishedItem,
   ): DisplayMetadata & { name: string } {
-    const candidate = (item.snapshot.metadata ??
-      {}) as Partial<DisplayMetadata>;
+    const candidate = item.snapshot.metadata as Partial<DisplayMetadata>;
     return {
       name: metadataName(candidate, item.snapshot.slug),
       description:
@@ -1127,7 +1126,7 @@ export function createCommerceUseCases({
   }
 
   function withSnapshotName(snapshot: PurchaseSnapshot): PurchaseSnapshot {
-    const metadata = (snapshot.metadata ?? {}) as Record<string, unknown>;
+    const metadata = snapshot.metadata as Record<string, unknown>;
     return {
       ...snapshot,
       metadata: {
@@ -1392,7 +1391,7 @@ export function createCommerceUseCases({
     const tickets = ticketStore();
     const tokenHash = sha256(token);
     const found = await tickets.findTicketByTokenHash(tokenHash);
-    if (!found || found.state !== 'active') throw ticketRefused();
+    if (found?.state !== 'active') throw ticketRefused();
     if (ticketExpired(found.expiresAt, now())) {
       await tickets.expireTicket({
         ticketId: found.id,
@@ -1440,14 +1439,14 @@ export function createCommerceUseCases({
     });
     if (spent.status !== 'spent') throw ticketRefused();
     if (kind === 'redeem') {
-      if (!spent.entitlementId || !spent.expiresAt)
+      if (!spent.entitlementId || !spent.expiresAt || !accessSecret)
         throw new CommerceError(
           'misconfigured',
           'ticket redemption did not create an entitlement',
         );
       return {
         entitlement_id: spent.entitlementId,
-        access_secret: accessSecret!,
+        access_secret: accessSecret,
         expires_at: spent.expiresAt.toISOString(),
         ...(withPurchaseHandle
           ? await ticketPurchaseHandle(found.orderId)
@@ -1570,12 +1569,10 @@ export function createCommerceUseCases({
       throw new CommerceError('invalid_request', 'invalid ticket amount');
     const sellableItem = {
       ...item,
-      displayMetadata: item.displayMetadata
-        ? {
-            ...item.displayMetadata,
-            name: metadataName(item.displayMetadata, item.slug),
-          }
-        : null,
+      displayMetadata: {
+        ...item.displayMetadata,
+        name: metadataName(item.displayMetadata, item.slug),
+      },
     };
 
     // Write the order and ticket. Only the owner of the claim runs this; the
@@ -1886,7 +1883,7 @@ export function createCommerceUseCases({
       if (!store.recordPaidNotice)
         throw new CommerceError('unavailable', 'paid notices are unavailable');
       const order = await store.getOrderForPayment(input.orderId);
-      if (!order || order.creatorId !== input.creatorId)
+      if (order?.creatorId !== input.creatorId)
         throw new CommerceError('not_found', 'order not found');
       if (
         input.mode !== undefined &&
@@ -1972,7 +1969,7 @@ export function createCommerceUseCases({
     expireUnpaidOrders: async (limit = 100) => {
       let expired = 0;
       while (expired < limit) {
-        const count = (await store.closeDueOrders(now(), limit - expired)) ?? 0;
+        const count = await store.closeDueOrders(now(), limit - expired);
         if (count === 0) break;
         expired += count;
       }
@@ -2143,7 +2140,7 @@ export function createCommerceUseCases({
     ): Promise<TicketClaimCodeResponse> {
       const links = integrationStore();
       const found = await links.findIntegrationLinkByTokenHash(sha256(token));
-      if (!found || found.revokedAt !== null)
+      if (found?.revokedAt !== null)
         throw new CommerceError('not_found', 'integration link not found');
       // Namespace the retry key by link so one item's link cannot collide
       // with another item's sale or with the creator API's own key.
@@ -2168,7 +2165,7 @@ export function createCommerceUseCases({
     async getPublicTicket(token: string): Promise<TicketView> {
       const tickets = ticketStore();
       const found = await tickets.findTicketByTokenHash(sha256(token));
-      if (!found || found.state !== 'active') throw ticketRefused();
+      if (found?.state !== 'active') throw ticketRefused();
       if (ticketExpired(found.expiresAt, now())) {
         await tickets.expireTicket({
           ticketId: found.id,
@@ -2290,7 +2287,10 @@ export function createCommerceUseCases({
           ...(purchaseHandle ? { purchase_handle: purchaseHandle } : {}),
         };
       }
-      const refused: Record<string, CommerceError> = {
+      const refused: Record<
+        Exclude<ClaimRedemptionResult['status'], 'redeemed'>,
+        CommerceError
+      > = {
         not_found: new CommerceError('not_found', 'claim not found'),
         already_redeemed: new CommerceError(
           'conflict',
@@ -2305,7 +2305,7 @@ export function createCommerceUseCases({
           'too many claim attempts',
         ),
       };
-      const error = refused[result.status]!;
+      const error = refused[result.status];
       // A refusal the caller caused is not a failed run: it logs the step it
       // belongs to, with the cause, and leaves `run.failed` to a step that
       // makes the run impossible. A successful run has no failure line.
@@ -2457,7 +2457,7 @@ export function createCommerceUseCases({
         tokenHash: sha256(token),
         now: at,
       });
-      if (!session || !session.orderIds.includes(orderId))
+      if (!session?.orderIds.includes(orderId))
         throw new CommerceError('not_found', 'recovery session not found');
       const nonce = sha256(`recovery:${token}:${orderId}`);
       const signed = handles.sign(nonce);
@@ -2533,7 +2533,7 @@ export function createCommerceUseCases({
         entitlement.revokedAt === null &&
         at < entitlement.expiresAt;
       const activeUseLink =
-        status.serviceUrl && accessActive && entitlement?.accessSecretCiphertext
+        status.serviceUrl && accessActive && entitlement.accessSecretCiphertext
           ? useLink(
               status.serviceUrl,
               encryption.decrypt(entitlement.accessSecretCiphertext),

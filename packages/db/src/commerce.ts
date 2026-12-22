@@ -35,6 +35,7 @@ import {
   type FulfillmentStatus,
   type PaymentStatus,
 } from '@hummingbird/domain';
+import { oneRow } from './rows.js';
 
 type SupportHandleOutcome =
   'ok' | 'not_found' | 'payment_not_confirmed' | 'claim_not_redeemable';
@@ -770,7 +771,7 @@ export class PostgresCommerceStore implements CommerceStore {
           input.paymentDueAt,
         ],
       );
-      const orderId = order.rows[0]!.id;
+      const orderId = oneRow(order.rows).id;
       if (coupon) {
         await client.query(
           `INSERT INTO coupon_redemption
@@ -1218,7 +1219,7 @@ export class PostgresCommerceStore implements CommerceStore {
       );
       await appendAudit(client, input.creatorId, {
         ...input.audit,
-        projectId: changed.rows[0]!.project_id,
+        projectId: oneRow(changed.rows).project_id,
       });
     });
   }
@@ -1718,8 +1719,7 @@ export class PostgresCommerceStore implements CommerceStore {
       if (
         !item.planCurrent ||
         !item.publishedAt ||
-        !item.displayMetadata ||
-        !item.displayMetadata.image_url ||
+        !item.displayMetadata?.image_url ||
         !item.creatorConnectionId
       )
         throw new CommerceError(

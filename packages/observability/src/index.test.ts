@@ -7,6 +7,8 @@ import {
   createServiceLog,
   logEventNames,
   LogLineRefused,
+  serviceLoggerOptions,
+  serviceSink,
   type Gauge,
   type RunEventFields,
 } from './index.js';
@@ -79,6 +81,49 @@ describe('metrics registry', () => {
     expect(() => metrics.histogram('mixed', 'Histogram.', [1])).toThrow(
       'already registered as counter',
     );
+  });
+
+  it('reuses a metric registered twice with the same type', () => {
+    const metrics = createMetricsRegistry();
+    metrics.counter('requests_total', 'Requests.').inc();
+    metrics.counter('requests_total', 'Requests.').inc();
+    metrics.histogram('latency_seconds', 'Latency.', [1]).observe({}, 0.5);
+    metrics.histogram('latency_seconds', 'Latency.', [1]).observe({}, 0.5);
+    const rendered = metrics.render();
+    expect(rendered).toContain('requests_total 2');
+    expect(rendered).toContain('latency_seconds_count 2');
+  });
+
+  it('refuses invalid metric names and labels', () => {
+    const metrics = createMetricsRegistry();
+    expect(() => metrics.counter('bad name', 'Bad.')).toThrow(
+      'Invalid metric name: bad name',
+    );
+    expect(() =>
+      metrics.counter('ok_total', 'Ok.').inc({ 'bad label': 'x' }),
+    ).toThrow('Invalid label name: bad label');
+  });
+
+  it('refuses an empty histogram and a non-finite observation', () => {
+    const metrics = createMetricsRegistry();
+    expect(() => metrics.histogram('empty_seconds', 'Empty.', [])).toThrow(
+      'Histogram empty_seconds needs at least one bucket',
+    );
+    expect(() =>
+      metrics.histogram('ok_seconds', 'Ok.', [1]).observe({}, Number.NaN),
+    ).toThrow('Histogram ok_seconds observed a non-finite value');
+  });
+
+  it('renders an empty registry as an empty string', () => {
+    expect(createMetricsRegistry().render()).toBe('');
+  });
+
+  it('treats label sets with a different key order as one series', () => {
+    const metrics = createMetricsRegistry();
+    const counter = metrics.counter('sorted_total', 'Sorted.');
+    counter.inc({ b: '2', a: '1' });
+    counter.inc({ a: '1', b: '2' });
+    expect(metrics.render()).toContain('sorted_total{a="1",b="2"} 2');
   });
 });
 
@@ -183,6 +228,21 @@ describe('run log', () => {
       cause: 'ok',
     });
   });
+
+  it('drops empty or missing run fields', () => {
+    const lines: Record<string, unknown>[] = [];
+    const run = createRunLog({
+      runId: 'run-1',
+      service: 'usage-api',
+      now: () => new Date('2026-02-01T00:00:00Z'),
+      write: (line) => lines.push(line),
+    });
+    run.event('order.paid', { order_id: null, outcome: '', cause: 'ok' });
+
+    expect(lines[0]).toMatchObject({ cause: 'ok' });
+    expect(lines[0]).not.toHaveProperty('order_id');
+    expect(lines[0]).not.toHaveProperty('outcome');
+  });
 });
 
 function validLine(): Record<string, unknown> {
@@ -197,6 +257,50 @@ function validLine(): Record<string, unknown> {
     outcome: 'paid',
   };
 }
+
+describe('pino wiring', () => {
+  it('sends a line through its level without repeating level or service', () => {
+    const calls: [string, object][] = [];
+    const logger = {
+      debug: (line: object) => calls.push(['debug', line]),
+      info: (line: object) => calls.push(['info', line]),
+      warn: (line: object) => calls.push(['warn', line]),
+      error: (line: object) => calls.push(['error', line]),
+    };
+    const sink = serviceSink(logger);
+    sink(validLine());
+    sink({
+      ts: '2026-11-19T16:16:01.296Z',
+      level: 'warn',
+      service: 'usage-api',
+      event: 'request.failed',
+    });
+
+    expect(calls).toEqual([
+      [
+        'info',
+        {
+          ts: '2026-11-19T16:16:01.296Z',
+          event: 'order.paid',
+          req_id: 'req-e',
+          run_id: 'fb-run-1',
+          order_id: '02235166-159d-4c68-8254-da80e142429c',
+          outcome: 'paid',
+        },
+      ],
+      ['warn', { ts: '2026-11-19T16:16:01.296Z', event: 'request.failed' }],
+    ]);
+  });
+
+  it('builds logger options with the service and the default level', () => {
+    const options = serviceLoggerOptions('creator-api');
+    expect(options.level).toBe('info');
+    expect(options.base).toEqual({ service: 'creator-api' });
+    expect(options.timestamp).toBe(false);
+    expect(options.formatters.level('warn')).toEqual({ level: 'warn' });
+    expect(serviceLoggerOptions('edge', 'debug').level).toBe('debug');
+  });
+});
 
 describe('observability log standard', () => {
   it('refuses a line that is missing a required field or invents an event', () => {
@@ -268,6 +372,44 @@ describe('observability log standard', () => {
     expect(() => assertLogLine({ ...validLine(), level: 'verbose' })).toThrow(
       'log line refused: invalid_field: level',
     );
+  });
+
+  it('refuses a non-object line, an unknown service and a bad timestamp', () => {
+    expect(() => assertLogLine(null)).toThrow(
+      'log line refused: not_an_object: a line is one JSON object',
+    );
+    expect(() => assertLogLine([])).toThrow('not_an_object');
+    expect(() => assertLogLine({ ...validLine(), service: 'other' })).toThrow(
+      'log line refused: invalid_field: service',
+    );
+    expect(() => assertLogLine({ ...validLine(), ts: 'not-a-date' })).toThrow(
+      'log line refused: invalid_field: ts',
+    );
+  });
+
+  it('drops empty fields and stamps the current time when none is given', () => {
+    const lines: Record<string, unknown>[] = [];
+    const log = createServiceLog({
+      service: 'jobs',
+      write: (line) => lines.push(line),
+    });
+    log.write({
+      event: 'holds.expired',
+      expired: 0,
+      batches: undefined,
+      cause: '',
+    });
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      level: 'info',
+      service: 'jobs',
+      event: 'holds.expired',
+      expired: 0,
+    });
+    expect(lines[0]).not.toHaveProperty('batches');
+    expect(lines[0]).not.toHaveProperty('cause');
+    expect(lines[0]!.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
   it('holds one catalogue with no repeated name', () => {

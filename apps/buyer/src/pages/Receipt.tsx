@@ -31,7 +31,7 @@ export function CopySecret({ secret }: { secret: string }) {
       type="button"
       className="secondary copy-secret"
       onClick={() => {
-        void navigator.clipboard?.writeText(secret).then(() => {
+        void navigator.clipboard.writeText(secret).then(() => {
           setCopied(true);
           window.setTimeout(() => setCopied(false), 1200);
         });

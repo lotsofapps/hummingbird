@@ -222,7 +222,9 @@ async function readForm(request: IncomingMessage): Promise<URLSearchParams> {
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of request) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    const bytes: Buffer = Buffer.isBuffer(chunk)
+      ? chunk
+      : Buffer.from(chunk as Uint8Array);
     length += bytes.length;
     if (length > maxBodyBytes) throw new Error('body too large');
     chunks.push(bytes);
@@ -326,7 +328,9 @@ async function readJson(request: IncomingMessage): Promise<Body | null> {
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of request) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    const bytes: Buffer = Buffer.isBuffer(chunk)
+      ? chunk
+      : Buffer.from(chunk as Uint8Array);
     length += bytes.length;
     if (length > maxBodyBytes) throw new Error('body too large');
     chunks.push(bytes);
@@ -370,8 +374,9 @@ function normalizeUsage(options: FakeUsageOptions): FakeUsageOptions {
   const url = new URL(options.baseUrl);
   if (url.protocol !== 'http:' && url.protocol !== 'https:')
     throw new Error('usage.baseUrl must be an http or https URL');
-  const operation = options.operation?.trim() || 'answer';
-  return { ...options, baseUrl: url.origin, operation };
+  const trimmed = options.operation?.trim();
+  if (!trimmed) return { ...options, baseUrl: url.origin, operation: 'answer' };
+  return { ...options, baseUrl: url.origin, operation: trimmed };
 }
 
 type UsePageView = {
@@ -934,7 +939,7 @@ export function createFakeCreator(
       return;
     }
     if (!faultModes.includes(mode))
-      throw new Error(`unknown fault mode: ${String(mode)}`);
+      throw new Error(`unknown fault mode: ${mode}`);
     if (!Number.isInteger(count) || count < 1 || count > 1_000)
       throw new Error('count must be an integer between 1 and 1000');
     fault = { mode, remaining: count };

@@ -1,0 +1,18 @@
+# Secret scanning uses the gitleaks default rules plus the path allowlist for
+# committed fixtures. Every entry is a placeholder, a documented example or a
+# generated build artifact, never a credential; keep additions narrow.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Repository fixtures and generated files"
+paths = [
+  '''(^|/)dist/''',
+  '''(^|/)coverage/''',
+  '''^deploy/env/.*\.example\.env$''',
+  '''^\.env\.prd\.example$''',
+  '''^deploy/creator-test/README\.md$''',
+  '''^apps/creator-api/src/server\.test\.ts$''',
+  '''^packages/db/src/commerce\.integration\.test\.ts$''',
+  '''^docs/guide/hummingbird-guide\.md$''',
+]

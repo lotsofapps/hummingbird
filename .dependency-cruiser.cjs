@@ -1,3 +1,14 @@
+const ENTRY_POINTS =
+  'apps/[^/]+/src/(?:index\\.ts|main\\.tsx|server\\/index\\.ts|provision-connection\\.ts)' +
+  '|packages/[^/]+/src/index\\.ts' +
+  '|packages/application/src/(?:creator-endpoints|commerce|offers|operator|reads|notifications|run-events|session|service-plan)\\.ts' +
+  '|packages/contracts/src/commerce\\.ts' +
+  '|packages/db/src/(?:commerce|connections|migrate|expire-holds|purge-run-events)\\.ts' +
+  '|packages/domain/src/(?:errors|service-plan|service-path|sales)\\.ts' +
+  '|packages/providers/src/commerce\\.ts';
+const TEST_FILES = '(?:apps|packages)/[^/]+/src/.*\\.test\\.tsx?';
+const ROOTS = `^(?:${ENTRY_POINTS}|${TEST_FILES})$`;
+
 module.exports = {
   forbidden: [
     {
@@ -58,9 +69,31 @@ module.exports = {
       from: {},
       to: { circular: true },
     },
+    {
+      name: 'no-orphans',
+      severity: 'error',
+      from: {
+        orphan: true,
+        // Public config entry point is unused until env validation wires it.
+        pathNot:
+          '^(?:.*\\.d\\.ts|(?:apps|packages)/[^/]+/(?:vite|vitest)[^/]*\\.config\\.ts|packages/config/src/index\\.ts)$',
+      },
+      to: {},
+    },
+    {
+      name: 'no-unreachable-modules',
+      severity: 'error',
+      from: { path: ROOTS },
+      to: {
+        path: '^(?:apps|packages)/[^/]+/src/',
+        pathNot: `^(?:.*\\.d\\.ts|${ENTRY_POINTS}|${TEST_FILES})$`,
+        reachable: false,
+      },
+    },
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
+    exclude: { path: '(?:^|/)(?:dist|coverage)/' },
     tsConfig: { fileName: 'tsconfig.json' },
     enhancedResolveOptions: { extensions: ['.js', '.jsx', '.ts', '.tsx'] },
   },

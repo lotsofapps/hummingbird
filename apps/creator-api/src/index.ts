@@ -35,17 +35,12 @@ import {
   createSmtpEmailSender,
   parseCreatorEndpointAllowlist,
 } from '@hummingbird/providers';
+import { requiredEnv } from '@hummingbird/config';
 import { createWebhookAlerter } from './alerts.js';
 import { parseTrustProxy } from './deployment.js';
 import { assertEnvironment } from './env.js';
 import { createServer } from './server.js';
 import { createSignInAuth } from './sign-in.js';
-
-function requiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is required`);
-  return value;
-}
 
 function previousHandleKeys(value: string | undefined): Record<string, string> {
   if (!value) return {};
@@ -98,7 +93,7 @@ const connections = new PostgresConnectionStore(
 const runEvents = new PostgresRunEvents(pool);
 // The creator client is built before the server; bind its run log to the
 // server's logger once the server exists.
-let logCreatorAnswer: (line: Record<string, unknown>) => void = () => {};
+let logCreatorAnswer: (line: Record<string, unknown>) => void = () => undefined;
 const creator: CreatorService = createCreatorService(connections, {
   allowlist: creatorEndpoints,
   log: (line) => logCreatorAnswer(line),
@@ -143,9 +138,14 @@ const servicePlan = createServicePlanUseCases({
 
 const signIn = createSignInAuth(process.env);
 const auth = signIn.auth;
-const buyerUrl = process.env.BUYER_URL?.trim() || undefined;
+function envText(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  return trimmed;
+}
+const buyerUrl = envText(process.env.BUYER_URL);
 const buyerOrigin =
-  process.env.BUYER_ORIGIN?.trim() ||
+  envText(process.env.BUYER_ORIGIN) ??
   (buyerUrl ? new URL(buyerUrl).origin : undefined);
 
 const operatorRequests = createOperatorUseCases({
@@ -244,9 +244,12 @@ try {
   process.exitCode = 1;
 }
 
+const shutdown = async () => {
+  await app.close();
+  await pool.end();
+};
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(signal, async () => {
-    await app.close();
-    await pool.end();
+  process.on(signal, () => {
+    void shutdown();
   });
 }

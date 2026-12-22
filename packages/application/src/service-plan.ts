@@ -303,10 +303,11 @@ export function createServicePlanUseCases({
     const sandbox = projects.filter((project) => project.status === 'sandbox');
     const limit = liveServiceLimit(state, at);
     const notices: ServicePlanNotice[] = [];
-    if (inLaunchGrace(plan, at) && ordered.length > 0) {
+    const launchGraceEndsAt = plan.launchGraceEndsAt;
+    if (inLaunchGrace(plan, at) && launchGraceEndsAt && ordered.length > 0) {
       notices.push({
         code: 'launch_grace',
-        message: `You have ${ordered.length} live services from before launch. Your plan covers ${servicePlanTierLiveLimit(plan.tier, plan.studioExtraBlocks)} live services. Choose a plan or add Studio blocks by ${plan.launchGraceEndsAt!.toISOString()} or the newest excess live services will be restricted.`,
+        message: `You have ${ordered.length} live services from before launch. Your plan covers ${servicePlanTierLiveLimit(plan.tier, plan.studioExtraBlocks)} live services. Choose a plan or add Studio blocks by ${launchGraceEndsAt.toISOString()} or the newest excess live services will be restricted.`,
       });
     }
     if (state.status === 'past_due') {
@@ -678,12 +679,13 @@ export function createServicePlanUseCases({
 
 /** Local and test boots can read plans, but billing fails closed. */
 export function createUnavailableServicePlanBilling(): ServicePlanBilling {
-  const unavailable = async (): Promise<never> => {
-    throw new CommerceError(
-      'misconfigured',
-      'Platform Paddle billing is not configured.',
+  const unavailable = (): Promise<never> =>
+    Promise.reject(
+      new CommerceError(
+        'misconfigured',
+        'Platform Paddle billing is not configured.',
+      ),
     );
-  };
   return {
     startCheckout: unavailable,
     changeSubscription: unavailable,

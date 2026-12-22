@@ -33,7 +33,7 @@ export function shortId(id: string): string {
   return id.slice(0, 8);
 }
 
-function pluralize(
+export function pluralize(
   count: number,
   singular: string,
   plural = `${singular}s`,

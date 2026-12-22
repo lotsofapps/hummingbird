@@ -64,7 +64,7 @@ function orderDisplayMetadata(
   slug: string,
 ): OrderRow['display_metadata'] {
   const name =
-    typeof metadata?.name === 'string' && metadata.name.trim().length > 0
+    typeof metadata.name === 'string' && metadata.name.trim().length > 0
       ? metadata.name
       : slug;
   return { ...metadata, name };
@@ -425,7 +425,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       [creatorId, projectId, limit],
     );
     return result.rows.map((row) => ({
-      id: String(row.id),
+      id: row.id,
       projectId: row.project_id,
       actorType: row.actor_type,
       actorId: row.actor_id,

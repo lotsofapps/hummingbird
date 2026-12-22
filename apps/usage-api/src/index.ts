@@ -7,9 +7,11 @@ import {
 } from '@hummingbird/db';
 import { applyMigrations } from '@hummingbird/db/migrate';
 import { createServiceLog, serviceSink } from '@hummingbird/observability';
+import { parseUsageApiEnvironment } from './env.js';
 import { createServer } from './server.js';
 
-const pool = createPool();
+const environment = parseUsageApiEnvironment(process.env);
+const pool = createPool(environment.databaseUrl);
 const app = createServer(
   new PostgresLedger(pool),
   new PostgresApiTokenReader(pool),
@@ -20,7 +22,7 @@ const app = createServer(
   undefined,
   new PostgresRunEvents(pool),
 );
-const port = Number(process.env.PORT ?? 3001);
+const { port } = environment;
 
 try {
   // The schema moves before the port opens, as in the creator API: a free
@@ -40,9 +42,12 @@ try {
   process.exitCode = 1;
 }
 
+const shutdown = async () => {
+  await app.close();
+  await pool.end();
+};
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(signal, async () => {
-    await app.close();
-    await pool.end();
+  process.on(signal, () => {
+    void shutdown();
   });
 }

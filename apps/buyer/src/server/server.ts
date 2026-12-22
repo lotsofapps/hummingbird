@@ -87,7 +87,8 @@ function headerText(
 
 function firstHeaderValue(value: string | undefined): string | undefined {
   const first = value?.split(',')[0]?.trim();
-  return first ? first : undefined;
+  if (!first) return undefined;
+  return first;
 }
 
 function isStaticPath(pathname: string): boolean {
@@ -185,7 +186,7 @@ export function createBuyerServer(
 ): BuyerServer {
   const clientDir = resolve(options.clientDir ?? defaultClientDir);
   const upstream = parseUpstream(options.creatorApiUpstream ?? defaultUpstream);
-  const log = options.log ?? (() => {});
+  const log = options.log ?? (() => undefined);
   const version = options.version ?? null;
   const commit = options.commit ?? null;
 

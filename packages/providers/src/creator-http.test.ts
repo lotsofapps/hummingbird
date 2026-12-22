@@ -650,10 +650,10 @@ describe('providers creator http', () => {
 
 describe('creator HTTP client', () => {
   it('sends mode and active mode params on every request', async () => {
-    const calls: Array<{
+    const calls: {
       options: RequestOptions;
       body: Record<string, unknown>;
-    }> = [];
+    }[] = [];
     const request = vi.fn(
       async (url: URL, options: RequestOptions, body: object) => {
         calls.push({ options, body: body as Record<string, unknown> });
@@ -728,11 +728,11 @@ describe('creator HTTP client', () => {
   });
 
   it('tests availability with the stored secret and mode context, then checks checkout URLs with GET', async () => {
-    const calls: Array<{
+    const calls: {
       url: URL;
       options: RequestOptions;
       body?: object;
-    }> = [];
+    }[] = [];
     const request = vi.fn(
       async (url: URL, options: RequestOptions, body: object) => {
         calls.push({ url, options, body });
@@ -1089,10 +1089,10 @@ describe('creator HTTP client', () => {
   });
 
   it('names known failure causes for availability and checkout', async () => {
-    const failures: Array<{
+    const failures: {
       cause: 'timeout' | 'dns' | 'tls' | 'connection';
       fail: () => Promise<never>;
-    }> = [
+    }[] = [
       {
         cause: 'timeout',
         fail: async () => {

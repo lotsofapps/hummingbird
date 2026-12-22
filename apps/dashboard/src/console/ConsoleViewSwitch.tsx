@@ -5,11 +5,7 @@ import { placeTopBarMenu } from './menuPlacement';
 const useIsomorphicLayoutEffect =
   typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-const options: {
-  mode: ProjectMode;
-  label: string;
-  description: string;
-}[] = [
+const options = [
   {
     mode: 'sandbox',
     label: 'Sandbox',
@@ -20,7 +16,11 @@ const options: {
     label: 'Live',
     description: 'Projects and orders that are on sale.',
   },
-];
+] as const satisfies readonly {
+  mode: ProjectMode;
+  label: string;
+  description: string;
+}[];
 
 /**
  * The console environment picker. It only changes what the console shows; it
@@ -42,7 +42,7 @@ export function ConsoleViewSwitch({
   const menu = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const menuId = useId();
-  const current = options.find((option) => option.mode === view) ?? options[0]!;
+  const current = options.find((option) => option.mode === view) ?? options[0];
   const currentIndex = options.findIndex((option) => option.mode === view);
 
   useIsomorphicLayoutEffect(() => {

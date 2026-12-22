@@ -57,7 +57,22 @@ jobs:
         if: steps.nix-inputs.outputs.changed == 'true'
         run: nix build --no-link 'path:.#default'
       - name: Verify
-        run: nix develop --command bash -lc 'pnpm install --frozen-lockfile && pnpm check && pnpm test:integration'
+        run: nix develop --command bash -lc 'pnpm install --frozen-lockfile && pnpm audit --audit-level=high --ignore-registry-errors && pnpm check && pnpm test:integration'
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so the scan sees every commit, not only this change.
+          fetch-depth: 0
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-gha-cache: enabled
+          use-flakehub: disabled
+      - name: Scan history for secrets
+        run: nix develop --command gitleaks git . --config .gitleaks.toml --redact --no-banner
 
   images:
     # Pull requests prove the code. Only a merge to master produces the images

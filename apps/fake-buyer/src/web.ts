@@ -79,11 +79,94 @@ function sendHtml(res: ServerResponse): void {
   res.end(PAGE);
 }
 
-export function createSmokeServer(config: SmokeConfig): Server {
+type SmokeRunner = {
+  authorized(req: IncomingMessage): boolean;
+  start(): boolean;
+  state(): SmokeState;
+};
+
+type RunContext = {
+  startedAt: string;
+  lines: string[];
+  buyerUrl?: string | undefined;
+};
+
+function doneState(result: FakeBuyerResult, context: RunContext): SmokeState {
+  const itemLink =
+    result.ok && result.linkId && context.buyerUrl
+      ? `${context.buyerUrl.replace(/\/+$/, '')}/buy/${encodeURIComponent(result.linkId)}`
+      : null;
+  return {
+    status: 'done',
+    startedAt: context.startedAt,
+    finishedAt: new Date().toISOString(),
+    lines: context.lines,
+    ok: result.ok,
+    steps: result.steps,
+    runId: result.runId,
+    failure: result.failure,
+    itemLink,
+  };
+}
+
+function failedState(error: unknown, context: RunContext): SmokeState {
+  return {
+    status: 'done',
+    startedAt: context.startedAt,
+    finishedAt: new Date().toISOString(),
+    lines: context.lines,
+    ok: false,
+    steps: 0,
+    runId: null,
+    failure: {
+      step: 'run',
+      cause: error instanceof Error ? error.message : String(error),
+    },
+    itemLink: null,
+  };
+}
+
+function runToCompletion(options: {
+  run: SmokeRun;
+  config: SmokeConfig;
+  lines: string[];
+  startedAt: string;
+  setState: (state: SmokeState) => void;
+  setRunning: (running: boolean) => void;
+}): void {
+  void options
+    .run({
+      ...options.config.options,
+      write: (line) => {
+        options.lines.push(line);
+      },
+    })
+    .then((result) => {
+      options.setState(
+        doneState(result, {
+          startedAt: options.startedAt,
+          lines: options.lines,
+          buyerUrl: options.config.buyerUrl,
+        }),
+      );
+    })
+    .catch((error: unknown) => {
+      options.setState(
+        failedState(error, {
+          startedAt: options.startedAt,
+          lines: options.lines,
+        }),
+      );
+    })
+    .finally(() => {
+      options.setRunning(false);
+    });
+}
+
+function createSmokeRunner(config: SmokeConfig): SmokeRunner {
   const run = config.run ?? runFakeBuyer;
   let state: SmokeState = { status: 'idle', lines: [] };
   let running = false;
-
   function authorized(req: IncomingMessage): boolean {
     const header = req.headers.authorization;
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) {
@@ -91,81 +174,88 @@ export function createSmokeServer(config: SmokeConfig): Server {
     }
     return sameToken(header.slice('Bearer '.length), config.token);
   }
+  function start(): boolean {
+    if (running) return false;
+    running = true;
+    const startedAt = new Date().toISOString();
+    const lines: string[] = [];
+    state = { status: 'running', startedAt, lines };
+    runToCompletion({
+      run,
+      config,
+      lines,
+      startedAt,
+      setState: (next) => {
+        state = next;
+      },
+      setRunning: (value) => {
+        running = value;
+      },
+    });
+    return true;
+  }
+  return { authorized, start, state: () => state };
+}
 
-  return createServer((req, res) => {
-    const path = new URL(req.url ?? '/', 'http://smoke.local').pathname;
-    if (req.method === 'GET' && path === '/') {
-      sendHtml(res);
-      return;
-    }
-    if (req.method === 'GET' && path === '/health') {
-      sendJson(res, 200, { ok: true });
-      return;
-    }
-    if (!authorized(req)) {
-      sendJson(res, 401, { error: 'unauthorized' });
-      return;
-    }
-    if (req.method === 'GET' && path === '/status') {
-      sendJson(res, 200, state);
-      return;
-    }
-    if (req.method === 'POST' && path === '/run') {
-      if (running) {
-        sendJson(res, 409, { error: 'a run is in progress' });
-        return;
-      }
-      running = true;
-      const startedAt = new Date().toISOString();
-      const lines: string[] = [];
-      state = { status: 'running', startedAt, lines };
-      void run({
-        ...config.options,
-        write: (line) => {
-          lines.push(line);
-        },
-      })
-        .then((result) => {
-          const itemLink =
-            result.ok && result.linkId && config.buyerUrl
-              ? `${config.buyerUrl.replace(/\/+$/, '')}/buy/${encodeURIComponent(result.linkId)}`
-              : null;
-          state = {
-            status: 'done',
-            startedAt,
-            finishedAt: new Date().toISOString(),
-            lines,
-            ok: result.ok,
-            steps: result.steps,
-            runId: result.runId,
-            failure: result.failure,
-            itemLink,
-          };
-        })
-        .catch((error: unknown) => {
-          state = {
-            status: 'done',
-            startedAt,
-            finishedAt: new Date().toISOString(),
-            lines,
-            ok: false,
-            steps: 0,
-            runId: null,
-            failure: {
-              step: 'run',
-              cause: error instanceof Error ? error.message : String(error),
-            },
-            itemLink: null,
-          };
-        })
-        .finally(() => {
-          running = false;
-        });
-      sendJson(res, 202, { started: true });
-      return;
-    }
-    sendJson(res, 404, { error: 'not found' });
-  });
+type GetRequest = {
+  req: IncomingMessage;
+  res: ServerResponse;
+  path: string;
+  runner: SmokeRunner;
+};
+
+function handleGet({ req, res, path, runner }: GetRequest): void {
+  if (path === '/') {
+    sendHtml(res);
+    return;
+  }
+  if (path === '/health') {
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+  if (!runner.authorized(req)) {
+    sendJson(res, 401, { error: 'unauthorized' });
+    return;
+  }
+  if (path === '/status') {
+    sendJson(res, 200, runner.state());
+    return;
+  }
+  sendJson(res, 404, { error: 'not found' });
+}
+
+function handleRun(res: ServerResponse, runner: SmokeRunner): void {
+  if (!runner.start()) {
+    sendJson(res, 409, { error: 'a run is in progress' });
+    return;
+  }
+  sendJson(res, 202, { started: true });
+}
+
+function handleRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  runner: SmokeRunner,
+): void {
+  const path = new URL(req.url ?? '/', 'http://smoke.local').pathname;
+  if (req.method === 'GET') {
+    handleGet({ req, res, path, runner });
+    return;
+  }
+  if (!runner.authorized(req)) {
+    sendJson(res, 401, { error: 'unauthorized' });
+    return;
+  }
+  if (req.method === 'POST' && path === '/run') {
+    handleRun(res, runner);
+    return;
+  }
+  sendJson(res, 404, { error: 'not found' });
+}
+
+export function createSmokeServer(config: SmokeConfig): Server {
+  const runner = createSmokeRunner(config);
+  return createServer((req, res) => handleRequest(req, res, runner));
 }
 
 function integer(name: string, fallback: number): number {
@@ -187,47 +277,59 @@ const requiredNames = [
   'hummingbird_service_secret',
 ] as const;
 
-function start(): void {
+function failStart(message: string): void {
+  process.stderr.write(`smoke: ${message}\n`);
+  process.exitCode = 1;
+}
+
+function smokeEnvironmentProblem(): string | null {
   try {
     assertFakeBuyerEnvironment(process.env);
   } catch (error) {
-    process.stderr.write(
-      `smoke: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
-    process.exitCode = 1;
-    return;
+    return error instanceof Error ? error.message : String(error);
   }
   const missing = requiredNames.filter((name) => !process.env[name]);
-  if (missing.length > 0) {
-    process.stderr.write(`smoke: missing ${missing.join(', ')}\n`);
-    process.exitCode = 1;
-    return;
-  }
+  if (missing.length > 0) return `missing ${missing.join(', ')}`;
   const token = process.env.SMOKE_TOKEN ?? '';
-  if (token.length < 16) {
-    process.stderr.write('smoke: SMOKE_TOKEN must be at least 16 characters\n');
-    process.exitCode = 1;
-    return;
-  }
+  if (token.length < 16) return 'SMOKE_TOKEN must be at least 16 characters';
+  return null;
+}
+
+function smokeOptions(): FakeBuyerOptions {
   const options: FakeBuyerOptions = {
     creatorApiUrl: process.env.BASE_URL ?? '',
     usageApiUrl: process.env.USAGE_BASE_URL ?? '',
     operatorToken: process.env.OPERATOR_TOKEN ?? '',
     creatorEndpoint: process.env.CREATOR_ENDPOINT ?? '',
     serviceSecret: process.env.hummingbird_service_secret ?? '',
-    ...(process.env.JOURNAL_DIR ? { journalDir: process.env.JOURNAL_DIR } : {}),
     requestTimeoutMs: integer('SMOKE_REQUEST_TIMEOUT_MS', 75_000),
   };
-  const server = createSmokeServer({
+  const journalDir = process.env.JOURNAL_DIR;
+  if (journalDir) options.journalDir = journalDir;
+  return options;
+}
+
+function smokeConfig(token: string): SmokeConfig {
+  const buyerUrl = process.env.BUYER_URL;
+  return {
     token,
-    ...(process.env.BUYER_URL ? { buyerUrl: process.env.BUYER_URL } : {}),
-    options,
-  });
+    ...(buyerUrl ? { buyerUrl } : {}),
+    options: smokeOptions(),
+  };
+}
+
+function start(): void {
+  const problem = smokeEnvironmentProblem();
+  if (problem) {
+    failStart(problem);
+    return;
+  }
+  const token = process.env.SMOKE_TOKEN ?? '';
+  const server = createSmokeServer(smokeConfig(token));
   const port = integer('PORT', 3002);
   const host = process.env.HOST ?? '0.0.0.0';
   server.once('error', (error) => {
-    process.stderr.write(`smoke: failed to start: ${error.message}\n`);
-    process.exitCode = 1;
+    failStart(`failed to start: ${error.message}`);
   });
   server.listen(port, host, () => {
     process.stdout.write(`smoke: listening on http://${host}:${port}\n`);

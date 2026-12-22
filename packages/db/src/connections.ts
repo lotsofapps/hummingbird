@@ -8,6 +8,7 @@ import {
   noCreatorEndpoints,
 } from '@hummingbird/providers';
 import { normalizeCreatorEndpoint } from './endpoint-url.js';
+import { oneRow } from './rows.js';
 
 export type CreatorConnectionInput = {
   creatorId: string;
@@ -70,7 +71,7 @@ export type ConnectionStore = CreatorConnectionReader & {
     mode: 'sandbox' | 'live';
     params: Record<string, string>;
     serviceUrl: string | null;
-    checkoutUrls: Array<{ mode: 'sandbox' | 'live'; url: string }>;
+    checkoutUrls: { mode: 'sandbox' | 'live'; url: string }[];
   }>;
 };
 
@@ -151,7 +152,7 @@ export class PostgresConnectionStore implements ConnectionStore {
           this.encryption.encrypt(input.bearerToken),
         ],
       );
-      const id = result.rows[0]!.id;
+      const id = oneRow(result.rows).id;
       await auditConnection(client, input.creatorId, 'creator', id, {
         id: input.actorId,
         kind: 'operator',
@@ -223,7 +224,7 @@ export class PostgresConnectionStore implements ConnectionStore {
            VALUES ($1, $2, $3, $4) RETURNING id`,
           [input.creatorId, input.projectId, storedEndpoint, secret],
         );
-        id = inserted.rows[0]!.id;
+        id = oneRow(inserted.rows).id;
       }
       await auditConnection(client, input.creatorId, 'creator', id, {
         id: input.actorId,
@@ -334,10 +335,10 @@ export class PostgresConnectionStore implements ConnectionStore {
       row.status === 'live' ? ('live' as const) : ('sandbox' as const);
     const config = normalizeProjectConfig(row.config);
     const active = config[mode];
-    const checkoutUrls: Array<{
+    const checkoutUrls: {
       mode: 'sandbox' | 'live';
       url: string;
-    }> = [];
+    }[] = [];
     for (const configMode of ['sandbox', 'live'] as const) {
       const modeConfig = config[configMode];
       if (

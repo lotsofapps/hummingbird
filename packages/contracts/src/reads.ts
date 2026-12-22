@@ -8,15 +8,15 @@ export const listQuery = z.object({
 
 /** Every project-owned read names one project; the server resolves it. */
 export const projectQuery = z.object({
-  project_id: z.string().uuid(),
+  project_id: z.uuid(),
 });
 
 export const projectListQuery = listQuery.extend({
-  project_id: z.string().uuid(),
+  project_id: z.uuid(),
 });
 
 export const updateNotificationRequest = z.object({
-  email: z.string().trim().email().max(320).nullable(),
+  email: z.string().trim().pipe(z.email().max(320)).nullable(),
 });
 
 export type UpdateNotificationRequest = z.infer<

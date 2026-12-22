@@ -5,6 +5,16 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // never drives them without DATABASE_URL.
 export default defineConfig({
   test: {
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary'],
+      thresholds: {
+        statements: 83,
+        branches: 74,
+        functions: 86,
+        lines: 83,
+      },
+    },
     exclude: [...configDefaults.exclude, 'src/**/*.integration.test.ts'],
   },
 });

@@ -7,9 +7,9 @@ const couponCode = z.string().trim().min(1).max(64);
 
 export const checkoutRequest = z.object({
   sellable_item_link_id: z.string().min(1).max(128),
-  idempotency_key: z.string().uuid(),
+  idempotency_key: z.uuid(),
   coupon_code: couponCode.optional(),
-  recovery_email: z.string().email().max(320).optional(),
+  recovery_email: z.email().max(320).optional(),
 });
 
 export const couponQuoteRequest = z.object({
@@ -18,14 +18,14 @@ export const couponQuoteRequest = z.object({
 });
 
 export const createCouponRequest = z.object({
-  sellable_item_id: z.string().uuid(),
+  sellable_item_id: z.uuid(),
   code: couponCode,
   discount_type: z.enum(['percent', 'fixed']),
   percent: z.number().int().min(1).max(99).optional(),
-  amount_minor: z.number().int().positive().safe().optional(),
+  amount_minor: z.number().int().positive().optional(),
   starts_at: z.coerce.date().optional(),
   ends_at: z.coerce.date().optional(),
-  max_redemptions: z.number().int().positive().safe().optional(),
+  max_redemptions: z.number().int().positive().optional(),
 });
 
 export const updateCouponRequest = createCouponRequest
@@ -40,7 +40,7 @@ export const updateCouponRequest = createCouponRequest
 export const paidNoticeRequest = z
   .object({
     checkout_key: z.string().min(16).max(512).optional(),
-    amount_minor: z.number().int().positive().safe(),
+    amount_minor: z.number().int().positive(),
     currency: z.string().regex(/^[A-Z]{3}$/),
     mode: z.enum(['sandbox', 'live']).optional(),
   })
@@ -59,12 +59,12 @@ const paymentCode = z
 
 export const mintTicketRequest = z
   .object({
-    project_id: z.string().uuid(),
-    sellable_item_id: z.string().uuid(),
-    idempotency_key: z.string().uuid(),
+    project_id: z.uuid(),
+    sellable_item_id: z.uuid(),
+    idempotency_key: z.uuid(),
     payment_code: paymentCode.optional(),
     channel: z.string().trim().min(1).max(100).optional(),
-    amount_minor: z.number().int().positive().safe().optional(),
+    amount_minor: z.number().int().positive().optional(),
   })
   .strict();
 
@@ -89,25 +89,25 @@ export const integrationClaimCodeRequest = z
     idempotency_key: opaqueIdempotencyKey,
     payment_code: paymentCode.optional(),
     channel: z.string().trim().min(1).max(100).optional(),
-    amount_minor: z.number().int().positive().safe().optional(),
+    amount_minor: z.number().int().positive().optional(),
   })
   .strict();
 
 export const createIntegrationLinkRequest = z
-  .object({ project_id: z.string().uuid() })
+  .object({ project_id: z.uuid() })
   .strict();
 
 export const recoveryRequest = z.object({
-  email: z.string().email().max(320),
+  email: z.email().max(320),
 });
 
 export const recoveryVerify = z.object({
-  email: z.string().email().max(320),
+  email: z.email().max(320),
   code: z.string().regex(/^[0-9]{6}$/),
 });
 
 export const recoveryHandleRequest = z.object({
-  order_id: z.string().uuid(),
+  order_id: z.uuid(),
 });
 
 export const supportHandleRequest = z.object({

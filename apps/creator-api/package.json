@@ -16,7 +16,7 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run --coverage --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
@@ -30,7 +30,8 @@
     "@hummingbird/domain": "workspace:*",
     "@hummingbird/observability": "workspace:*",
     "@hummingbird/providers": "workspace:*",
-    "fastify": "^5.6.2"
+    "fastify": "^5.6.2",
+    "@hummingbird/config": "workspace:*"
   },
   "devDependencies": {
     "@hummingbird/fake-creator": "workspace:*"

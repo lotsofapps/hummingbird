@@ -26,7 +26,7 @@ export function createGithubProvider({
   fetcher = fetch,
 }: GithubConfig): OidcProvider {
   return {
-    async authorizationUrl({ state, codeChallenge, redirectUri }) {
+    authorizationUrl({ state, codeChallenge, redirectUri }) {
       const url = new URL(authorizationEndpoint);
       url.searchParams.set('client_id', clientId);
       url.searchParams.set('redirect_uri', redirectUri);
@@ -34,7 +34,7 @@ export function createGithubProvider({
       url.searchParams.set('scope', 'user:email');
       url.searchParams.set('code_challenge', codeChallenge);
       url.searchParams.set('code_challenge_method', 'S256');
-      return url.toString();
+      return Promise.resolve(url.toString());
     },
 
     async exchange({ code, codeVerifier, redirectUri }) {

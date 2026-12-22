@@ -29,6 +29,10 @@
               caddy
               cloudflared
               git
+              # Supply-chain and workflow gates, pinned by flake.lock so CI and
+              # local runs use the same binaries without downloading at run time.
+              gitleaks
+              actionlint
               # The compose provider for `podman compose`. Podman itself comes
               # from the host; this makes the provider the same on every host.
               podman-compose
@@ -98,7 +102,7 @@
             pnpmDeps = pkgs.fetchPnpmDeps {
               inherit (finalAttrs) pname version src;
               fetcherVersion = 3;
-              hash = "sha256-uf8lEHZt0+PBFaQfKxaEluAypSw1Dg5HO2v4w8pf/CE=";
+              hash = "sha256-E71EXXBad+IjAOj86OyOdXpz2mDQjPPKdF0N+Bxtmyw=";
               # The fetch runs in a builder, often in a container network, with
               # a default of 16 parallel connections. A network that drops a few
               # turns that into a failed build, so fetch with fewer connections

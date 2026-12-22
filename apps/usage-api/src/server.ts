@@ -120,8 +120,11 @@ export function createServer(
           write: serviceSink(request.log),
         });
 
-  app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
-  app.addHook('onResponse', async (request, reply) => {
+  app.addHook('onRequest', (request, _reply, done) => {
+    httpMetrics.onRequest(request);
+    done();
+  });
+  app.addHook('onResponse', (request, reply, done) => {
     httpMetrics.onResponse(request, reply);
     const status = reply.statusCode;
     serviceLogFor(request.log).write({
@@ -129,14 +132,15 @@ export function createServer(
       level: status >= 500 ? 'error' : 'info',
       run_id: request.runId,
       method: request.method,
-      route: request.routeOptions?.url ?? 'unmatched',
+      route: request.routeOptions.url ?? 'unmatched',
       status,
       duration_ms: Math.round(reply.elapsedTime),
       outcome: status >= 500 ? 'failed' : status >= 400 ? 'refused' : 'ok',
     });
+    done();
   });
 
-  app.get('/healthz', async () => ({ status: 'ok' }));
+  app.get('/healthz', () => ({ status: 'ok' }));
 
   app.get('/readyz', async (request, reply) => {
     try {

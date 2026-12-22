@@ -125,7 +125,7 @@ import {
   purchaseHandlesFromValues,
 } from './purchase-cookie.js';
 import { forwardedForIgnoredMetric, type TrustProxy } from './deployment.js';
-import type { DashboardAuth } from './sign-in.js';
+import type { DashboardAuth, DashboardSignInProvider } from './sign-in.js';
 
 export type { DashboardAuth } from './sign-in.js';
 
@@ -215,6 +215,207 @@ function causeOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The writer for a line caused by an inbound request: pino adds req_id. */
+function serviceLogFor(log: LeveledLogger): ServiceLog {
+  return createServiceLog({
+    service: 'creator-api',
+    write: serviceSink(log),
+  });
+}
+
+type SessionUseCases = ReturnType<typeof createSessionUseCases>;
+
+type SignInCallbackRequest = {
+  query: { code?: string; state?: string };
+  headers: { cookie?: string | undefined };
+  host: string;
+  log: LeveledLogger;
+};
+
+type SignInCallbackContext = {
+  request: SignInCallbackRequest;
+  reply: FastifyReply;
+  provider: DashboardSignInProvider;
+  providerSessions: SessionUseCases;
+  dashboardUrl: string;
+  dashboardOrigin: string | undefined;
+};
+
+function redirectSignInError(options: {
+  reply: FastifyReply;
+  cookies: string[];
+  dashboardUrl: string;
+  code: string;
+}) {
+  options.reply.header('set-cookie', options.cookies);
+  return options.reply.redirect(
+    dashboardErrorUrl(options.dashboardUrl, options.code),
+    302,
+  );
+}
+
+function refuseSignIn(options: {
+  reply: FastifyReply;
+  cookies: string[];
+  dashboardUrl: string;
+  log: LeveledLogger;
+  providerId: string;
+  result: { issuer: string; subject: string };
+  message: string;
+  code: string;
+}) {
+  serviceLogFor(options.log).write({
+    event: 'signin.refused',
+    level: 'warn',
+    issuer: options.result.issuer,
+    subject: options.result.subject,
+    provider: options.providerId,
+    msg: options.message,
+  });
+  return redirectSignInError({
+    reply: options.reply,
+    cookies: options.cookies,
+    dashboardUrl: options.dashboardUrl,
+    code: options.code,
+  });
+}
+
+function callbackCookies(provider: DashboardSignInProvider): string[] {
+  return cookieNames(provider.pendingCookie).map((name) =>
+    clearCookie(name, '/auth'),
+  );
+}
+
+function signInFailed(options: {
+  request: SignInCallbackRequest;
+  reply: FastifyReply;
+  provider: DashboardSignInProvider;
+  cookies: string[];
+  dashboardUrl: string;
+  pendingToken: string | null;
+}) {
+  // A refusal is the one thing an operator has to see, and this route is quiet
+  // by design, so say which half refused - without the code and without the
+  // state. A missing cookie is the browser's business; a present cookie means
+  // the exchange or the state check itself was refused.
+  serviceLogFor(options.request.log).write({
+    event: 'signin.failed',
+    level: 'warn',
+    provider: options.provider.id,
+    msg: options.pendingToken
+      ? 'dashboard sign-in refused: the code exchange or the state check failed'
+      : 'dashboard sign-in refused: the callback carried no pending sign-in cookie',
+  });
+  return redirectSignInError({
+    reply: options.reply,
+    cookies: options.cookies,
+    dashboardUrl: options.dashboardUrl,
+    code: 'signin_failed',
+  });
+}
+
+function refuseSignInResult(options: {
+  reply: FastifyReply;
+  cookies: string[];
+  dashboardUrl: string;
+  log: LeveledLogger;
+  providerId: string;
+  result: { issuer: string; subject: string };
+  status: 'email_unverified' | 'unprovisioned';
+}) {
+  const message =
+    options.status === 'email_unverified'
+      ? 'dashboard sign-in refused: the provider did not verify an email address'
+      : 'dashboard sign-in refused: the verified identity is not provisioned';
+  return refuseSignIn({
+    reply: options.reply,
+    cookies: options.cookies,
+    dashboardUrl: options.dashboardUrl,
+    log: options.log,
+    providerId: options.providerId,
+    result: options.result,
+    message,
+    code: options.status,
+  });
+}
+
+function finishSignIn(options: {
+  request: SignInCallbackRequest;
+  reply: FastifyReply;
+  cookies: string[];
+  dashboardUrl: string;
+  dashboardOrigin: string | undefined;
+  token: string;
+}) {
+  options.cookies.push(
+    serializeCookie('hb_session', options.token, {
+      path: '/',
+      maxAgeSeconds: sessionTtlMs / 1000,
+      sameSite: sessionCookieSite(
+        options.request.host,
+        options.dashboardOrigin,
+      ),
+    }),
+  );
+  return options.reply
+    .header('set-cookie', options.cookies)
+    .redirect(options.dashboardUrl, 302);
+}
+
+async function handleSignInCallback(
+  context: SignInCallbackContext,
+): Promise<unknown> {
+  const { request, reply, provider, providerSessions, dashboardUrl } = context;
+  const cookies = callbackCookies(provider);
+  const { code, state } = request.query;
+  if (!code || !state) {
+    return redirectSignInError({
+      reply,
+      cookies,
+      dashboardUrl,
+      code: 'invalid_request',
+    });
+  }
+  const pendingToken = readCookieCompat(
+    request.headers.cookie,
+    provider.pendingCookie,
+  );
+  const result = await providerSessions.completeLogin({
+    code,
+    state,
+    pendingToken,
+    redirectUri: provider.redirectUri,
+  });
+  if (!result)
+    return signInFailed({
+      request,
+      reply,
+      provider,
+      cookies,
+      dashboardUrl,
+      pendingToken,
+    });
+  if (result.status !== 'signed_in') {
+    return refuseSignInResult({
+      reply,
+      cookies,
+      dashboardUrl,
+      log: request.log,
+      providerId: provider.id,
+      result,
+      status: result.status,
+    });
+  }
+  return finishSignIn({
+    ...context,
+    cookies,
+    token: result.token,
+  });
+}
+
+// Ratchet baseline: the route table is one pre-existing function; new helpers
+// live outside it. Split only when the route table is reworked.
+// eslint-disable-next-line max-lines-per-function, complexity, sonarjs/cognitive-complexity
 export function createServer({
   store,
   offers,
@@ -260,8 +461,12 @@ export function createServer({
     if (request.url.split('?')[0] !== '/v1/billing/paddle/webhook')
       return payload;
     const chunks: Buffer[] = [];
-    for await (const chunk of payload)
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    for await (const chunk of payload) {
+      const bytes: Buffer = Buffer.isBuffer(chunk)
+        ? chunk
+        : Buffer.from(chunk as Uint8Array);
+      chunks.push(bytes);
+    }
     const rawBody = Buffer.concat(chunks);
     (request as { rawBody?: Buffer }).rawBody = rawBody;
     return Readable.from(rawBody);
@@ -278,14 +483,6 @@ export function createServer({
     request.runId = runId;
     reply.header('x-run-id', runId);
   });
-
-  /** The writer for a line caused by an inbound request: pino adds req_id. */
-  function serviceLogFor(log: LeveledLogger): ServiceLog {
-    return createServiceLog({
-      service: 'creator-api',
-      write: serviceSink(log),
-    });
-  }
 
   function runLogFor(request: CreatorRequest): RunLog {
     return newRunLog(request.runId, request.log);
@@ -318,7 +515,10 @@ export function createServer({
 
   const systemRun = (runId: string): RunLog => newRunLog(runId, app.log);
 
-  app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
+  app.addHook('onRequest', (request, _reply, done) => {
+    httpMetrics.onRequest(request);
+    done();
+  });
   app.addHook('onResponse', async (request, reply) => {
     httpMetrics.onResponse(request, reply);
     const status = reply.statusCode;
@@ -327,7 +527,7 @@ export function createServer({
       level: status >= 500 ? 'error' : 'info',
       run_id: request.runId,
       method: request.method,
-      route: request.routeOptions?.url ?? 'unmatched',
+      route: request.routeOptions.url ?? 'unmatched',
       status,
       duration_ms: Math.round(reply.elapsedTime),
       outcome: status >= 500 ? 'failed' : status >= 400 ? 'refused' : 'ok',
@@ -339,17 +539,23 @@ export function createServer({
   });
   const proxyTrusted = Array.isArray(trustProxy)
     ? trustProxy.length > 0
-    : trustProxy !== false;
+    : trustProxy;
   if (!proxyTrusted) {
     const ignored = metrics.counter(
       forwardedForIgnoredMetric,
       'Requests that carried X-Forwarded-For while no proxy was trusted.',
     );
     let warned = false;
-    app.addHook('onRequest', async (request) => {
-      if (request.headers['x-forwarded-for'] === undefined) return;
+    app.addHook('onRequest', (request, _reply, done) => {
+      if (request.headers['x-forwarded-for'] === undefined) {
+        done();
+        return;
+      }
       ignored.inc();
-      if (warned) return;
+      if (warned) {
+        done();
+        return;
+      }
       warned = true;
       serviceLogFor(request.log).write({
         event: 'forwarded_for.ignored',
@@ -357,15 +563,16 @@ export function createServer({
         metric: forwardedForIgnoredMetric,
         msg: 'X-Forwarded-For arrived with no trusted proxy; the socket address is used. Set TRUST_PROXY to the proxy addresses.',
       });
+      done();
     });
   }
 
-  app.get('/healthz', async () => ({ status: 'ok' }));
+  app.get('/healthz', () => ({ status: 'ok' }));
 
   // Readiness says the process can serve; this says which code is serving. A
   // deploy that "succeeded" against the old container answers readiness too, so
   // the rollout poll compares this to the commit it just shipped.
-  app.get('/version', async () => ({
+  app.get('/version', () => ({
     version: build.version,
     commit: build.commit,
   }));
@@ -429,7 +636,12 @@ export function createServer({
     const origin = request.headers.origin;
     if (
       origin &&
-      isSameOrigin(origin, request.host, dashboardOrigin, buyerOrigin)
+      isSameOrigin({
+        origin,
+        host: request.host,
+        dashboardOrigin,
+        buyerOrigin,
+      })
     )
       return;
     return reply
@@ -470,9 +682,7 @@ export function createServer({
     handles,
     encryption,
     email: email ?? {
-      send: async () => {
-        throw new Error('email delivery is not configured');
-      },
+      send: () => Promise.reject(new Error('email delivery is not configured')),
     },
     alert,
     runFor: systemRun,
@@ -490,6 +700,15 @@ export function createServer({
   const readUseCases = createReadUseCases(reads, encryption);
   const balanceUseCase = createBalanceUseCase(ledger);
   const revocations = createEntitlementRevocationUseCase(ledger);
+  const cookieContext = (
+    reply: FastifyReply,
+    request: CookieRequest,
+  ): PurchaseCookieContext => ({
+    reply,
+    request,
+    dashboardOrigin,
+    buyerOrigin,
+  });
   const signInProviders = auth?.providers ?? [];
   const sessions =
     auth && signInProviders[0]
@@ -500,7 +719,7 @@ export function createServer({
         })
       : null;
 
-  app.get('/auth/providers', async () => ({
+  app.get('/auth/providers', () => ({
     providers: signInProviders.map((provider) => ({
       id: provider.id,
       label: provider.label,
@@ -524,7 +743,7 @@ export function createServer({
           try {
             const { authorizationUrl, pendingToken } =
               await providerSessions.beginLogin(provider.redirectUri);
-            return reply
+            return await reply
               .header(
                 'set-cookie',
                 serializeCookie(provider.pendingCookie, pendingToken, {
@@ -554,89 +773,15 @@ export function createServer({
           // Warn, not info: the request line carries the query string, and the
           // query string carries the authorization code. Nothing below logs it.
           { logLevel: 'warn' },
-          async (request, reply) => {
-            const cookies = cookieNames(provider.pendingCookie).map((name) =>
-              clearCookie(name, '/auth'),
-            );
-            const { code, state } = request.query;
-            if (!code || !state) {
-              reply.header('set-cookie', cookies);
-              return reply.redirect(
-                dashboardErrorUrl(dashboard.dashboardUrl, 'invalid_request'),
-                302,
-              );
-            }
-            const pendingToken = readCookieCompat(
-              request.headers.cookie,
-              provider.pendingCookie,
-            );
-            const result = await providerSessions.completeLogin({
-              code,
-              state,
-              pendingToken,
-              redirectUri: provider.redirectUri,
-            });
-            if (!result) {
-              // A refusal is the one thing an operator has to see, and this
-              // route is quiet by design, so say which half refused - without
-              // the code and without the state. A missing cookie is the
-              // browser's business; a present cookie means the exchange or the
-              // state check itself was refused.
-              serviceLogFor(request.log).write({
-                event: 'signin.failed',
-                level: 'warn',
-                provider: provider.id,
-                msg: pendingToken
-                  ? 'dashboard sign-in refused: the code exchange or the state check failed'
-                  : 'dashboard sign-in refused: the callback carried no pending sign-in cookie',
-              });
-              reply.header('set-cookie', cookies);
-              return reply.redirect(
-                dashboardErrorUrl(dashboard.dashboardUrl, 'signin_failed'),
-                302,
-              );
-            }
-            if (result.status === 'email_unverified') {
-              serviceLogFor(request.log).write({
-                event: 'signin.refused',
-                level: 'warn',
-                issuer: result.issuer,
-                subject: result.subject,
-                provider: provider.id,
-                msg: 'dashboard sign-in refused: the provider did not verify an email address',
-              });
-              reply.header('set-cookie', cookies);
-              return reply.redirect(
-                dashboardErrorUrl(dashboard.dashboardUrl, 'email_unverified'),
-                302,
-              );
-            }
-            if (result.status === 'unprovisioned') {
-              serviceLogFor(request.log).write({
-                event: 'signin.refused',
-                level: 'warn',
-                issuer: result.issuer,
-                subject: result.subject,
-                provider: provider.id,
-                msg: 'dashboard sign-in refused: the verified identity is not provisioned',
-              });
-              reply.header('set-cookie', cookies);
-              return reply.redirect(
-                dashboardErrorUrl(dashboard.dashboardUrl, 'unprovisioned'),
-                302,
-              );
-            }
-            cookies.push(
-              serializeCookie('hb_session', result.token, {
-                path: '/',
-                maxAgeSeconds: sessionTtlMs / 1000,
-                sameSite: sessionCookieSite(request.host, dashboardOrigin),
-              }),
-            );
-            return reply
-              .header('set-cookie', cookies)
-              .redirect(dashboard.dashboardUrl, 302);
-          },
+          async (request, reply) =>
+            handleSignInCallback({
+              request,
+              reply,
+              provider,
+              providerSessions,
+              dashboardUrl: dashboard.dashboardUrl,
+              dashboardOrigin,
+            }),
         );
       };
 
@@ -713,7 +858,9 @@ export function createServer({
   };
   const confirmationTimer = setInterval(() => void sweep(), 30_000);
   confirmationTimer.unref();
-  app.addHook('onClose', async () => clearInterval(confirmationTimer));
+  app.addHook('onClose', () => {
+    clearInterval(confirmationTimer);
+  });
   let servicePlanTimer: NodeJS.Timeout | undefined;
   if (servicePlan) {
     const sweepPlan = async () => {
@@ -728,12 +875,12 @@ export function createServer({
         });
       }
     };
-    app.addHook('onReady', async () => {
+    app.addHook('onReady', () => {
       void sweepPlan();
       servicePlanTimer = setInterval(() => void sweepPlan(), 24 * 60 * 60_000);
       servicePlanTimer.unref();
     });
-    app.addHook('onClose', async () => {
+    app.addHook('onClose', () => {
       if (servicePlanTimer) clearInterval(servicePlanTimer);
     });
   }
@@ -785,7 +932,7 @@ export function createServer({
         creatorId,
         'creator_service',
       );
-      return reply.code(201).send({
+      return await reply.code(201).send({
         token_id: issued.tokenId,
         api_token: issued.apiToken,
       });
@@ -809,7 +956,7 @@ export function createServer({
           'creator_service',
         );
         if (!revoked) return notFound(reply, 'API token');
-        return reply.code(204).send();
+        return await reply.code(204).send();
       } catch (error) {
         return sendError(reply, error);
       }
@@ -906,7 +1053,7 @@ export function createServer({
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
-        return reply.code(201).send(
+        return await reply.code(201).send(
           await commerce.createIntegrationLink(
             {
               project_id: parsed.data.project_id,
@@ -972,7 +1119,7 @@ export function createServer({
           creatorId,
           runLogFor(request),
         );
-        return reply.code(204).send();
+        return await reply.code(204).send();
       } catch (error) {
         return sendError(reply, error);
       }
@@ -1139,7 +1286,7 @@ export function createServer({
     const parsed = createProjectRequest.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
     try {
-      return reply
+      return await reply
         .code(201)
         .send(await offersUseCases.createProject(creatorId, parsed.data));
     } catch (error) {
@@ -1325,7 +1472,7 @@ export function createServer({
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
-      return reply
+      return await reply
         .code(201)
         .send(
           await offersUseCases.createProjectService(
@@ -1403,7 +1550,7 @@ export function createServer({
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
-      return reply
+      return await reply
         .code(201)
         .send(
           await offersUseCases.createPlan(
@@ -1473,7 +1620,7 @@ export function createServer({
         return notFound(reply, 'project');
       if (request.params.name.length > 200) return invalid(reply);
       try {
-        return reply
+        return await reply
           .code(201)
           .send(
             await offersUseCases.addPlanVersion(
@@ -1577,7 +1724,7 @@ export function createServer({
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
-      return reply
+      return await reply
         .code(201)
         .send(
           await offersUseCases.createOffer(
@@ -1602,7 +1749,7 @@ export function createServer({
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
-      return reply
+      return await reply
         .code(201)
         .send(
           await offersUseCases.createItem(
@@ -1807,7 +1954,7 @@ export function createServer({
     const parsed = createCouponRequest.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
     try {
-      return reply
+      return await reply
         .code(201)
         .send(await offersUseCases.createCoupon(creatorId, parsed.data));
     } catch (error) {
@@ -1939,7 +2086,7 @@ export function createServer({
           },
           runLogFor(request),
         );
-        return reply.code(200).send(result);
+        return await reply.code(200).send(result);
       } catch (error) {
         return sendError(reply, error);
       }
@@ -2021,7 +2168,7 @@ export function createServer({
           creatorId,
         );
         if (!revealed) return notFound(reply, 'claim');
-        return reply.header('cache-control', 'no-store').send(revealed);
+        return await reply.header('cache-control', 'no-store').send(revealed);
       } catch (error) {
         return sendError(reply, error);
       }
@@ -2076,7 +2223,7 @@ export function createServer({
         actorId: creatorId,
         endpointUrl: parsed.data.endpoint_url,
       });
-      return reply.code(201).send({
+      return await reply.code(201).send({
         connection_id: saved.id,
         service_secret: saved.serviceSecret,
       });
@@ -2319,7 +2466,9 @@ export function createServer({
 
   if (operatorToken) {
     app.register(
-      async (operator) => {
+      // Ratchet baseline: pre-existing operator route table.
+      // eslint-disable-next-line max-lines-per-function
+      (operator, _opts, done) => {
         operator.addHook('onRequest', async (request, reply) => {
           if (!operatorAuthorized(request.headers.authorization, operatorToken))
             return unauthorized(reply, 'operator token');
@@ -2335,7 +2484,7 @@ export function createServer({
               operatorId,
               parsed.data.email,
             );
-            return reply.code(201).send({
+            return await reply.code(201).send({
               creator_id: created.creatorId,
               user_id: created.userId,
               api_token: created.apiToken,
@@ -2358,7 +2507,7 @@ export function createServer({
                 parsed.data.email,
                 operatorId,
               );
-              return reply.code(204).send();
+              return await reply.code(204).send();
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2375,7 +2524,7 @@ export function createServer({
                 request.params.creatorId,
                 operatorId,
               );
-              return reply.code(201).send({
+              return await reply.code(201).send({
                 token_id: issued.tokenId,
                 api_token: issued.apiToken,
               });
@@ -2410,7 +2559,9 @@ export function createServer({
                 bearerToken: parsed.data.bearer_token,
                 actorId: operatorId,
               });
-              return reply.code(201).send({ connection_id: connectionId });
+              return await reply
+                .code(201)
+                .send({ connection_id: connectionId });
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2432,7 +2583,7 @@ export function createServer({
                 operatorId,
               );
               if (!revoked) return notFound(reply, 'API token');
-              return reply.code(204).send();
+              return await reply.code(204).send();
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2449,7 +2600,7 @@ export function createServer({
                 request.params.entitlementId,
                 operatorId,
               );
-              return reply.code(204).send();
+              return await reply.code(204).send();
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2479,7 +2630,7 @@ export function createServer({
                 actorId: operatorId,
                 reason: parsed.data.reason,
               });
-              return reply
+              return await reply
                 .code(201)
                 .send({ purchase_handle: issued.purchase_handle });
             } catch (error) {
@@ -2487,6 +2638,7 @@ export function createServer({
             }
           },
         );
+        done();
       },
       { prefix: '/v1/operator' },
     );
@@ -2505,13 +2657,10 @@ export function createServer({
     try {
       const checkout = await commerce.checkout(parsed.data, runLogFor(request));
       setPurchaseHandleCookie(
-        reply,
-        request,
+        cookieContext(reply, request),
         checkout.purchase_handle,
-        dashboardOrigin,
-        buyerOrigin,
       );
-      return reply.send({
+      return await reply.send({
         order_id: checkout.order_id,
         checkout_url: checkout.checkout_url,
       });
@@ -2608,13 +2757,10 @@ export function createServer({
         );
         if (result.purchase_handle)
           setPurchaseHandleCookie(
-            reply,
-            request,
+            cookieContext(reply, request),
             result.purchase_handle,
-            dashboardOrigin,
-            buyerOrigin,
           );
-        return reply.send({
+        return await reply.send({
           entitlement_id: result.entitlement_id,
           access_secret: result.access_secret,
           expires_at: result.expires_at,
@@ -2643,13 +2789,10 @@ export function createServer({
         );
         if (result.purchase_handle)
           setPurchaseHandleCookie(
-            reply,
-            request,
+            cookieContext(reply, request),
             result.purchase_handle,
-            dashboardOrigin,
-            buyerOrigin,
           );
-        return reply.send({ claim_code: result.claim_code });
+        return await reply.send({ claim_code: result.claim_code });
       } catch {
         return ticketRefused(reply);
       }
@@ -2684,13 +2827,10 @@ export function createServer({
       );
       if (result.purchase_handle)
         setPurchaseHandleCookie(
-          reply,
-          request,
+          cookieContext(reply, request),
           result.purchase_handle,
-          dashboardOrigin,
-          buyerOrigin,
         );
-      return reply.send({
+      return await reply.send({
         entitlement_id: result.entitlement_id,
         access_secret: result.access_secret,
         expires_at: result.expires_at,
@@ -2743,13 +2883,10 @@ export function createServer({
         parsed.data.order_id,
       );
       setPurchaseHandleCookie(
-        reply,
-        request,
+        cookieContext(reply, request),
         issued.purchase_handle,
-        dashboardOrigin,
-        buyerOrigin,
       );
-      return reply.send({ received: true });
+      return await reply.send({ received: true });
     } catch (error) {
       return sendError(reply, error);
     }
@@ -2757,80 +2894,14 @@ export function createServer({
 
   app.get<{ Querystring: { order_id?: string } }>(
     '/v1/public/purchase',
-    async (request, reply) => {
-      const handles = purchaseHandlesFrom(request.headers.cookie);
-      const requestedOrderId =
-        typeof request.query.order_id === 'string' &&
-        request.query.order_id.trim() !== ''
-          ? request.query.order_id.trim()
-          : null;
-      const authorization = request.headers.authorization;
-      const headerHandle = bearer(authorization);
-      if (authorization && !headerHandle) return notFound(reply, 'purchase');
-      if (headerHandle && handles.length > 0 && !handles.includes(headerHandle))
-        return notFound(reply, 'purchase');
-      try {
-        if (headerHandle) {
-          const status = await commerce.purchaseStatus(headerHandle);
-          if (
-            !status ||
-            (requestedOrderId !== null && status.order_id !== requestedOrderId)
-          )
-            return notFound(reply, 'purchase');
-          migrateLegacyPurchaseCookie(
-            reply,
-            request,
-            handles,
-            dashboardOrigin,
-            buyerOrigin,
-          );
-          return status;
-        }
-        if (handles.length === 0) {
-          if (hasPurchaseCookie(request.headers.cookie))
-            clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
-          return notFound(reply, 'purchase');
-        }
-        if (requestedOrderId !== null) {
-          let anyResolved = false;
-          for (const handle of handles) {
-            const status = await commerce.purchaseStatus(handle);
-            if (status) anyResolved = true;
-            if (status?.order_id === requestedOrderId) {
-              migrateLegacyPurchaseCookie(
-                reply,
-                request,
-                handles,
-                dashboardOrigin,
-                buyerOrigin,
-              );
-              return status;
-            }
-          }
-          if (!anyResolved && hasPurchaseCookie(request.headers.cookie))
-            clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
-          return notFound(reply, 'purchase');
-        }
-        for (const handle of handles) {
-          const status = await commerce.purchaseStatus(handle);
-          if (status) {
-            migrateLegacyPurchaseCookie(
-              reply,
-              request,
-              handles,
-              dashboardOrigin,
-              buyerOrigin,
-            );
-            return status;
-          }
-        }
-        if (hasPurchaseCookie(request.headers.cookie))
-          clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
-        return notFound(reply, 'purchase');
-      } catch (error) {
-        return sendError(reply, error);
-      }
-    },
+    async (request, reply) =>
+      handlePurchaseLookup({
+        commerce,
+        reply,
+        request,
+        dashboardOrigin,
+        buyerOrigin,
+      }),
   );
 
   app.get('/v1/public/purchases', async (request, reply) => {
@@ -2857,15 +2928,9 @@ export function createServer({
       return sendError(reply, error);
     }
     if (purchases.length === 0 && hasPurchaseCookie(request.headers.cookie))
-      clearPurchaseCookies(reply, request, dashboardOrigin, buyerOrigin);
+      clearPurchaseCookies(cookieContext(reply, request));
     else if (purchases.length > 0)
-      migrateLegacyPurchaseCookie(
-        reply,
-        request,
-        handles,
-        dashboardOrigin,
-        buyerOrigin,
-      );
+      migrateLegacyPurchaseCookie(cookieContext(reply, request), handles);
     return reply.send({ purchases });
   });
 
@@ -3017,21 +3082,25 @@ function legacyPurchaseCookieClears(
   return clears;
 }
 
+type PurchaseCookieContext = {
+  reply: FastifyReply;
+  request: CookieRequest;
+  dashboardOrigin: string | undefined;
+  buyerOrigin: string | undefined;
+};
+
 function setPurchaseHandleCookie(
-  reply: FastifyReply,
-  request: CookieRequest,
+  context: PurchaseCookieContext,
   handle: string,
-  dashboardOrigin: string | undefined,
-  buyerOrigin: string | undefined,
 ): void {
   const attributes = purchaseCookieAttributes(
-    request,
-    dashboardOrigin,
-    buyerOrigin,
+    context.request,
+    context.dashboardOrigin,
+    context.buyerOrigin,
   );
-  const cookieHeader = headerValue(request.headers, 'cookie');
+  const cookieHeader = headerValue(context.request.headers, 'cookie');
   const handles = addPurchaseHandle(purchaseHandlesFrom(cookieHeader), handle);
-  reply.header('set-cookie', [
+  context.reply.header('set-cookie', [
     serializeCookie(
       purchaseCookieName,
       encodePurchaseHandles(handles),
@@ -3042,20 +3111,17 @@ function setPurchaseHandleCookie(
 }
 
 function migrateLegacyPurchaseCookie(
-  reply: FastifyReply,
-  request: CookieRequest,
+  context: PurchaseCookieContext,
   handles: string[],
-  dashboardOrigin: string | undefined,
-  buyerOrigin: string | undefined,
 ): void {
-  const cookieHeader = headerValue(request.headers, 'cookie');
+  const cookieHeader = headerValue(context.request.headers, 'cookie');
   if (!hasPurchaseCookieToMigrate(cookieHeader) || handles.length === 0) return;
   const attributes = purchaseCookieAttributes(
-    request,
-    dashboardOrigin,
-    buyerOrigin,
+    context.request,
+    context.dashboardOrigin,
+    context.buyerOrigin,
   );
-  reply.header('set-cookie', [
+  context.reply.header('set-cookie', [
     serializeCookie(
       purchaseCookieName,
       encodePurchaseHandles(handles),
@@ -3065,24 +3131,129 @@ function migrateLegacyPurchaseCookie(
   ]);
 }
 
-function clearPurchaseCookies(
-  reply: FastifyReply,
-  request: CookieRequest,
-  dashboardOrigin: string | undefined,
-  buyerOrigin: string | undefined,
-): void {
+function clearPurchaseCookies(context: PurchaseCookieContext): void {
   const attributes = purchaseCookieAttributes(
-    request,
-    dashboardOrigin,
-    buyerOrigin,
+    context.request,
+    context.dashboardOrigin,
+    context.buyerOrigin,
   );
-  reply.header(
+  context.reply.header(
     'set-cookie',
     purchaseCookieNames().flatMap((name) => [
       clearCookie(name, purchaseCookiePath, attributes),
       clearCookie(name, legacyPurchaseCookiePath, attributes),
     ]),
   );
+}
+
+type CommerceUseCases = ReturnType<typeof createCommerceUseCases>;
+
+type PurchaseLookupRequest = CookieRequest & {
+  query: { order_id?: string };
+};
+
+type PurchaseLookup = {
+  commerce: CommerceUseCases;
+  reply: FastifyReply;
+  request: PurchaseLookupRequest;
+  dashboardOrigin: string | undefined;
+  buyerOrigin: string | undefined;
+};
+
+function queryOrderId(query: { order_id?: string }): string | null {
+  const raw = query.order_id;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function clearStalePurchaseCookies(context: PurchaseCookieContext): void {
+  if (hasPurchaseCookie(headerValue(context.request.headers, 'cookie')))
+    clearPurchaseCookies(context);
+}
+
+async function lookupByHeader(
+  options: PurchaseLookup & {
+    handles: string[];
+    headerHandle: string;
+    requestedOrderId: string | null;
+  },
+): Promise<unknown> {
+  const status = await options.commerce.purchaseStatus(options.headerHandle);
+  if (
+    !status ||
+    (options.requestedOrderId !== null &&
+      status.order_id !== options.requestedOrderId)
+  )
+    return notFound(options.reply, 'purchase');
+  migrateLegacyPurchaseCookie(options, options.handles);
+  return status;
+}
+
+async function lookupRequestedOrder(
+  options: PurchaseLookup & {
+    handles: string[];
+    requestedOrderId: string;
+  },
+): Promise<unknown> {
+  let anyResolved = false;
+  for (const handle of options.handles) {
+    const status = await options.commerce.purchaseStatus(handle);
+    if (status) anyResolved = true;
+    if (status?.order_id === options.requestedOrderId) {
+      migrateLegacyPurchaseCookie(options, options.handles);
+      return status;
+    }
+  }
+  if (!anyResolved) clearStalePurchaseCookies(options);
+  return notFound(options.reply, 'purchase');
+}
+
+async function lookupAnyPurchase(
+  options: PurchaseLookup & { handles: string[] },
+): Promise<unknown> {
+  for (const handle of options.handles) {
+    const status = await options.commerce.purchaseStatus(handle);
+    if (status) {
+      migrateLegacyPurchaseCookie(options, options.handles);
+      return status;
+    }
+  }
+  clearStalePurchaseCookies(options);
+  return notFound(options.reply, 'purchase');
+}
+
+async function handlePurchaseLookup(lookup: PurchaseLookup): Promise<unknown> {
+  const cookieHeader = headerValue(lookup.request.headers, 'cookie');
+  const handles = purchaseHandlesFrom(cookieHeader);
+  const requestedOrderId = queryOrderId(lookup.request.query);
+  const authorization = headerValue(lookup.request.headers, 'authorization');
+  const headerHandle = bearer(authorization);
+  if (authorization && !headerHandle) return notFound(lookup.reply, 'purchase');
+  if (headerHandle && handles.length > 0 && !handles.includes(headerHandle))
+    return notFound(lookup.reply, 'purchase');
+  try {
+    if (headerHandle)
+      return await lookupByHeader({
+        ...lookup,
+        handles,
+        headerHandle,
+        requestedOrderId,
+      });
+    if (handles.length === 0) {
+      clearStalePurchaseCookies(lookup);
+      return notFound(lookup.reply, 'purchase');
+    }
+    if (requestedOrderId !== null)
+      return await lookupRequestedOrder({
+        ...lookup,
+        handles,
+        requestedOrderId,
+      });
+    return await lookupAnyPurchase({ ...lookup, handles });
+  } catch (error) {
+    return sendError(lookup.reply, error);
+  }
 }
 
 function isHttpsOrigin(origin: string | undefined): boolean {
@@ -3139,16 +3310,18 @@ function isStatefulApiPath(url: string): boolean {
   return path.startsWith('/v1/') || path.startsWith('/auth/');
 }
 
-function isSameOrigin(
-  origin: string,
-  host: string,
-  dashboardOrigin: string | undefined,
-  buyerOrigin: string | undefined,
-): boolean {
-  if (dashboardOrigin && origin === dashboardOrigin) return true;
-  if (buyerOrigin && origin === buyerOrigin) return true;
+function isSameOrigin(options: {
+  origin: string;
+  host: string;
+  dashboardOrigin: string | undefined;
+  buyerOrigin: string | undefined;
+}): boolean {
+  if (options.dashboardOrigin && options.origin === options.dashboardOrigin)
+    return true;
+  if (options.buyerOrigin && options.origin === options.buyerOrigin)
+    return true;
   try {
-    return new URL(origin).host === host;
+    return new URL(options.origin).host === options.host;
   } catch {
     return false;
   }
@@ -3207,89 +3380,133 @@ function integrationRefused(reply: {
     .send({ code: 'not_found', message: 'integration link not found' });
 }
 
-function sendError(
-  reply: { code: (status: number) => { send: (body: object) => unknown } },
+type ErrorReply = {
+  code: (status: number) => { send: (body: object) => unknown };
+};
+
+type ErrorReplyResult = { value: unknown } | null;
+
+function sendConnectionError(
+  reply: ErrorReply,
   error: unknown,
-) {
+): ErrorReplyResult {
   if (error instanceof ConnectionInputError)
-    return reply
-      .code(400)
-      .send({ code: 'invalid_request', message: error.message });
-  if (error instanceof ConnectionExistsError)
-    return reply.code(409).send({
-      code: 'conflict',
-      message: error.message,
-      connection_id: error.connectionId,
-    });
-  if (error instanceof CreatorEndpointNotFoundError)
-    return notFound(reply, 'creator endpoint');
-  if (error instanceof CreatorEndpointUnreachableError)
-    return reply.code(422).send({
-      code: 'endpoint_unreachable',
-      message: error.message,
-    });
-  if (error instanceof CreatorServiceSecretRejectedError)
-    return reply.code(422).send({
-      code: 'service_secret_rejected',
-      message: error.message,
-    });
-  if (error instanceof CreatorEndpointInUseError)
-    return reply.code(409).send({
-      code: 'conflict',
-      message: error.message,
-      item_slugs: [...error.itemSlugs],
-    });
-  if (error instanceof PlanInUseError)
-    return reply.code(409).send({
-      code: 'conflict',
-      message: error.message,
-      item_slugs: [...error.itemSlugs],
-    });
-  if (error instanceof LedgerError) {
-    const status = {
-      not_found: 404,
-      invalid_request: 400,
-      conflict: 409,
-      forbidden: 403,
-      misconfigured: 500,
-    }[error.code];
-    return reply
-      .code(status)
-      .send({ code: error.code, message: error.message });
-  }
-  if (error instanceof CommerceError) {
-    const status = {
-      not_found: 404,
-      invalid_request: 400,
-      conflict: 409,
-      forbidden: 400,
-      unavailable: 503,
-      rate_limited: 429,
-      locked: 429,
-      project_archived: 409,
-      project_restricted: 409,
-      project_sandbox: 409,
-      payment_path_missing: 409,
-      plan_unpaid: 409,
-      over_live_slots: 409,
-      offer_draft: 409,
-      offer_archived: 409,
-      sandbox_limit: 409,
-      no_live_slot: 409,
-      service_plan_restricted: 409,
-      misconfigured: 500,
-    }[error.code];
-    const body: Record<string, unknown> = {
-      code: error.code,
-      message: error.message,
+    return {
+      value: reply
+        .code(400)
+        .send({ code: 'invalid_request', message: error.message }),
     };
-    if (error.fixUrl !== undefined) {
-      body.reason_code = error.code;
-      body.reason = error.message;
-      body.fix_url = error.fixUrl;
-    }
-    return reply.code(status).send(body);
+  if (error instanceof ConnectionExistsError)
+    return {
+      value: reply.code(409).send({
+        code: 'conflict',
+        message: error.message,
+        connection_id: error.connectionId,
+      }),
+    };
+  return null;
+}
+
+function sendEndpointError(
+  reply: ErrorReply,
+  error: unknown,
+): ErrorReplyResult {
+  if (error instanceof CreatorEndpointNotFoundError)
+    return { value: notFound(reply, 'creator endpoint') };
+  if (error instanceof CreatorEndpointUnreachableError)
+    return {
+      value: reply.code(422).send({
+        code: 'endpoint_unreachable',
+        message: error.message,
+      }),
+    };
+  if (error instanceof CreatorServiceSecretRejectedError)
+    return {
+      value: reply.code(422).send({
+        code: 'service_secret_rejected',
+        message: error.message,
+      }),
+    };
+  if (error instanceof CreatorEndpointInUseError)
+    return {
+      value: reply.code(409).send({
+        code: 'conflict',
+        message: error.message,
+        item_slugs: [...error.itemSlugs],
+      }),
+    };
+  if (error instanceof PlanInUseError)
+    return {
+      value: reply.code(409).send({
+        code: 'conflict',
+        message: error.message,
+        item_slugs: [...error.itemSlugs],
+      }),
+    };
+  return null;
+}
+
+function sendLedgerError(reply: ErrorReply, error: unknown): ErrorReplyResult {
+  if (!(error instanceof LedgerError)) return null;
+  const status = {
+    not_found: 404,
+    invalid_request: 400,
+    conflict: 409,
+    forbidden: 403,
+    misconfigured: 500,
+  }[error.code];
+  return {
+    value: reply
+      .code(status)
+      .send({ code: error.code, message: error.message }),
+  };
+}
+
+function sendCommerceError(
+  reply: ErrorReply,
+  error: unknown,
+): ErrorReplyResult {
+  if (!(error instanceof CommerceError)) return null;
+  const status = {
+    not_found: 404,
+    invalid_request: 400,
+    conflict: 409,
+    forbidden: 400,
+    unavailable: 503,
+    rate_limited: 429,
+    locked: 429,
+    project_archived: 409,
+    project_restricted: 409,
+    project_sandbox: 409,
+    payment_path_missing: 409,
+    plan_unpaid: 409,
+    over_live_slots: 409,
+    offer_draft: 409,
+    offer_archived: 409,
+    sandbox_limit: 409,
+    no_live_slot: 409,
+    service_plan_restricted: 409,
+    misconfigured: 500,
+  }[error.code];
+  const body: Record<string, unknown> = {
+    code: error.code,
+    message: error.message,
+  };
+  if (error.fixUrl !== undefined) {
+    body.reason_code = error.code;
+    body.reason = error.message;
+    body.fix_url = error.fixUrl;
   }
+  return { value: reply.code(status).send(body) };
+}
+
+function sendError(reply: ErrorReply, error: unknown) {
+  const handled =
+    sendConnectionError(reply, error) ??
+    sendEndpointError(reply, error) ??
+    sendLedgerError(reply, error) ??
+    sendCommerceError(reply, error);
+  if (handled) return handled.value;
   return reply
     .code(503)
     .send({ code: 'unavailable', message: 'Service unavailable' });

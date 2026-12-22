@@ -505,11 +505,11 @@ suite('creator-api combined offer integration', () => {
       validity_seconds: 86_400,
       operations: { call: 3 },
     };
-    const refusedRequests: Array<{
+    const refusedRequests: {
       method: string;
       path: string;
       body?: unknown;
-    }> = [
+    }[] = [
       {
         method: 'PUT',
         path: `/v1/projects/${projectId}/config/live`,
@@ -949,7 +949,7 @@ suite('creator-api combined offer integration', () => {
     const plans = await request('GET', `/v1/plans?project_id=${projectId}`);
     expect(plans.status).toBe(200);
     expect(
-      (plans.body as Array<{ name: string }>).map((plan) => plan.name).sort(),
+      (plans.body as { name: string }[]).map((plan) => plan.name).sort(),
     ).toEqual(['growth', 'starter']);
   });
 
