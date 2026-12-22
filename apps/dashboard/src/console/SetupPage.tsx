@@ -430,7 +430,16 @@ function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
     );
   }
 
-  const tokens = remote.data!.api_tokens;
+  if (!remote.data) {
+    return (
+      <>
+        {header}
+        <LoadingNote what="API tokens" layout="rows" rows={4} />
+      </>
+    );
+  }
+
+  const tokens = remote.data.api_tokens;
 
   async function revokeToken() {
     if (!revoke) return;
@@ -509,7 +518,7 @@ function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
               type="button"
               className="lnk"
               onClick={() => {
-                void navigator.clipboard?.writeText('hummingbird_api_token=');
+                void navigator.clipboard.writeText('hummingbird_api_token=');
               }}
             >
               Copy env line
@@ -627,7 +636,7 @@ function IssueTokenSheet({
                     type="button"
                     className="lnk"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(secret);
+                      void navigator.clipboard.writeText(secret);
                     }}
                   >
                     Copy
@@ -636,7 +645,7 @@ function IssueTokenSheet({
                     type="button"
                     className="lnk"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(
+                      void navigator.clipboard.writeText(
                         `hummingbird_api_token=${secret}`,
                       );
                     }}
@@ -911,7 +920,7 @@ function ProjectModeSection({
               </>
             )}
           </p>
-          {paused && !onSale.on_sale ? (
+          {paused ? (
             <p className="paused-notice" role="status" data-paused-notice>
               Selling is paused — {onSale.reason}
             </p>

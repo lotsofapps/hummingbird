@@ -1677,7 +1677,9 @@ describe('dashboard visual', () => {
           expect(
             await loading.page
               .locator('.f-body > *')
-              .evaluateAll((nodes) => nodes.map((node) => node.className)),
+              .evaluateAll((nodes) =>
+                nodes.map((node) => node.getAttribute('class')),
+              ),
             `${width}px loading: rail sits beside main`,
           ).toEqual(['f-rail', 'f-main']);
           const rail = loading.page.locator('.f-rail');

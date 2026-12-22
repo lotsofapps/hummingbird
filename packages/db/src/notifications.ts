@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { CreatorSettingsStore } from '@hummingbird/application/notifications';
 import { CommerceError } from '@hummingbird/domain/errors';
+import { oneRow } from './rows.js';
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -41,7 +42,7 @@ export class PostgresCreatorSettingsStore implements CreatorSettingsStore {
       if (current.rowCount === 0)
         throw new CommerceError('not_found', 'creator not found');
       const before = {
-        configured: current.rows[0]!.notification_email_ciphertext !== null,
+        configured: oneRow(current.rows).notification_email_ciphertext !== null,
       };
       const after = { configured: input.ciphertext !== null };
       await client.query(

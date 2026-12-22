@@ -6,7 +6,7 @@ export type ServicePlanTier = 'free' | PaidServicePlanTier;
 
 const planSelectionFields = {
   tier: z.enum(paidServicePlanTiers),
-  studio_extra_blocks: z.number().int().min(0).safe().optional(),
+  studio_extra_blocks: z.number().int().min(0).optional(),
 };
 
 function validatePlanSelection(

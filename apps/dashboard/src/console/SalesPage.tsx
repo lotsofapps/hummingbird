@@ -3,7 +3,7 @@ import {
   useEffect,
   useMemo,
   useState,
-  type FormEvent,
+  type SyntheticEvent,
   type ReactNode,
 } from 'react';
 import type {
@@ -173,7 +173,7 @@ function MintSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  async function mint(event: FormEvent) {
+  async function mint(event: SyntheticEvent) {
     event.preventDefault();
     if (!itemId || busy) return;
     setBusy(true);
@@ -207,7 +207,7 @@ function MintSheet({
       meta="the buyer paid you elsewhere"
       onClose={onClose}
     >
-      <form className="sect first" onSubmit={mint}>
+      <form className="sect first" onSubmit={(event) => void mint(event)}>
         <div className="k">
           Payment
           <QuietHelp label="Payment" title="Payment">
@@ -345,7 +345,7 @@ function SalePane({
             : 'Payment'}
       </div>
       <div className="pkey">
-        {reveal
+        {reveal !== null && reveal !== ''
           ? reveal
           : claim
             ? `${shortId(claim.id).toUpperCase().slice(0, 4)}-${shortId(
@@ -576,7 +576,7 @@ export function SalesPage({
         if (active && config.buyer_url)
           setBuyerOrigin(config.buyer_url.replace(/\/+$/, ''));
       })
-      .catch(() => {});
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -645,6 +645,9 @@ export function SalesPage({
     return `${order.id} ${order.slug} ${buyer}`.toLowerCase().includes(needle);
   });
 
+  const historyOrder = historyId
+    ? orders.find((order) => order.id === historyId)
+    : undefined;
   const firstRun = (() => {
     if (allOrders.length > 0) return null;
     if (!data) return null;
@@ -656,7 +659,8 @@ export function SalesPage({
         link: '/setup/your-service',
         label: 'Open Your service',
       };
-    if (data.items.length === 0)
+    const firstItem = data.items[0];
+    if (!firstItem)
       return {
         step: 4,
         title: 'Create your first offer',
@@ -668,7 +672,7 @@ export function SalesPage({
       step: 4,
       title: 'Share your first buy link',
       body: 'Your offer is ready. Send the buy link to a buyer; the first sale will appear here.',
-      link: `/offers/${encodeURIComponent(data.items[0]!.id)}`,
+      link: `/offers/${encodeURIComponent(firstItem.id)}`,
       label: 'Open the offer',
     };
   })();
@@ -912,10 +916,10 @@ export function SalesPage({
         </a>
       </div>
 
-      {historyId && data ? (
+      {historyOrder ? (
         <HistorySheet
           projectId={project.id}
-          order={orders.find((order) => order.id === historyId)!}
+          order={historyOrder}
           onClose={() => setHistoryId(null)}
         />
       ) : null}

@@ -260,8 +260,12 @@ export function createServer({
     if (request.url.split('?')[0] !== '/v1/billing/paddle/webhook')
       return payload;
     const chunks: Buffer[] = [];
-    for await (const chunk of payload)
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    for await (const chunk of payload) {
+      const bytes: Buffer = Buffer.isBuffer(chunk)
+        ? chunk
+        : Buffer.from(chunk as Uint8Array);
+      chunks.push(bytes);
+    }
     const rawBody = Buffer.concat(chunks);
     (request as { rawBody?: Buffer }).rawBody = rawBody;
     return Readable.from(rawBody);
@@ -318,7 +322,10 @@ export function createServer({
 
   const systemRun = (runId: string): RunLog => newRunLog(runId, app.log);
 
-  app.addHook('onRequest', async (request) => httpMetrics.onRequest(request));
+  app.addHook('onRequest', (request, _reply, done) => {
+    httpMetrics.onRequest(request);
+    done();
+  });
   app.addHook('onResponse', async (request, reply) => {
     httpMetrics.onResponse(request, reply);
     const status = reply.statusCode;
@@ -327,7 +334,7 @@ export function createServer({
       level: status >= 500 ? 'error' : 'info',
       run_id: request.runId,
       method: request.method,
-      route: request.routeOptions?.url ?? 'unmatched',
+      route: request.routeOptions.url ?? 'unmatched',
       status,
       duration_ms: Math.round(reply.elapsedTime),
       outcome: status >= 500 ? 'failed' : status >= 400 ? 'refused' : 'ok',
@@ -339,17 +346,23 @@ export function createServer({
   });
   const proxyTrusted = Array.isArray(trustProxy)
     ? trustProxy.length > 0
-    : trustProxy !== false;
+    : trustProxy;
   if (!proxyTrusted) {
     const ignored = metrics.counter(
       forwardedForIgnoredMetric,
       'Requests that carried X-Forwarded-For while no proxy was trusted.',
     );
     let warned = false;
-    app.addHook('onRequest', async (request) => {
-      if (request.headers['x-forwarded-for'] === undefined) return;
+    app.addHook('onRequest', (request, _reply, done) => {
+      if (request.headers['x-forwarded-for'] === undefined) {
+        done();
+        return;
+      }
       ignored.inc();
-      if (warned) return;
+      if (warned) {
+        done();
+        return;
+      }
       warned = true;
       serviceLogFor(request.log).write({
         event: 'forwarded_for.ignored',
@@ -357,15 +370,16 @@ export function createServer({
         metric: forwardedForIgnoredMetric,
         msg: 'X-Forwarded-For arrived with no trusted proxy; the socket address is used. Set TRUST_PROXY to the proxy addresses.',
       });
+      done();
     });
   }
 
-  app.get('/healthz', async () => ({ status: 'ok' }));
+  app.get('/healthz', () => ({ status: 'ok' }));
 
   // Readiness says the process can serve; this says which code is serving. A
   // deploy that "succeeded" against the old container answers readiness too, so
   // the rollout poll compares this to the commit it just shipped.
-  app.get('/version', async () => ({
+  app.get('/version', () => ({
     version: build.version,
     commit: build.commit,
   }));
@@ -470,9 +484,7 @@ export function createServer({
     handles,
     encryption,
     email: email ?? {
-      send: async () => {
-        throw new Error('email delivery is not configured');
-      },
+      send: () => Promise.reject(new Error('email delivery is not configured')),
     },
     alert,
     runFor: systemRun,
@@ -500,7 +512,7 @@ export function createServer({
         })
       : null;
 
-  app.get('/auth/providers', async () => ({
+  app.get('/auth/providers', () => ({
     providers: signInProviders.map((provider) => ({
       id: provider.id,
       label: provider.label,
@@ -524,7 +536,7 @@ export function createServer({
           try {
             const { authorizationUrl, pendingToken } =
               await providerSessions.beginLogin(provider.redirectUri);
-            return reply
+            return await reply
               .header(
                 'set-cookie',
                 serializeCookie(provider.pendingCookie, pendingToken, {
@@ -713,7 +725,9 @@ export function createServer({
   };
   const confirmationTimer = setInterval(() => void sweep(), 30_000);
   confirmationTimer.unref();
-  app.addHook('onClose', async () => clearInterval(confirmationTimer));
+  app.addHook('onClose', () => {
+    clearInterval(confirmationTimer);
+  });
   let servicePlanTimer: NodeJS.Timeout | undefined;
   if (servicePlan) {
     const sweepPlan = async () => {
@@ -728,12 +742,12 @@ export function createServer({
         });
       }
     };
-    app.addHook('onReady', async () => {
+    app.addHook('onReady', () => {
       void sweepPlan();
       servicePlanTimer = setInterval(() => void sweepPlan(), 24 * 60 * 60_000);
       servicePlanTimer.unref();
     });
-    app.addHook('onClose', async () => {
+    app.addHook('onClose', () => {
       if (servicePlanTimer) clearInterval(servicePlanTimer);
     });
   }
@@ -785,7 +799,7 @@ export function createServer({
         creatorId,
         'creator_service',
       );
-      return reply.code(201).send({
+      return await reply.code(201).send({
         token_id: issued.tokenId,
         api_token: issued.apiToken,
       });
@@ -809,7 +823,7 @@ export function createServer({
           'creator_service',
         );
         if (!revoked) return notFound(reply, 'API token');
-        return reply.code(204).send();
+        return await reply.code(204).send();
       } catch (error) {
         return sendError(reply, error);
       }
@@ -906,7 +920,7 @@ export function createServer({
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
-        return reply.code(201).send(
+        return await reply.code(201).send(
           await commerce.createIntegrationLink(
             {
               project_id: parsed.data.project_id,
@@ -972,7 +986,7 @@ export function createServer({
           creatorId,
           runLogFor(request),
         );
-        return reply.code(204).send();
+        return await reply.code(204).send();
       } catch (error) {
         return sendError(reply, error);
       }
@@ -1139,7 +1153,7 @@ export function createServer({
     const parsed = createProjectRequest.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
     try {
-      return reply
+      return await reply
         .code(201)
         .send(await offersUseCases.createProject(creatorId, parsed.data));
     } catch (error) {
@@ -1325,7 +1339,7 @@ export function createServer({
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
-      return reply
+      return await reply
         .code(201)
         .send(
           await offersUseCases.createProjectService(
@@ -1403,7 +1417,7 @@ export function createServer({
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
-      return reply
+      return await reply
         .code(201)
         .send(
           await offersUseCases.createPlan(
@@ -1473,7 +1487,7 @@ export function createServer({
         return notFound(reply, 'project');
       if (request.params.name.length > 200) return invalid(reply);
       try {
-        return reply
+        return await reply
           .code(201)
           .send(
             await offersUseCases.addPlanVersion(
@@ -1577,7 +1591,7 @@ export function createServer({
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
-      return reply
+      return await reply
         .code(201)
         .send(
           await offersUseCases.createOffer(
@@ -1602,7 +1616,7 @@ export function createServer({
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
-      return reply
+      return await reply
         .code(201)
         .send(
           await offersUseCases.createItem(
@@ -1807,7 +1821,7 @@ export function createServer({
     const parsed = createCouponRequest.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
     try {
-      return reply
+      return await reply
         .code(201)
         .send(await offersUseCases.createCoupon(creatorId, parsed.data));
     } catch (error) {
@@ -1939,7 +1953,7 @@ export function createServer({
           },
           runLogFor(request),
         );
-        return reply.code(200).send(result);
+        return await reply.code(200).send(result);
       } catch (error) {
         return sendError(reply, error);
       }
@@ -2021,7 +2035,7 @@ export function createServer({
           creatorId,
         );
         if (!revealed) return notFound(reply, 'claim');
-        return reply.header('cache-control', 'no-store').send(revealed);
+        return await reply.header('cache-control', 'no-store').send(revealed);
       } catch (error) {
         return sendError(reply, error);
       }
@@ -2076,7 +2090,7 @@ export function createServer({
         actorId: creatorId,
         endpointUrl: parsed.data.endpoint_url,
       });
-      return reply.code(201).send({
+      return await reply.code(201).send({
         connection_id: saved.id,
         service_secret: saved.serviceSecret,
       });
@@ -2319,7 +2333,7 @@ export function createServer({
 
   if (operatorToken) {
     app.register(
-      async (operator) => {
+      (operator, _opts, done) => {
         operator.addHook('onRequest', async (request, reply) => {
           if (!operatorAuthorized(request.headers.authorization, operatorToken))
             return unauthorized(reply, 'operator token');
@@ -2335,7 +2349,7 @@ export function createServer({
               operatorId,
               parsed.data.email,
             );
-            return reply.code(201).send({
+            return await reply.code(201).send({
               creator_id: created.creatorId,
               user_id: created.userId,
               api_token: created.apiToken,
@@ -2358,7 +2372,7 @@ export function createServer({
                 parsed.data.email,
                 operatorId,
               );
-              return reply.code(204).send();
+              return await reply.code(204).send();
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2375,7 +2389,7 @@ export function createServer({
                 request.params.creatorId,
                 operatorId,
               );
-              return reply.code(201).send({
+              return await reply.code(201).send({
                 token_id: issued.tokenId,
                 api_token: issued.apiToken,
               });
@@ -2410,7 +2424,9 @@ export function createServer({
                 bearerToken: parsed.data.bearer_token,
                 actorId: operatorId,
               });
-              return reply.code(201).send({ connection_id: connectionId });
+              return await reply
+                .code(201)
+                .send({ connection_id: connectionId });
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2432,7 +2448,7 @@ export function createServer({
                 operatorId,
               );
               if (!revoked) return notFound(reply, 'API token');
-              return reply.code(204).send();
+              return await reply.code(204).send();
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2449,7 +2465,7 @@ export function createServer({
                 request.params.entitlementId,
                 operatorId,
               );
-              return reply.code(204).send();
+              return await reply.code(204).send();
             } catch (error) {
               return sendError(reply, error);
             }
@@ -2479,7 +2495,7 @@ export function createServer({
                 actorId: operatorId,
                 reason: parsed.data.reason,
               });
-              return reply
+              return await reply
                 .code(201)
                 .send({ purchase_handle: issued.purchase_handle });
             } catch (error) {
@@ -2487,6 +2503,7 @@ export function createServer({
             }
           },
         );
+        done();
       },
       { prefix: '/v1/operator' },
     );
@@ -2511,7 +2528,7 @@ export function createServer({
         dashboardOrigin,
         buyerOrigin,
       );
-      return reply.send({
+      return await reply.send({
         order_id: checkout.order_id,
         checkout_url: checkout.checkout_url,
       });
@@ -2614,7 +2631,7 @@ export function createServer({
             dashboardOrigin,
             buyerOrigin,
           );
-        return reply.send({
+        return await reply.send({
           entitlement_id: result.entitlement_id,
           access_secret: result.access_secret,
           expires_at: result.expires_at,
@@ -2649,7 +2666,7 @@ export function createServer({
             dashboardOrigin,
             buyerOrigin,
           );
-        return reply.send({ claim_code: result.claim_code });
+        return await reply.send({ claim_code: result.claim_code });
       } catch {
         return ticketRefused(reply);
       }
@@ -2690,7 +2707,7 @@ export function createServer({
           dashboardOrigin,
           buyerOrigin,
         );
-      return reply.send({
+      return await reply.send({
         entitlement_id: result.entitlement_id,
         access_secret: result.access_secret,
         expires_at: result.expires_at,
@@ -2749,7 +2766,7 @@ export function createServer({
         dashboardOrigin,
         buyerOrigin,
       );
-      return reply.send({ received: true });
+      return await reply.send({ received: true });
     } catch (error) {
       return sendError(reply, error);
     }

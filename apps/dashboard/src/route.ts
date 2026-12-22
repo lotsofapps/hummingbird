@@ -62,9 +62,10 @@ function normalize(pathname: string): string {
 
 function segment(path: string, prefix: string): string | null {
   const match = new RegExp(`^/${prefix}/([^/]+)$`).exec(path);
-  if (!match) return null;
+  const captured = match?.[1];
+  if (!captured) return null;
   try {
-    return decodeURIComponent(match[1]!);
+    return decodeURIComponent(captured);
   } catch {
     return null;
   }
@@ -177,7 +178,7 @@ export function useRoute(): {
   }, []);
 
   const navigate = useCallback((next: string) => {
-    const current = window.history.state;
+    const current: unknown = window.history.state;
     const depth = numberField(current, 'hbDepth');
     // Remember where this page was, so Back returns to the same place.
     window.history.replaceState(

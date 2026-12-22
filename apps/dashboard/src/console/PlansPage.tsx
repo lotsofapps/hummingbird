@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useMemo, useState, type SyntheticEvent } from 'react';
 import type {
   ItemView,
   OfferOptionsView,
@@ -93,7 +93,7 @@ function NewPlanSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  async function save(event: FormEvent) {
+  async function save(event: SyntheticEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
@@ -124,7 +124,7 @@ function NewPlanSheet({
       meta="one price, reusable by offers"
       onClose={onClose}
     >
-      <form className="sect first" onSubmit={save}>
+      <form className="sect first" onSubmit={(event) => void save(event)}>
         <div className="k">Plan</div>
         <div className="v">
           <Field label="Name">
@@ -260,6 +260,7 @@ function PlanSheet({
       </Sheet>
     );
   }
+  const active = current;
 
   const nextVersion = newVersionNumber(plans, selected);
   const nextPrice = majorToMinor(Number(price) || 0, current.currency);
@@ -269,13 +270,13 @@ function PlanSheet({
     setError(null);
     try {
       await api.addPlanVersion(selected, {
-        project_id: current!.project_id,
+        project_id: active.project_id,
         price_minor: nextPrice,
-        currency: current!.currency,
+        currency: active.currency,
         quota: Number(quota),
         quota_unit: unit,
         validity_seconds: Number(validity),
-        operations: current!.operations,
+        operations: active.operations,
       });
       onChanged();
       setMode('view');
@@ -293,7 +294,7 @@ function PlanSheet({
     setError(null);
     try {
       await api.rollbackPlan(selected, {
-        project_id: current!.project_id,
+        project_id: active.project_id,
         version: rollback.version,
       });
       onChanged();
@@ -306,14 +307,14 @@ function PlanSheet({
     }
   }
 
-  async function renamePlan(event: FormEvent) {
+  async function renamePlan(event: SyntheticEvent) {
     event.preventDefault();
     if (!newName.trim()) return;
     setBusy(true);
     setError(null);
     try {
       const renamed = await api.renamePlan(selected, {
-        project_id: current!.project_id,
+        project_id: active.project_id,
         name: newName.trim(),
       });
       setMode('view');
@@ -329,7 +330,7 @@ function PlanSheet({
     setBusy(true);
     setError(null);
     try {
-      await api.deletePlan(selected, current!.project_id);
+      await api.deletePlan(selected, active.project_id);
       onChanged();
       onClose();
     } catch (failure) {
@@ -349,7 +350,10 @@ function PlanSheet({
       onClose={onClose}
     >
       {mode === 'rename' ? (
-        <form className="sect first" onSubmit={renamePlan}>
+        <form
+          className="sect first"
+          onSubmit={(event) => void renamePlan(event)}
+        >
           <div className="k">Rename plan</div>
           <div className="v">
             <Field label="Name">

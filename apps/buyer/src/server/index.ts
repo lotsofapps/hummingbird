@@ -13,7 +13,8 @@ function integer(name: string, fallback: number): number {
 
 function text(name: string): string | undefined {
   const raw = process.env[name]?.trim();
-  return raw ? raw : undefined;
+  if (!raw) return undefined;
+  return raw;
 }
 
 const port = integer('PORT', 3002);

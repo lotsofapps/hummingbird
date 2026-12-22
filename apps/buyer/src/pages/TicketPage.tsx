@@ -25,7 +25,7 @@ function CopyValue({ value }: { value: string }) {
       type="button"
       className="secondary copy-secret"
       onClick={() => {
-        void navigator.clipboard?.writeText(value).then(() => {
+        void navigator.clipboard.writeText(value).then(() => {
           setCopied(true);
           window.setTimeout(() => setCopied(false), 1200);
         });

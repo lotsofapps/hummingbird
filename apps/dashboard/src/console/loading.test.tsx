@@ -7,9 +7,7 @@ import type { Route } from '../route';
 import { DoneNote, ErrorNote, LoadingNote, RefreshStatus } from './ui';
 
 function trailHtml(html: string): string {
-  return (
-    html.match(/<div class="trail offer-trail">[\s\S]*?<\/div>/)?.[0] ?? ''
-  );
+  return /<div class="trail offer-trail">[\s\S]*?<\/div>/.exec(html)?.[0] ?? '';
 }
 
 function trailText(html: string): string {
@@ -140,7 +138,7 @@ describe('console loading states', () => {
       } else {
         expect(trailHtml(html)).not.toMatch(/class="trail-back"[^>]*disabled/);
       }
-      const link = trailHtml(html).match(/<a href="([^"]+)"/);
+      const link = /<a href="([^"]+)"/.exec(trailHtml(html));
       expect(link?.[1] ?? null).toBe(parentHref);
     },
   );

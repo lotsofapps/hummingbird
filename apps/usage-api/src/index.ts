@@ -40,9 +40,12 @@ try {
   process.exitCode = 1;
 }
 
+const shutdown = async () => {
+  await app.close();
+  await pool.end();
+};
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(signal, async () => {
-    await app.close();
-    await pool.end();
+  process.on(signal, () => {
+    void shutdown();
   });
 }

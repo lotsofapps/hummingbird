@@ -31,7 +31,6 @@ import type {
 } from '@hummingbird/contracts';
 import {
   deriveOnSale,
-  emptyProjectConfig,
   normalizeServicePath,
   resolveServiceUrl,
 } from '@hummingbird/domain';
@@ -459,6 +458,12 @@ export type OfferDependencies = {
   newServiceId?: (() => string) | undefined;
 };
 
+function trimmedOr(value: string | undefined, fallback: string): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return fallback;
+  return trimmed;
+}
+
 function onSaleFor(
   project: Pick<ProjectRecord, 'status' | 'config' | 'plan'>,
   offer?: { stage: OfferStage } | null,
@@ -467,15 +472,12 @@ function onSaleFor(
   return deriveOnSale({
     project: {
       status: project.status,
-      config: project.config ?? emptyProjectConfig(),
+      config: project.config,
     },
     plan: project.plan
       ? {
           paid: project.plan.paid,
-          within_live_slots:
-            withinLiveSlots === undefined
-              ? project.plan.withinLiveSlots
-              : withinLiveSlots,
+          within_live_slots: withinLiveSlots ?? project.plan.withinLiveSlots,
         }
       : {
           paid: true,
@@ -593,15 +595,17 @@ function serviceUrlValue(value: string | null): string | null {
  * Provider checkout needs an HTTPS checkout URL; Direct sale needs none;
  * both may be enabled together. Paths are kept in canonical order.
  */
+const paymentPaths = ['provider_checkout', 'direct_sale'] as const;
+
 function modeConfigValue(request: SaveProjectConfigRequest): ModeConfigView {
-  const requested = request.payment_paths ?? [];
+  const requested = request.payment_paths;
   for (const path of requested)
-    if (path !== 'provider_checkout' && path !== 'direct_sale')
+    if (!paymentPaths.includes(path))
       throw new CommerceError('invalid_request', 'payment path is invalid');
-  const paymentPaths = (['provider_checkout', 'direct_sale'] as const).filter(
-    (path) => requested.includes(path),
+  const configuredPaths = paymentPaths.filter((path) =>
+    requested.includes(path),
   );
-  const providerCheckout = paymentPaths.includes('provider_checkout');
+  const providerCheckout = configuredPaths.includes('provider_checkout');
   const checkoutUrl = checkoutUrlValue(request.checkout_url);
   if (providerCheckout && checkoutUrl === null)
     throw new CommerceError(
@@ -614,14 +618,14 @@ function modeConfigValue(request: SaveProjectConfigRequest): ModeConfigView {
       'Only Provider checkout takes a checkout URL.',
     );
   const params: Record<string, string> = {};
-  for (const [key, value] of Object.entries(request.params ?? {})) {
+  for (const [key, value] of Object.entries(request.params)) {
     const trimmed = key.trim();
     if (!trimmed) continue;
     params[trimmed] = value;
   }
   return {
     service_url: serviceUrlValue(request.service_url),
-    payment_paths: paymentPaths,
+    payment_paths: configuredPaths,
     checkout_url: providerCheckout ? checkoutUrl : null,
     params,
   };
@@ -795,7 +799,8 @@ export function createOfferUseCases({
       mode: ProjectMode,
       request: SaveProjectConfigRequest,
     ): Promise<ProjectView> {
-      if (mode !== 'sandbox' && mode !== 'live')
+      const modes: readonly ProjectMode[] = ['sandbox', 'live'];
+      if (!modes.includes(mode))
         throw new CommerceError('invalid_request', 'mode is invalid');
       await requireEditableProject(creatorId, projectId);
       const config = modeConfigValue(request);
@@ -1224,15 +1229,15 @@ export function createOfferUseCases({
         );
       const plans = await store.listPlans(creatorId, projectId);
       const versions = plans.filter((version) => version.name === name);
-      if (!versions.length)
-        throw new CommerceError('not_found', 'plan not found');
+      const firstVersion = versions[0];
+      if (!firstVersion) throw new CommerceError('not_found', 'plan not found');
       if (newName !== name && plans.some((version) => version.name === newName))
         throw new CommerceError(
           'conflict',
           `a plan named "${newName}" already exists in this project`,
         );
       const current =
-        versions.find((version) => version.current) ?? versions[0]!;
+        versions.find((version) => version.current) ?? firstVersion;
       const at = now();
       const plan = await store.renamePlan({
         creatorId,
@@ -1319,7 +1324,7 @@ export function createOfferUseCases({
         projectId,
         item: {
           ...request,
-          product_ref: request.product_ref?.trim() || request.slug,
+          product_ref: trimmedOr(request.product_ref, request.slug),
         },
         linkId: newLinkId(),
         now: at,
@@ -1356,7 +1361,7 @@ export function createOfferUseCases({
         plan: planInput(request.plan),
         item: {
           ...request.item,
-          product_ref: request.item.product_ref?.trim() || request.item.slug,
+          product_ref: trimmedOr(request.item.product_ref, request.item.slug),
         },
         linkId: newLinkId(),
         now: at,
@@ -1402,7 +1407,6 @@ export function createOfferUseCases({
       await requireEditableProject(creatorId, projectId);
       const existing = await store.findItem(creatorId, projectId, itemId);
       const { project_id: _projectId, ...rawChanges } = request;
-      void _projectId;
       if (existing?.stage === 'archived') {
         const otherChanges = Object.keys(rawChanges).filter(
           (key) =>
@@ -1628,7 +1632,7 @@ export function createOfferUseCases({
         unavailable_reason: null,
         purchasable:
           onSale.on_sale &&
-          (project?.config?.live.payment_paths.includes('provider_checkout') ??
+          (project?.config.live.payment_paths.includes('provider_checkout') ??
             false),
         on_sale: onSale,
       };
@@ -1643,7 +1647,9 @@ export function createOfferUseCases({
     ): Promise<CouponView> {
       validateCoupon(request);
       const at = now();
-      return store.createCoupon!({
+      if (!store.createCoupon)
+        throw new CommerceError('misconfigured', 'coupons are not supported');
+      return store.createCoupon({
         creatorId,
         request,
         now: at,
@@ -1678,7 +1684,9 @@ export function createOfferUseCases({
         throw new CommerceError('invalid_request', 'coupon dates are invalid');
       const resolved = request;
       const at = now();
-      return store.updateCoupon!({
+      if (!store.updateCoupon)
+        throw new CommerceError('misconfigured', 'coupons are not supported');
+      return store.updateCoupon({
         creatorId,
         couponId,
         request: resolved,
@@ -1701,7 +1709,9 @@ export function createOfferUseCases({
       couponId: string,
     ): Promise<CouponView> {
       const at = now();
-      return store.deactivateCoupon!({
+      if (!store.deactivateCoupon)
+        throw new CommerceError('misconfigured', 'coupons are not supported');
+      return store.deactivateCoupon({
         creatorId,
         couponId,
         now: at,

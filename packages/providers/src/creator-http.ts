@@ -146,7 +146,7 @@ async function resolvePublicAddresses(
       throw new CreatorRequestError('unsafe_host', 'unsafe creator host');
     return [{ address: hostname, family: isIP(hostname) }];
   }
-  const addresses = await lookup(hostname, { all: true, verbatim: true });
+  const addresses = await lookup(hostname, { all: true, order: 'verbatim' });
   if (
     !addresses.length ||
     addresses.some(({ address }) => isForbiddenAddress(address))
@@ -162,7 +162,7 @@ async function resolveAllowedAddresses(
   hostname: string,
 ): Promise<readonly Address[]> {
   if (isIP(hostname)) return [{ address: hostname, family: isIP(hostname) }];
-  const addresses = await lookup(hostname, { all: true, verbatim: true });
+  const addresses = await lookup(hostname, { all: true, order: 'verbatim' });
   if (!addresses.length)
     throw new CreatorRequestError('unsafe_host', 'unsafe creator host');
   return addresses;
@@ -329,7 +329,7 @@ const requestJson: Requester = async (url, options, body): Promise<unknown> =>
     const fail = (error: unknown) => {
       if (settled) return;
       settled = true;
-      reject(error);
+      reject(error instanceof Error ? error : new Error(String(error)));
     };
     const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
     const req = send(url, options, (response) => {
@@ -455,7 +455,7 @@ async function withPinnedLookup<T>(
     )
       throw new CreatorRequestError('unsafe_host', 'unsafe creator host');
     const lookupPinned: LookupFunction = (_hostname, options, callback) => {
-      if (options?.all) {
+      if (options.all) {
         callback(null, [{ address: address.address, family: address.family }]);
         return;
       }

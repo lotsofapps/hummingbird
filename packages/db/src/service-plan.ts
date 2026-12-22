@@ -23,6 +23,7 @@ import {
   type ServicePlanService,
   type ServicePlanState,
 } from '@hummingbird/domain/service-plan';
+import { oneRow } from './rows.js';
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -193,7 +194,7 @@ async function lockPlan(
      WHERE creator_id = $1 FOR UPDATE`,
     [creatorId],
   );
-  return result.rows[0]!;
+  return oneRow(result.rows);
 }
 
 async function transaction<T>(
@@ -253,13 +254,12 @@ export class PostgresServicePlanStore implements ServicePlanStore {
 
   async getSnapshot(
     creatorId: string,
-    now: Date,
+    _now: Date,
   ): Promise<{
     plan: ServicePlanRecord | null;
     projects: ServicePlanProject[];
     services: ServicePlanService[];
   }> {
-    void now;
     const plan = await this.pool.query<PlanRow>(
       `SELECT ${planColumns} FROM creator_service_plan WHERE creator_id = $1`,
       [creatorId],
@@ -319,7 +319,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
         [input.creatorId, input.tier, input.studioExtraBlocks, input.now],
       );
       await appendAudit(client, input.creatorId, input.audit);
-      return planRecord(updated.rows[0]!);
+      return planRecord(oneRow(updated.rows));
     });
   }
 
@@ -356,7 +356,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
         ],
       );
       await appendAudit(client, input.creatorId, input.audit);
-      return planRecord(updated.rows[0]!);
+      return planRecord(oneRow(updated.rows));
     });
   }
 
@@ -481,7 +481,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
           now,
         ],
       );
-      const afterPlan = planRecord(updated.rows[0]!);
+      const afterPlan = planRecord(oneRow(updated.rows));
       const afterRestricted = restrictedServiceIds(
         stateOf(afterPlan, now),
         projects,
@@ -599,7 +599,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
            WHERE creator_id = $1 RETURNING ${planColumns}`,
           [row.creator_id, now],
         );
-        const afterPlan = planRecord(updated.rows[0]!);
+        const afterPlan = planRecord(oneRow(updated.rows));
         const afterRestricted = restrictedServiceIds(
           stateOf(afterPlan, now),
           projects,
@@ -670,7 +670,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
              updated_at = $2 WHERE creator_id = $1`,
           [row.creator_id, now],
         );
-        if (row.live_service_count > 0) {
+        if (row.live_service_count > 0 && row.launch_grace_ends_at) {
           const limit = servicePlanTierLiveLimit(
             row.tier,
             row.studio_extra_blocks,
@@ -678,7 +678,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
           events.push({
             creatorId: row.creator_id,
             code: 'launch_grace',
-            text: `You have ${row.live_service_count} live service(s) from before launch and your plan covers ${limit} live service(s). Choose a plan or add Studio blocks by ${row.launch_grace_ends_at!.toISOString()} or the newest excess live services will be restricted.`,
+            text: `You have ${row.live_service_count} live service(s) from before launch and your plan covers ${limit} live service(s). Choose a plan or add Studio blocks by ${row.launch_grace_ends_at.toISOString()} or the newest excess live services will be restricted.`,
           });
         }
       }
@@ -824,7 +824,7 @@ export class PostgresServicePlanStore implements ServicePlanStore {
         [input.creatorId],
       );
       const limit = sandboxLimit(stateOf(plan, input.now), input.now);
-      if (sandbox.rows[0]!.count >= limit)
+      if (oneRow(sandbox.rows).count >= limit)
         throw new CommerceError(
           'sandbox_limit',
           `The sandbox project limit (${limit}) is reached. Choose a larger plan for another sandbox project.`,

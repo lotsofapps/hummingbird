@@ -164,9 +164,12 @@ function asPoints(pts: number[][]): Point[] {
 function polyLen(pts: Point[]): number[] {
   const cum = [0];
   for (let i = 1; i < pts.length; i++) {
-    const prev = pts[i - 1]!;
-    const cur = pts[i]!;
-    cum.push(cum[i - 1]! + Math.hypot(cur[0] - prev[0], cur[1] - prev[1]));
+    const prev = pts[i - 1];
+    const cur = pts[i];
+    if (!prev || !cur) continue;
+    cum.push(
+      (cum[i - 1] ?? 0) + Math.hypot(cur[0] - prev[0], cur[1] - prev[1]),
+    );
   }
   return cum;
 }
@@ -204,7 +207,8 @@ function polySeg(pts: Point[], cum: number[], s0: number, s1: number): string {
   const out: Point[] = [polyAt(pts, cum, a).p];
   for (let i = 0; i < pts.length; i++) {
     const at = cum[i] ?? 0;
-    if (at > a && at < b) out.push(pts[i]!);
+    const point = pts[i];
+    if (point && at > a && at < b) out.push(point);
   }
   out.push(polyAt(pts, cum, b).p);
   if (!forward) out.reverse();
@@ -246,10 +250,11 @@ function catmullPts(ctrl: Point[], stepsPerSeg = 24): Point[] {
   const pts: Point[] = [];
   const n = ctrl.length - 1;
   for (let seg = 0; seg < n; seg++) {
-    const p0 = ctrl[Math.max(0, seg - 1)]!;
-    const p1 = ctrl[seg]!;
-    const p2 = ctrl[seg + 1]!;
-    const p3 = ctrl[Math.min(n, seg + 2)]!;
+    const p1 = ctrl[seg];
+    const p2 = ctrl[seg + 1];
+    if (!p1 || !p2) continue;
+    const p0 = ctrl[Math.max(0, seg - 1)] ?? p1;
+    const p3 = ctrl[Math.min(n, seg + 2)] ?? p2;
     const m = seg === n - 1 ? stepsPerSeg : stepsPerSeg - 1;
     for (let k = 0; k <= m; k++) {
       const t = k / stepsPerSeg;
@@ -520,7 +525,8 @@ function createExchangePair(
   const outIdx = pickLineIdx(lines, dstPt[0], dstPt[1]);
   const retOffset = outIdx < lines.length - 1 ? 1 : -1;
   const retIdx = clamp(outIdx + retOffset, 0, lines.length - 1);
-  const outLine = lines[outIdx] ?? lines[0]!;
+  const outLine = lines[outIdx] ?? lines[0];
+  if (!outLine) throw new Error('exchange pair requires at least one line');
   const retLine = lines[retIdx] ?? outLine;
   const alignedRet: Point = [returnPt[0], yAtX(retLine, returnPt[0])];
 

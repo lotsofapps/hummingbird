@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type SyntheticEvent } from 'react';
 import type {
   CreatorConnectionView,
   ItemView,
@@ -81,7 +81,7 @@ export function OfferWizard({
   const [displayName, setDisplayName] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState(
-    defaultImageUrl(defaultImages[0]!.path),
+    defaultImageUrl(defaultImages[0].path),
   );
   const [productRef, setProductRef] = useState('');
   const [serviceId, setServiceId] = useState(services[0]?.id ?? '');
@@ -94,7 +94,7 @@ export function OfferWizard({
   const offerSlug = uniqueSlug(slugify(offerName), items);
   const selectedPlan = livePlans.find((plan) => plan.name === planName);
 
-  function next(event: FormEvent) {
+  function next(event: SyntheticEvent) {
     event.preventDefault();
     setInline(null);
     if (step === 1) {
@@ -103,17 +103,35 @@ export function OfferWizard({
         return;
       }
       if (mode === 'new') {
-        if (!name.trim()) return setInline('Name the plan.');
-        if (!(Number(price) > 0)) return setInline('Set a price above zero.');
-        if (!(Number(quota) > 0)) return setInline('Set a quota above zero.');
-        if (!(Number(validity) > 0)) return setInline('Choose a validity.');
+        if (!name.trim()) {
+          setInline('Name the plan.');
+          return;
+        }
+        if (!(Number(price) > 0)) {
+          setInline('Set a price above zero.');
+          return;
+        }
+        if (!(Number(quota) > 0)) {
+          setInline('Set a quota above zero.');
+          return;
+        }
+        if (!(Number(validity) > 0)) {
+          setInline('Choose a validity.');
+          return;
+        }
       }
       setStep(2);
       return;
     }
     if (step === 2) {
-      if (!offerName.trim()) return setInline('Name the offer.');
-      if (!service) return setInline('Choose a service.');
+      if (!offerName.trim()) {
+        setInline('Name the offer.');
+        return;
+      }
+      if (!service) {
+        setInline('Choose a service.');
+        return;
+      }
       setStep(3);
       return;
     }
@@ -122,13 +140,22 @@ export function OfferWizard({
 
   async function create() {
     if (busy) return;
+    if (!service) {
+      setInline('Choose a service.');
+      return;
+    }
+    const plan = selectedPlan;
+    if (mode === 'existing' && !plan) {
+      setInline('Choose a plan.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const slug = offerSlug;
       const shared = {
         slug,
-        service_id: service!.id,
+        service_id: service.id,
         ...(productRef.trim() ? { product_ref: productRef.trim() } : {}),
         display_metadata: {
           ...(displayName.trim() ? { name: displayName.trim() } : {}),
@@ -137,10 +164,10 @@ export function OfferWizard({
         },
       };
       let item: ItemView;
-      if (mode === 'existing') {
+      if (mode === 'existing' && plan) {
         item = await api.createItem({
           project_id: project.id,
-          plan_version_id: selectedPlan!.id,
+          plan_version_id: plan.id,
           ...shared,
         });
       } else {

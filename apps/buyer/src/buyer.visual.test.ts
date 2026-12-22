@@ -584,7 +584,7 @@ describe('buyer visual', () => {
           },
         ],
         api: async (route, pathname) => {
-          const cookie = (await route.request().allHeaders())['cookie'] ?? '';
+          const cookie = (await route.request().allHeaders()).cookie ?? '';
           if (pathname === '/v1/public/purchases') {
             // Only the /v1/public list cookie reaches this route.
             const migrated = cookie.includes(`hb_purchase=${migratedValue}`);

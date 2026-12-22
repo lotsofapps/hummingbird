@@ -499,7 +499,7 @@ export function Sheet({
     if (!sheet) return;
     const hidden: HTMLElement[] = [];
     let node: Element | null = sheet;
-    while (node && node !== document.body) {
+    while (node !== document.body) {
       const parent: Element | null = node.parentElement;
       if (!parent || parent === document.body) break;
       for (const sibling of Array.from(parent.children)) {
@@ -665,15 +665,15 @@ export function QuietHelp({
     }
 
     const arrowX = Math.max(14, Math.min(cx - left, popW - 14));
-    setPos((previous) =>
-      previous &&
-      previous.top === top &&
-      previous.left === left &&
-      previous.side === side &&
-      previous.arrowX === arrowX
+    setPos((previous) => {
+      if (!previous) return { top, left, side, arrowX };
+      return previous.top === top &&
+        previous.left === left &&
+        previous.side === side &&
+        previous.arrowX === arrowX
         ? previous
-        : { top, left, side, arrowX },
-    );
+        : { top, left, side, arrowX };
+    });
   }, []);
 
   useEffect(() => {
@@ -842,7 +842,7 @@ export function CopyLink({
       type="button"
       className="lnk"
       onClick={() => {
-        void navigator.clipboard?.writeText(text);
+        void navigator.clipboard.writeText(text);
       }}
     >
       {label}

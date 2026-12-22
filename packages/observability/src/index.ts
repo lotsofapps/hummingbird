@@ -211,23 +211,24 @@ export class LogLineRefused extends Error {
  * catalogue. Refused, with the field named but never its value: a secret-shaped
  * key, a claim code, an access secret or an email-shaped value.
  */
-export function assertLogLine(line: LogLine): void {
+export function assertLogLine(line: unknown): asserts line is LogLine {
   if (!line || typeof line !== 'object' || Array.isArray(line))
     throw new LogLineRefused('not_an_object', 'a line is one JSON object');
+  const record = line as LogLine;
   for (const field of requiredFields) {
-    const value = line[field];
+    const value = record[field];
     if (typeof value !== 'string' || value.length === 0)
       throw new LogLineRefused('missing_field', field);
   }
-  if (!levels.has(line.level as string))
+  if (!levels.has(record.level as string))
     throw new LogLineRefused('invalid_field', 'level');
-  if (!services.has(line.service as string))
+  if (!services.has(record.service as string))
     throw new LogLineRefused('invalid_field', 'service');
-  if (Number.isNaN(Date.parse(line.ts as string)))
+  if (Number.isNaN(Date.parse(record.ts as string)))
     throw new LogLineRefused('invalid_field', 'ts');
-  if (!catalogue.has(line.event as string))
-    throw new LogLineRefused('unknown_event', String(line.event));
-  for (const [field, value] of Object.entries(line)) {
+  if (!catalogue.has(record.event as string))
+    throw new LogLineRefused('unknown_event', String(record.event));
+  for (const [field, value] of Object.entries(record)) {
     if (secretFieldPattern.test(field))
       throw new LogLineRefused('secret_field', field);
     if (typeof value === 'string' && emailValuePattern.test(value))
@@ -533,7 +534,10 @@ export function createMetricsRegistry(): Metrics {
           };
           if (!existing) state.series.set(key, series);
           const bucket = state.buckets.findIndex((limit) => value <= limit);
-          if (bucket >= 0) series.bucketCounts[bucket]! += 1;
+          if (bucket >= 0) {
+            const current = series.bucketCounts[bucket];
+            series.bucketCounts[bucket] = (current ?? 0) + 1;
+          }
           series.count += 1;
           series.sum += value;
         },

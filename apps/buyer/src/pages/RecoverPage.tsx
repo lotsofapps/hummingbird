@@ -16,7 +16,7 @@ export function RecoverPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function run(action: () => Promise<Stage | void>) {
+  async function run(action: () => Promise<Stage | undefined>) {
     setBusy(true);
     setError(null);
     try {

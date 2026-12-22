@@ -425,7 +425,7 @@ export class PostgresCreatorReadStore implements CreatorReadStore {
       [creatorId, projectId, limit],
     );
     return result.rows.map((row) => ({
-      id: String(row.id),
+      id: row.id,
       projectId: row.project_id,
       actorType: row.actor_type,
       actorId: row.actor_id,

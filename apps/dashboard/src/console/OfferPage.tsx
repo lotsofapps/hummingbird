@@ -3,7 +3,7 @@ import {
   useEffect,
   useMemo,
   useState,
-  type FormEvent,
+  type SyntheticEvent,
 } from 'react';
 import type {
   ClaimView,
@@ -212,7 +212,7 @@ function OfferEditSheet({
     }
   }
 
-  async function save(event: FormEvent) {
+  async function save(event: SyntheticEvent) {
     event.preventDefault();
     if (!serviceId) {
       setError(
@@ -246,7 +246,7 @@ function OfferEditSheet({
         wide
         onClose={setupOpen ? () => undefined : onClose}
       >
-        <form className="sect first" onSubmit={save}>
+        <form className="sect first" onSubmit={(event) => void save(event)}>
           <div className="k">Display</div>
           <div className="v">
             <Field
@@ -639,7 +639,7 @@ function CouponSheet({
   const [error, setError] = useState<unknown>(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
-  async function save(event: FormEvent) {
+  async function save(event: SyntheticEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
@@ -694,7 +694,7 @@ function CouponSheet({
       }
       onClose={onClose}
     >
-      <form className="sect first" onSubmit={save}>
+      <form className="sect first" onSubmit={(event) => void save(event)}>
         <div className="k">Discount</div>
         <div className="v">
           <Field
@@ -772,7 +772,7 @@ function CouponSheet({
           <ErrorNote error={error} />
         </div>
       </form>
-      {coupon && coupon.active ? (
+      {coupon?.active ? (
         <div className="confirm">
           <div className="clab">Deactivate coupon</div>
           <p className="cline">
@@ -847,7 +847,7 @@ function ClaimCodeSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  async function generate(event: FormEvent) {
+  async function generate(event: SyntheticEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
@@ -927,7 +927,7 @@ function ClaimCodeSheet({
           ) : null}
         </>
       ) : (
-        <form className="sect first" onSubmit={generate}>
+        <form className="sect first" onSubmit={(event) => void generate(event)}>
           <div className="k">Sale</div>
           <div className="v">
             <Field
@@ -1267,7 +1267,7 @@ async function loadOffer(
     claims,
     entitlements,
     coupons: coupons.coupons.filter(
-      (coupon) => item && coupon.sellable_item_id === item.id,
+      (coupon) => coupon.sellable_item_id === item?.id,
     ),
     connections: connections.creator_connections,
     integrationLinks,
@@ -1324,7 +1324,7 @@ export function OfferPage({
         if (active && config.buyer_url)
           setBuyerOrigin(config.buyer_url.replace(/\/+$/, ''));
       })
-      .catch(() => {});
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -1336,7 +1336,7 @@ export function OfferPage({
   const itemOrders = useMemo(
     () =>
       (data?.orders ?? []).filter(
-        (order) => item && order.sellable_item_id === item.id,
+        (order) => order.sellable_item_id === item?.id,
       ),
     [data?.orders, item],
   );
@@ -1541,7 +1541,7 @@ export function OfferPage({
               <button
                 type="button"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(buy);
+                  void navigator.clipboard.writeText(buy);
                 }}
               >
                 Copy

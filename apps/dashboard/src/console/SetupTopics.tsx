@@ -4,7 +4,7 @@ import {
   useId,
   useRef,
   useState,
-  type FormEvent,
+  type SyntheticEvent,
 } from 'react';
 import type {
   CreatorConnectionView,
@@ -339,7 +339,7 @@ export function ProjectNamePage({
     setSaved(null);
   }
 
-  async function saveName(event: FormEvent) {
+  async function saveName(event: SyntheticEvent) {
     event.preventDefault();
     if (busy || !editing) return;
     const trimmed = value.trim();
@@ -390,7 +390,11 @@ export function ProjectNamePage({
   const editingName = editing === 'name';
   const editingBuyer = editing === 'buyer';
   const nameRow = editingName ? (
-    <form className="sect first" noValidate onSubmit={saveName}>
+    <form
+      className="sect first"
+      noValidate
+      onSubmit={(event) => void saveName(event)}
+    >
       <div className="k">
         Name
         <QuietHelp label="Name" title="Name">
@@ -461,7 +465,11 @@ export function ProjectNamePage({
     </div>
   );
   const buyerRow = editingBuyer ? (
-    <form className="sect" noValidate onSubmit={saveName}>
+    <form
+      className="sect"
+      noValidate
+      onSubmit={(event) => void saveName(event)}
+    >
       <div className="k">
         Buyer-facing name
         <QuietHelp label="Buyer-facing name" title="Buyer-facing name">
@@ -578,7 +586,7 @@ export function ProjectPaymentPage({
     setSavedMode(null);
   }
 
-  async function saveConfig(event: FormEvent) {
+  async function saveConfig(event: SyntheticEvent) {
     event.preventDefault();
     if (busy || !editingMode) return;
     if (providerCheckout) {
@@ -665,7 +673,7 @@ export function ProjectPaymentPage({
               data-mode-config={mode}
               key={mode}
               noValidate
-              onSubmit={saveConfig}
+              onSubmit={(event) => void saveConfig(event)}
             >
               <div className="k">
                 {label}
@@ -959,7 +967,7 @@ function OfferOptionsBody({
     setListErrors((current) => ({ ...current, [key]: null }));
   }
 
-  async function save(event: FormEvent) {
+  async function save(event: SyntheticEvent) {
     event.preventDefault();
     const found: Partial<Record<OptionListKey, string | null>> = {};
     for (const list of optionLists)
@@ -1038,7 +1046,7 @@ function OfferOptionsBody({
         </span>
       </div>
       {editing ? (
-        <form onSubmit={save}>
+        <form onSubmit={(event) => void save(event)}>
           {optionLists.map((list, index) => {
             const listRows = rows[list.key];
             const listError = listErrors[list.key];
@@ -1640,7 +1648,7 @@ export function YourServiceEndpointPage({
     setSaved(false);
   }
 
-  async function saveEndpoint(event: FormEvent) {
+  async function saveEndpoint(event: SyntheticEvent) {
     event.preventDefault();
     if (busy || !editing) return;
     const problem = endpointUrlProblem(url);
@@ -1739,7 +1747,11 @@ export function YourServiceEndpointPage({
       {header}
       <RefreshStatus loading={remote.loading} error={remote.error} />
       {editing ? (
-        <form className="sect first" noValidate onSubmit={saveEndpoint}>
+        <form
+          className="sect first"
+          noValidate
+          onSubmit={(event) => void saveEndpoint(event)}
+        >
           <div className="k">
             Creator endpoint URL
             <QuietHelp
@@ -1975,7 +1987,7 @@ export function YourServiceEndpointPage({
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(secret);
+                      void navigator.clipboard.writeText(secret);
                       setCopied(true);
                     }}
                   >
@@ -2119,7 +2131,7 @@ function ServiceForm({
   const origin = serviceOrigin(endpointUrl);
   const preview = composeServiceUrl(endpointUrl, path);
 
-  async function save(event: FormEvent) {
+  async function save(event: SyntheticEvent) {
     event.preventDefault();
     if (busy) return;
     const trimmedName = name.trim();
@@ -2161,7 +2173,11 @@ function ServiceForm({
   const shownError = nameError ?? pathError;
 
   return (
-    <form className={`sect${first ? ' first' : ''}`} noValidate onSubmit={save}>
+    <form
+      className={`sect${first ? ' first' : ''}`}
+      noValidate
+      onSubmit={(event) => void save(event)}
+    >
       <div className="k">{title}</div>
       <div className="v">
         <Field

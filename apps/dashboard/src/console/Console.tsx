@@ -3,7 +3,7 @@ import {
   useEffect,
   useMemo,
   useState,
-  type FormEvent,
+  type SyntheticEvent,
   type ReactNode,
 } from 'react';
 import type {
@@ -329,7 +329,7 @@ function NoProject({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  async function save(event: FormEvent) {
+  async function save(event: SyntheticEvent) {
     event.preventDefault();
     const value = name.trim();
     if (!value || busy) return;
@@ -359,7 +359,7 @@ function NoProject({
           This is the name only you see. Naming it fills the chip; you can
           change it later.
         </p>
-        <form className="row" onSubmit={save}>
+        <form className="row" onSubmit={(event) => void save(event)}>
           <input
             type="text"
             value={name}
@@ -470,7 +470,7 @@ export function ProjectSheet({
   const live = projectsInView(projects, view);
   const archived = archivedProjects(projects);
 
-  async function create(event: FormEvent) {
+  async function create(event: SyntheticEvent) {
     event.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true);
@@ -635,7 +635,7 @@ export function ProjectSheet({
           ) : null}
         </div>
       </div>
-      <form className="sect" onSubmit={create}>
+      <form className="sect" onSubmit={(event) => void create(event)}>
         <div className="k">New project</div>
         <div className="v">
           <Field
@@ -930,7 +930,7 @@ export function Console({
         <AccountIdentityPage
           creatorId={creatorId}
           navigate={navigate}
-          onSignOut={signOut}
+          onSignOut={() => void signOut()}
         />
       );
     }

@@ -27,17 +27,24 @@ function tableAfter(markdown: string, heading: string): TableRow[] {
   const start = lines.findIndex((line) => line.trim() === heading);
   if (start < 0) return [];
   let index = start + 1;
-  while (index < lines.length && !lines[index]!.trim().startsWith('|')) {
-    if (/^#{1,3}\s/.test(lines[index]!.trim())) return [];
+  while (index < lines.length) {
+    const line = lines[index] ?? '';
+    const trimmed = line.trim();
+    if (trimmed.startsWith('|')) break;
+    if (/^#{1,3}\s/.test(trimmed)) return [];
     index += 1;
   }
-  if (index + 1 >= lines.length) return [];
-  if (!isTableSeparator(lines[index + 1]!)) return [];
-  const headers = splitTableRow(lines[index]!);
+  const headerLine = lines[index];
+  const separatorLine = lines[index + 1];
+  if (headerLine === undefined || separatorLine === undefined) return [];
+  if (!isTableSeparator(separatorLine)) return [];
+  const headers = splitTableRow(headerLine);
   index += 2;
   const rows: TableRow[] = [];
-  while (index < lines.length && lines[index]!.trim().startsWith('|')) {
-    const cells = splitTableRow(lines[index]!);
+  while (index < lines.length) {
+    const line = lines[index] ?? '';
+    if (!line.trim().startsWith('|')) break;
+    const cells = splitTableRow(line);
     rows.push(
       Object.fromEntries(
         headers.map((header, column) => [header, cells[column] ?? '']),
@@ -62,8 +69,9 @@ function guideSections(markdown: string): { title: string; url: string }[] {
   const sections: { title: string; url: string }[] = [];
   for (const line of markdown.split(/\r?\n/)) {
     const match = /^##\s+(.+)$/.exec(line);
-    if (!match) continue;
-    const title = match[1]!.trim();
+    const captured = match?.[1];
+    if (!captured) continue;
+    const title = captured.trim();
     if (title === 'For agents') continue;
     sections.push({ title, url: `/guide.md#${slugifyHeading(title)}` });
   }
@@ -73,7 +81,8 @@ function guideSections(markdown: string): { title: string; url: string }[] {
 function codeRoutes(cell: string): string[] {
   const routes: string[] = [];
   for (const match of cell.matchAll(/`([^`]+)`/g)) {
-    const value = match[1]!;
+    const value = match[1];
+    if (!value) continue;
     if (value.startsWith('/') || /^[A-Z]+\s+\//.test(value)) {
       routes.push(value);
     }
@@ -88,13 +97,13 @@ function plainText(value: string): string {
 function structuredFacts(markdown: string) {
   const baseRows = tableAfter(markdown, '### Base URLs');
   const baseUrls = baseRows.map((row) => ({
-    environment: plainText(row['Environment'] ?? ''),
+    environment: plainText(row.Environment ?? ''),
     baseUrl: plainText(row['Base URL'] ?? ''),
-    notes: plainText(row['Notes'] ?? ''),
+    notes: plainText(row.Notes ?? ''),
   }));
   const endpointRows = tableAfter(markdown, '### Endpoint index');
   const endpoints = endpointRows.map((row) => ({
-    area: plainText(row['Area'] ?? ''),
+    area: plainText(row.Area ?? ''),
     routes: codeRoutes(row['Methods and paths'] ?? ''),
   }));
   return {

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type SyntheticEvent } from 'react';
 import type {
   CreatorConnectionView,
   ProjectServiceView,
@@ -33,7 +33,7 @@ export function ServiceSheet({
   const [error, setError] = useState<unknown>(null);
   const preview = composeServiceUrl(endpointUrl, path);
 
-  async function save(event: FormEvent) {
+  async function save(event: SyntheticEvent) {
     event.preventDefault();
     setInline(null);
     if (!name.trim()) {
@@ -84,7 +84,7 @@ export function ServiceSheet({
       meta="picked by offers"
       onClose={onClose}
     >
-      <form className="sect first" onSubmit={save}>
+      <form className="sect first" onSubmit={(event) => void save(event)}>
         <div className="k">Service</div>
         <div className="v">
           <Field label="Name" hint="shown in the offer service picker">
@@ -170,7 +170,7 @@ export function EndpointSheet({
   const [error, setError] = useState<unknown>(null);
   const canSave = Boolean(url.trim());
 
-  async function save(event: FormEvent) {
+  async function save(event: SyntheticEvent) {
     event.preventDefault();
     if (!canSave) return;
     setBusy('save');
@@ -253,7 +253,7 @@ export function EndpointSheet({
                     type="button"
                     className="lnk"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(secret);
+                      void navigator.clipboard.writeText(secret);
                     }}
                   >
                     Copy
@@ -289,7 +289,7 @@ export function EndpointSheet({
           </div>
         </>
       ) : (
-        <form className="sect first" onSubmit={save}>
+        <form className="sect first" onSubmit={(event) => void save(event)}>
           <div className="k">Endpoint</div>
           <div className="v">
             <Field

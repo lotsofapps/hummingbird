@@ -6,8 +6,6 @@ import { placeTopBarMenu } from './menuPlacement';
 const useIsomorphicLayoutEffect =
   typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-const SHOW_SIGN_IN_NOTICE = true;
-
 /**
  * The console Messages menu. It lists the temporary sign-in notice and every
  * service-plan notice. It is controlled so only one top-bar menu is open.
@@ -26,7 +24,7 @@ export function ConsoleMessages({
   const panel = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const notices = plan?.notices ?? [];
-  const count = notices.length + (SHOW_SIGN_IN_NOTICE ? 1 : 0);
+  const count = notices.length + 1;
 
   useIsomorphicLayoutEffect(() => {
     if (!open) return;
@@ -95,7 +93,7 @@ export function ConsoleMessages({
           <p className="messages-empty">No messages.</p>
         ) : (
           <>
-            {SHOW_SIGN_IN_NOTICE ? <SignInNotice /> : null}
+            <SignInNotice />
             {notices.map((notice) => (
               <p
                 key={notice.code}

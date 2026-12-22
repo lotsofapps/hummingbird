@@ -6,6 +6,7 @@ import type {
   Ledger,
 } from '@hummingbird/application';
 import { LedgerError } from '@hummingbird/domain/errors';
+import { oneRow } from './rows.js';
 
 type IdempotencyResult<T> = { value: T; replayed: true };
 
@@ -266,7 +267,7 @@ export class PostgresLedger implements Ledger {
        LIMIT 2`,
       [input.creatorId, input.accessSecretHash],
     );
-    return result.rows.length === 1 ? result.rows[0]!.id : null;
+    return result.rows.length === 1 ? oneRow(result.rows).id : null;
   }
 
   async expireDue(now = new Date(), batchSize = 100): Promise<number> {

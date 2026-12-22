@@ -59,7 +59,8 @@ export type SignInProviderDefinition = {
 
 function value(entry: string | undefined): string | undefined {
   const trimmed = entry?.trim();
-  return trimmed ? trimmed : undefined;
+  if (!trimmed) return undefined;
+  return trimmed;
 }
 
 function credential(
@@ -156,8 +157,14 @@ export function createSignInAuth(
     return { auth: undefined, warnings };
   }
 
-  const publicUrl = value(env.CREATOR_API_PUBLIC_URL)!.replace(/\/$/, '');
-  const dashboardUrl = value(env.DASHBOARD_URL)!;
+  const publicUrlValue = value(env.CREATOR_API_PUBLIC_URL);
+  const dashboardUrl = value(env.DASHBOARD_URL);
+  const sessionKey = value(env.SESSION_KEY);
+  if (!publicUrlValue || !dashboardUrl || !sessionKey) {
+    warnings.push('Dashboard sign-in is disabled: session variables are unset');
+    return { auth: undefined, warnings };
+  }
+  const publicUrl = publicUrlValue.replace(/\/$/, '');
   const single = enabled.length === 1;
   const providers = enabled.map(
     ({ definition, credentials }): DashboardSignInProvider => {
@@ -183,7 +190,7 @@ export function createSignInAuth(
   return {
     auth: {
       providers,
-      signer: createPayloadSigner(value(env.SESSION_KEY)!),
+      signer: createPayloadSigner(sessionKey),
       dashboardUrl,
     },
     warnings,

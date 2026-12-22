@@ -70,7 +70,7 @@ export function buyLink(linkId: string, origin: string): string {
 /** The `acct_••••7F3Q` shape the console shows for a provider account. */
 export function maskAccount(id: string | null): string {
   if (!id) return 'not set';
-  const prefix = id.match(/^[a-z]+_/i)?.[0] ?? '';
+  const prefix = /^[a-z]+_/i.exec(id)?.[0] ?? '';
   const visible = id
     .slice(prefix.length)
     .replace(/[^0-9a-z]/gi, '')

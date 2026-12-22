@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { oneRow } from './rows.js';
 
 export type OperationalCounts = {
   claimsIssued: number;
@@ -27,7 +28,7 @@ export async function readOperationalCounts(
         WHERE fulfillment_status = 'resolution_required')::int
         AS orders_resolution_required
   `);
-  const row = result.rows[0]!;
+  const row = oneRow(result.rows);
   return {
     claimsIssued: row.claims_issued,
     claimsRedeemed: row.claims_redeemed,

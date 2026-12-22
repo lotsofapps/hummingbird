@@ -130,7 +130,7 @@ export const api = {
     }
   },
 
-  logout: () => request<void>('POST', '/auth/logout'),
+  logout: () => request<undefined>('POST', '/auth/logout'),
 
   signInProviders: () =>
     request<{ providers: SignInProvider[] }>('GET', '/auth/providers'),
@@ -161,7 +161,7 @@ export const api = {
   issueApiToken: () =>
     request<{ token_id: string; api_token: string }>('POST', '/v1/api-tokens'),
   revokeApiToken: (tokenId: string) =>
-    request<void>('DELETE', `/v1/api-tokens/${encodeURIComponent(tokenId)}`),
+    request<undefined>('DELETE', `/v1/api-tokens/${encodeURIComponent(tokenId)}`),
   createProject: (input: CreateProjectRequest) =>
     request<ProjectView>('POST', '/v1/projects', input),
   renameProject: (id: string, input: RenameProjectRequest) =>
@@ -383,7 +383,7 @@ export const api = {
       { project_id: projectId },
     ),
   revokeIntegrationLink: (projectId: string, linkId: string) =>
-    request<void>(
+    request<undefined>(
       'DELETE',
       `/v1/integration-links/${encodeURIComponent(linkId)}?project_id=${encodeURIComponent(projectId)}`,
     ),

@@ -18,7 +18,8 @@ export type Environment = Readonly<Record<string, string | undefined>>;
 
 function value(entry: string | undefined): string | undefined {
   const trimmed = entry?.trim();
-  return trimmed ? trimmed : undefined;
+  if (!trimmed) return undefined;
+  return trimmed;
 }
 
 /** The mode the process states, or undefined when it states none. */
@@ -102,7 +103,9 @@ export function runtimeModeLine(env: Environment): string {
  */
 export function assertEnvironment(
   env: Environment,
-  log: (line: string) => void = console.log,
+  log: (line: string) => void = (line) => {
+    process.stdout.write(`${line}\n`);
+  },
 ): void {
   assertStatedAllowlist(env);
   assertCompleteSignInCredentials(env);

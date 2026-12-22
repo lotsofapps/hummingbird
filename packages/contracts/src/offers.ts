@@ -1,16 +1,14 @@
 import { z } from 'zod';
 import { isValidServicePath } from '@hummingbird/domain';
 
-const projectId = z.string().uuid();
+const projectId = z.uuid();
 
 const httpsCheckoutUrl = z
-  .string()
   .url()
   .max(2000)
   .refine((value) => value.startsWith('https://'), 'https only');
 
 const httpsServiceUrl = z
-  .string()
   .url()
   .max(2000)
   .refine((value) => {
@@ -51,13 +49,13 @@ export const saveProjectConfigRequest = z.object({
 });
 
 const planFields = {
-  price_minor: z.number().int().positive().safe(),
+  price_minor: z.number().int().positive(),
   currency: z.string().regex(/^[A-Z]{3}$/),
-  quota: z.number().int().positive().safe(),
+  quota: z.number().int().positive(),
   quota_unit: z.string().min(1).max(64),
-  validity_seconds: z.number().int().positive().safe(),
+  validity_seconds: z.number().int().positive(),
   operations: z
-    .record(z.string().min(1).max(64), z.number().int().positive().safe())
+    .record(z.string().min(1).max(64), z.number().int().positive())
     .default({}),
 };
 
@@ -74,7 +72,7 @@ export const createPlanVersionRequest = z.object({
 
 export const rollbackPlanRequest = z.object({
   project_id: projectId,
-  version: z.number().int().positive().safe(),
+  version: z.number().int().positive(),
 });
 
 export const renamePlanRequest = z.object({
@@ -87,11 +85,10 @@ const itemSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/);
 const displayMetadata = z.object({
   name: z.string().max(200).optional(),
   description: z.string().max(4000),
-  image_url: z.string().url().max(2000),
+  image_url: z.url().max(2000),
 });
 
 const presentationImage = z
-  .string()
   .url()
   .max(2000)
   .refine((value) => value.startsWith('https://'), 'https only');
@@ -142,9 +139,9 @@ export function presentationView(value: unknown): ItemPresentation {
 export const createItemRequest = z.object({
   project_id: projectId,
   slug: itemSlug,
-  plan_version_id: z.string().uuid(),
+  plan_version_id: z.uuid(),
   product_ref: z.string().trim().max(255).optional(),
-  service_id: z.string().uuid(),
+  service_id: z.uuid(),
   display_metadata: displayMetadata,
 });
 
@@ -168,28 +165,28 @@ export const createOfferRequest = z.object({
 export const updateItemRequest = z.object({
   project_id: projectId,
   slug: itemSlug.optional(),
-  plan_version_id: z.string().uuid().optional(),
+  plan_version_id: z.uuid().optional(),
   product_ref: z.string().trim().max(255).optional(),
-  service_id: z.string().uuid().optional(),
+  service_id: z.uuid().optional(),
   display_metadata: displayMetadata.optional(),
   presentation: itemPresentation.optional(),
 });
 
 export const provisionCreatorRequest = z.object({
-  issuer: z.string().url().max(2000),
+  issuer: z.url().max(2000),
   subject: z.string().min(1).max(255),
-  email: z.string().trim().email().max(320).optional(),
+  email: z.string().trim().pipe(z.email().max(320)).optional(),
 });
 
 export const setCreatorVerifiedEmailRequest = z.object({
-  email: z.string().trim().email().max(320),
+  email: z.string().trim().pipe(z.email().max(320)),
 });
 
 const providerSecret = z.string().min(1).max(2000);
 
 export const attachCreatorEndpointRequest = z.object({
   project_id: projectId,
-  url: z.string().url().max(2000),
+  url: z.url().max(2000),
   bearer_token: providerSecret,
 });
 
@@ -199,7 +196,7 @@ export const saveOfferOptionsRequest = z.object({
     .min(1)
     .max(12),
   quota_units: z.array(z.string().trim().min(1).max(64)).min(1).max(20),
-  validity_presets: z.array(z.number().int().positive().safe()).min(1).max(20),
+  validity_presets: z.array(z.number().int().positive()).min(1).max(20),
   operation_names: z.array(z.string().trim().min(1).max(64)).max(50),
 });
 
@@ -241,7 +238,7 @@ export const saveProfileRequest = z.object({
 // carries only the URL. A replace keeps the stored service secret.
 export const saveCreatorEndpointRequest = z.object({
   project_id: projectId,
-  endpoint_url: z.string().url().max(2000),
+  endpoint_url: z.url().max(2000),
 });
 
 export type CreateProjectRequest = z.infer<typeof createProjectRequest>;

@@ -13,9 +13,11 @@ function requiredEnv(name: string): string {
 }
 
 async function readSecret(name: string): Promise<string> {
-  if (process.env[name]) return process.env[name]!;
+  const existing = process.env[name];
+  if (existing) return existing;
   const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+  for await (const chunk of process.stdin)
+    chunks.push(Buffer.from(chunk as Uint8Array));
   return Buffer.concat(chunks).toString('utf8').trim();
 }
 

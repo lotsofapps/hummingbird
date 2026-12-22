@@ -41,7 +41,8 @@ function integer(name: string, fallback: number): number {
 
 function text(name: string): string | undefined {
   const raw = process.env[name]?.trim();
-  return raw ? raw : undefined;
+  if (!raw) return undefined;
+  return raw;
 }
 
 function list(name: string): string[] {

@@ -38,6 +38,7 @@ import {
   planPaidSql,
   projectWithinLiveServicesSql,
 } from './service-plan-sql.js';
+import { oneRow } from './rows.js';
 
 async function transaction<T>(
   pool: Pool,
@@ -124,7 +125,7 @@ async function movePlanOffersToVersion(
      WHERE creator_id = $1 AND project_id = $2 AND plan_version_id = $3`,
     [creatorId, projectId, targetVersionId],
   );
-  return { movedOfferIds, offerCount: Number(total.rows[0]!.count) };
+  return { movedOfferIds, offerCount: Number(oneRow(total.rows).count) };
 }
 
 function constraintError(error: unknown): CommerceError | null {
@@ -204,6 +205,12 @@ const projectServiceColumns = `service.id, service.project_id, service.name,
      AND linked_item.stage <> 'archived') AS linked_offers,
   service.created_at, service.updated_at`;
 
+function trimmedOrSlug(value: string | undefined, slug: string): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return slug;
+  return trimmed;
+}
+
 function projectServiceRecord(row: ProjectServiceRow): ProjectServiceRecord {
   return {
     id: row.id,
@@ -211,7 +218,7 @@ function projectServiceRecord(row: ProjectServiceRow): ProjectServiceRecord {
     name: row.name,
     path: row.path,
     normalizedPath: row.normalized_path,
-    linkedOffers: Number(row.linked_offers),
+    linkedOffers: row.linked_offers,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -301,7 +308,7 @@ async function lockCreatorPlan(
      WHERE creator_id = $1 FOR UPDATE`,
     [creatorId],
   );
-  const row = plan.rows[0]!;
+  const row = oneRow(plan.rows);
   const state: ServicePlanState = {
     status: effectivePlanStatus(
       { status: row.status, graceEndsAt: row.grace_ends_at },
@@ -715,7 +722,7 @@ async function insertFirstPlanVersion(
       now,
     ],
   );
-  const record = planRecord(inserted.rows[0]!, true, 0);
+  const record = planRecord(oneRow(inserted.rows), true, 0);
   await client.query(
     `INSERT INTO plan_current
       (creator_id, project_id, name, plan_version_id, updated_at)
@@ -766,7 +773,7 @@ async function insertItemRow(
       item.slug,
       linkId,
       item.plan_version_id,
-      item.product_ref?.trim() || item.slug,
+      trimmedOrSlug(item.product_ref, item.slug),
       endpoint.endpointUrl,
       item.service_id,
       endpoint.id,
@@ -778,7 +785,7 @@ async function insertItemRow(
     client,
     creatorId,
     projectId,
-    inserted.rows[0]!.id,
+    oneRow(inserted.rows).id,
   );
   if (!row) throw new Error('item row was not created');
   return itemRecord(row);
@@ -847,7 +854,7 @@ export class PostgresOfferStore implements OfferStore {
            WHERE creator_id = $1 AND status = 'sandbox'`,
           [creatorId],
         );
-        if (sandboxCount.rows[0]!.count >= plan.sandboxLimit)
+        if (oneRow(sandboxCount.rows).count >= plan.sandboxLimit)
           throw new CommerceError(
             'sandbox_limit',
             `The sandbox project limit (${plan.sandboxLimit}) is reached. Choose a larger plan for another sandbox project.`,
@@ -863,7 +870,7 @@ export class PostgresOfferStore implements OfferStore {
         const record = await countedProject(
           client,
           creatorId,
-          inserted.rows[0]!.id,
+          oneRow(inserted.rows).id,
         );
         // A new project starts with the platform template, so the plan editor
         // never opens on an empty pick list.
@@ -922,7 +929,7 @@ export class PostgresOfferStore implements OfferStore {
     if (
       config.payment_paths.includes('provider_checkout') &&
       (config.checkout_url === null ||
-        !/^https:\/\//.test(config.checkout_url) ||
+        !config.checkout_url.startsWith('https://') ||
         /^https:\/\/[^/?#]*@/.test(config.checkout_url))
     )
       throw new CommerceError(
@@ -1002,7 +1009,7 @@ export class PostgresOfferStore implements OfferStore {
          WHERE creator_id = $1 AND status = 'sandbox'`,
         [creatorId],
       );
-      if (sandboxCount.rows[0]!.count >= plan.sandboxLimit)
+      if (oneRow(sandboxCount.rows).count >= plan.sandboxLimit)
         throw new CommerceError(
           'sandbox_limit',
           `The sandbox project limit (${plan.sandboxLimit}) is reached. Choose a larger plan for another sandbox project.`,
@@ -1151,16 +1158,16 @@ export class PostgresOfferStore implements OfferStore {
            ON CONFLICT (creator_id, project_id, name) DO UPDATE
              SET plan_version_id = EXCLUDED.plan_version_id,
                  updated_at = EXCLUDED.updated_at`,
-          [creatorId, projectId, name, inserted.rows[0]!.id, now],
+          [creatorId, projectId, name, oneRow(inserted.rows).id, now],
         );
         const { movedOfferIds, offerCount } = await movePlanOffersToVersion(
           client,
           creatorId,
           projectId,
           name,
-          inserted.rows[0]!.id,
+          oneRow(inserted.rows).id,
         );
-        const record = planRecord(inserted.rows[0]!, true, offerCount);
+        const record = planRecord(oneRow(inserted.rows), true, offerCount);
         await appendAudit(client, creatorId, {
           ...audit,
           entityId: record.id,
@@ -1296,8 +1303,9 @@ export class PostgresOfferStore implements OfferStore {
             [creatorId, projectId, name, newName, now],
           );
         }
-        const currentId = pointer.rows[0]?.plan_version_id ?? rows[0]!.id;
-        const currentRow = rows.find((row) => row.id === currentId) ?? rows[0]!;
+        const firstRow = oneRow(rows);
+        const currentId = pointer.rows[0]?.plan_version_id ?? firstRow.id;
+        const currentRow = rows.find((row) => row.id === currentId) ?? firstRow;
         const held = await client.query<{ items: string }>(
           `SELECT COUNT(*) AS items FROM sellable_item
            WHERE creator_id = $1 AND project_id = $2 AND plan_version_id = $3`,
@@ -1306,7 +1314,7 @@ export class PostgresOfferStore implements OfferStore {
         const record = planRecord(
           { ...currentRow, name: newName },
           true,
-          Number(held.rows[0]!.items),
+          Number(oneRow(held.rows).items),
         );
         await appendAudit(client, creatorId, {
           ...audit,
@@ -1366,7 +1374,7 @@ export class PostgresOfferStore implements OfferStore {
                 AND plan_version_id = ANY($2::uuid[])) AS entitlements`,
           [creatorId, ids],
         );
-        const counts = refs.rows[0]!;
+        const counts = oneRow(refs.rows);
         const reasons: string[] = [];
         if (counts.orders > 0)
           reasons.push(
@@ -1396,7 +1404,7 @@ export class PostgresOfferStore implements OfferStore {
           [creatorId, projectId, name],
         );
         const currentId =
-          pointer.rows[0]?.plan_version_id ?? versions.rows[0]!.id;
+          pointer.rows[0]?.plan_version_id ?? oneRow(versions.rows).id;
         await appendAudit(client, creatorId, {
           ...audit,
           entityId: currentId,
@@ -1635,7 +1643,7 @@ export class PostgresOfferStore implements OfferStore {
              created_at, updated_at`,
           [id, creatorId, projectId, name, path, normalizedPath, now],
         );
-        const row = inserted.rows[0]!;
+        const row = oneRow(inserted.rows);
         const record = projectServiceRecord({ ...row, linked_offers: 0 });
         await appendAudit(client, creatorId, { ...audit, projectId });
         return record;
@@ -1688,7 +1696,7 @@ export class PostgresOfferStore implements OfferStore {
         await appendAudit(client, creatorId, { ...audit, projectId });
         return projectServiceRecord({
           ...row,
-          linked_offers: linked.rows[0]!.count,
+          linked_offers: oneRow(linked.rows).count,
         });
       });
     } catch (error) {
@@ -2006,7 +2014,7 @@ export class PostgresOfferStore implements OfferStore {
           ],
         );
         await appendAudit(client, input.creatorId, input.audit);
-        return couponView(result.rows[0]!);
+        return couponView(oneRow(result.rows));
       });
     } catch (error) {
       couponError(error);
@@ -2069,7 +2077,7 @@ export class PostgresOfferStore implements OfferStore {
           ],
         );
         await appendAudit(client, input.creatorId, input.audit);
-        return couponView(result.rows[0]!);
+        return couponView(oneRow(result.rows));
       });
     } catch (error) {
       couponError(error);
@@ -2101,13 +2109,13 @@ export class PostgresOfferStore implements OfferStore {
            VALUES ($1, $2, $3) RETURNING id`,
           [issuer, subject, now],
         );
-        const userId = user.rows[0]!.id;
+        const userId = oneRow(user.rows).id;
         const creator = await client.query<{ id: string }>(
           `INSERT INTO creator (email_key, email_verified_at)
            VALUES ($1, $2) RETURNING id`,
           [emailKey ?? null, emailKey ? now : null],
         );
-        const creatorId = creator.rows[0]!.id;
+        const creatorId = oneRow(creator.rows).id;
         await client.query(
           `INSERT INTO creator_user (creator_id, user_id, created_at)
            VALUES ($1, $2, $3)`,
@@ -2123,7 +2131,7 @@ export class PostgresOfferStore implements OfferStore {
            VALUES ($1, $2, $3, $4)`,
           [creatorId, userId, actorId, now],
         );
-        return { creatorId, userId, tokenId: key.rows[0]!.id };
+        return { creatorId, userId, tokenId: oneRow(key.rows).id };
       });
     } catch (error) {
       if ((error as { code?: string }).code === '23505')
@@ -2184,7 +2192,7 @@ export class PostgresOfferStore implements OfferStore {
           [creatorId, tokenHash, now],
         );
         await appendAudit(client, creatorId, audit);
-        return { tokenId: key.rows[0]!.id };
+        return { tokenId: oneRow(key.rows).id };
       });
     } catch (error) {
       if ((error as { code?: string }).code === '23503')

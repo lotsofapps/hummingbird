@@ -60,8 +60,8 @@ export function PurchasePage() {
   const expired = status?.fulfillment_status === 'expired';
   const claimReady = paid && status.fulfillment_status === 'fulfilled';
   const claimCode = status?.claim_code ?? null;
-  const claimed = secret !== null || status?.claimed_at != null;
-  const hasServiceUrl = status?.service_url != null;
+  const claimed = secret !== null || (status?.claimed_at ?? null) !== null;
+  const hasServiceUrl = (status?.service_url ?? null) !== null;
   const useLink = secret?.use_link ?? status?.use_link ?? null;
   const accessActive = secret !== null || status?.access_active === true;
   const live = accessActive && (useLink !== null || !hasServiceUrl);
@@ -84,7 +84,7 @@ export function PurchasePage() {
 
       {status ? (
         <ReceiptShell
-          paid={paid ?? false}
+          paid={paid}
           expired={expired}
           stampDate={status.created_at}
           title={

@@ -176,20 +176,21 @@ export function liveServices(
   const live = new Map(
     liveProjects(projects).map((project) => [project.id, project]),
   );
-  return services
-    .filter((service) => live.has(service.projectId))
-    .map((service) => {
-      const project = live.get(service.projectId)!;
-      const projectLiveAt = project.madeLiveAt ?? project.createdAt;
-      return {
+  return services.flatMap((service) => {
+    const project = live.get(service.projectId);
+    if (!project) return [];
+    const projectLiveAt = project.madeLiveAt ?? project.createdAt;
+    return [
+      {
         ...service,
         projectName: project.name,
         liveSince:
           projectLiveAt.getTime() >= service.createdAt.getTime()
             ? projectLiveAt
             : service.createdAt,
-      };
-    });
+      },
+    ];
+  });
 }
 
 export function orderedLiveServices(

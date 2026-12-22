@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type SyntheticEvent } from 'react';
 import type {
   NotificationView,
   PaidServicePlanTier,
@@ -317,7 +317,7 @@ export function AccountPlanPage({
     setBlocksError(true);
   }
 
-  async function submit(event: FormEvent) {
+  async function submit(event: SyntheticEvent) {
     event.preventDefault();
     if (pickerDisabled || sameTarget || busy) return;
     setBusy(true);
@@ -344,6 +344,8 @@ export function AccountPlanPage({
       setBusy(false);
     }
   }
+
+  const renewsAt = plan.current_period_end ?? pending?.effective_at;
 
   return (
     <>
@@ -374,11 +376,11 @@ export function AccountPlanPage({
             <span className="mut">· live services keep running until then</span>
           </div>
         </div>
-      ) : hasSub && (plan.current_period_end || pending) ? (
+      ) : hasSub && renewsAt ? (
         <div className="sect">
           <div className="k">Renews</div>
           <div className="v">
-            {accountDate(plan.current_period_end ?? pending!.effective_at)}
+            {accountDate(renewsAt)}
             {pending ? (
               <span className="mut">
                 {` · then ${tierLabel(pending.tier)} · ${money(
@@ -439,7 +441,7 @@ export function AccountPlanPage({
       <div className="grouplab">
         <span>{hasSub ? 'Change plan' : 'Choose a plan'}</span>
       </div>
-      <form className="planpick" onSubmit={submit}>
+      <form className="planpick" onSubmit={(event) => void submit(event)}>
         <fieldset disabled={pickerDisabled}>
           <legend className="vh">
             {hasSub ? 'Change plan' : 'Choose a plan'}
@@ -601,7 +603,7 @@ export function AccountNotificationsPage({
     setMode('view');
   }
 
-  async function save(event: FormEvent) {
+  async function save(event: SyntheticEvent) {
     event.preventDefault();
     if (busy) return;
     const value = draft.trim();
@@ -667,7 +669,11 @@ export function AccountNotificationsPage({
           />
         )
       ) : mode === 'edit' ? (
-        <form className="sect first" noValidate onSubmit={save}>
+        <form
+          className="sect first"
+          noValidate
+          onSubmit={(event) => void save(event)}
+        >
           <div className="k">Email</div>
           <div className="v">
             <div className="field">
