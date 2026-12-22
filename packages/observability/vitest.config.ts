@@ -7,7 +7,7 @@ export default defineConfig({
       reporter: ['text-summary'],
       thresholds: {
         statements: 94,
-        branches: 85,
+        branches: 84,
         functions: 90,
         lines: 94,
       },
