@@ -264,10 +264,8 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 2. A topic page opens with its trail (`← Back · Setup / Project / <Topic>` or
    `← Back · Setup / Your service / <Topic>`), then the topic name in the band. It has no
    deck: band then paper.
-3. Every topic page is rows inside `.sect`: mono label in the key column (`.k`), value in the
-   value column (`.v`). A read value is bold: `.projval` is Barlow 600 at 17 px, ink,
-   `overflow-wrap: anywhere`.
-4. Only one row is in edit or confirm at a time. Every other row stays in its read view.
+3. Every topic page except Archive is rows inside `.sect`: mono label in the key column (`.k`), value in the value column (`.v`). A read value is bold: `.projval` is Barlow 600 at 17 px, ink, `overflow-wrap: anywhere`. Archive (`project-archive.html`) has no `.sect` rows: it is one `.danger` block holding the heading, the sentence, the actions and any error note.
+4. Only one row is in edit or confirm at a time. Every other row stays in its read view. On Archive the confirm replaces the action inside the block.
 
 **Actions and fields**
 
