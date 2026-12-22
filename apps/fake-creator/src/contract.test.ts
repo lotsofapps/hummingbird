@@ -33,7 +33,7 @@ function runContractCheck(endpoint: string): Promise<{
         env: {
           ...process.env,
           CREATOR_ENDPOINT: endpoint,
-          HUMMINGBIRD_ENDPOINT_SECRET: token,
+          hummingbird_service_secret: token,
           PRODUCT_REF: 'product-1',
         },
         timeout: 20_000,
@@ -50,8 +50,8 @@ function runContractCheck(endpoint: string): Promise<{
 describe('fake creator contract', () => {
   it('passes the creator endpoint contract and reports every call', async () => {
     fake = createFakeCreator({
-      serverKey: token,
-      endpointSecret: token,
+      apiToken: token,
+      serviceSecret: token,
     });
     const { url } = await fake.listen();
     try {

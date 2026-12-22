@@ -5,7 +5,7 @@ export {
   ConnectionInputError,
   PostgresConnectionStore,
 } from './connections.js';
-export { PostgresCreatorKeyReader, hashCreatorKey } from './auth.js';
+export { PostgresApiTokenReader, hashApiToken } from './auth.js';
 export { PostgresEntitlements } from './entitlements.js';
 export { PostgresLedger } from './ledger.js';
 export { readOperationalCounts } from './metrics.js';

@@ -1042,8 +1042,8 @@ function IntegrationLinkSheet({
             </div>
             <p className="note">
               This link is shown only once. It can issue claim codes for this
-              item and nothing else, carries no API key, and can be revoked here
-              if it leaks.
+              item and nothing else, carries no API token, and can be revoked
+              here if it leaks.
             </p>
           </div>
         </div>
@@ -1636,9 +1636,9 @@ export function OfferPage({
           <span className="lab">
             API
             <QuietHelp label="API" title="API">
-              Call the claim code route from your server with a creator API key,
-              or give an outside system an item-scoped integration link. Each
-              call records one Direct sale and returns one claim code.
+              Call the claim code route from your server with an API token, or
+              give an outside system an item-scoped integration link. Each call
+              records one Direct sale and returns one claim code.
             </QuietHelp>
           </span>
           <button
@@ -1664,7 +1664,7 @@ export function OfferPage({
           <div className="v">
             <code>POST /v1/items/{item.id}/claim-code</code>{' '}
             <i>
-              · server key · body: project_id, idempotency_key, optional
+              · API token · body: project_id, idempotency_key, optional
               payment_code, channel, amount_minor · returns claim_code
             </i>
           </div>

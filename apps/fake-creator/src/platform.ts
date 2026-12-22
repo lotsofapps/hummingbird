@@ -76,8 +76,8 @@ export type PostPaidNoticeOptions = {
    * own allowlist. It takes the place of `target`.
    */
   origin?: string;
-  /** The creator server API key that proves the creator tenant. */
-  apiKey: string;
+  /** The creator API token that proves the creator tenant. */
+  apiToken: string;
   orderId: string;
   checkoutKey: string;
   amountMinor: number;
@@ -93,7 +93,7 @@ export type PostPaidNoticeOptions = {
 export async function postPaidNotice({
   target,
   origin,
-  apiKey,
+  apiToken,
   orderId,
   checkoutKey,
   amountMinor,
@@ -112,7 +112,7 @@ export async function postPaidNotice({
     }),
     headers: {
       'content-type': 'application/json',
-      authorization: `Bearer ${apiKey}`,
+      authorization: `Bearer ${apiToken}`,
     },
     ...(send ? { fetch: send } : {}),
     ...(signal ? { signal } : {}),
@@ -124,8 +124,8 @@ export type UsageApiOptions = {
   target?: PlatformTarget;
   /** An exact platform origin, for a caller that already checked it. */
   origin?: string;
-  /** The creator server API key that proves the creator tenant. */
-  apiKey: string;
+  /** The creator API token that proves the creator tenant. */
+  apiToken: string;
   fetch?: typeof fetch;
   signal?: AbortSignal;
 };
@@ -194,7 +194,7 @@ async function postUsage<T>(
     body: JSON.stringify(body),
     headers: {
       'content-type': 'application/json',
-      authorization: `Bearer ${options.apiKey}`,
+      authorization: `Bearer ${options.apiToken}`,
     },
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.signal ? { signal: options.signal } : {}),

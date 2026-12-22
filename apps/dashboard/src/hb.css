@@ -471,7 +471,7 @@
   letter-spacing: .09em; text-transform: uppercase; color: var(--hb-ink-2);
 }
 .hb .cols .r, .hb .hbar .r { text-align: right; }
-.hb .cols.offershead, .hb .cols.planshead, .hb .cols.activityhead, .hb .cols.keyshead {
+.hb .cols.offershead, .hb .cols.planshead, .hb .cols.activityhead, .hb .cols.tokenshead {
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) 150px;
 }
 .hb .cols.setuphead { grid-template-columns: 280px minmax(0, 1fr); }
@@ -1258,7 +1258,7 @@
 .hb .odacts { flex-wrap: wrap; }
 .hb .cols, .hb .sale { padding-left: 16px; padding-right: 16px; }
 .hb .cols, .hb .sale { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
-.hb .cols:not(.offershead):not(.planshead):not(.activityhead):not(.keyshead):not(.setuphead) span:nth-child(1), .hb .cols .c-buyer, .hb .cols:not(.offershead):not(.planshead):not(.activityhead):not(.keyshead):not(.setuphead) span:nth-child(5), .hb .cols.setuphead .c-sum, .hb .cols.offershead .c-terms, .hb .cols.planshead span:nth-child(2), .hb .cols.activityhead span:nth-child(2), .hb .cols.keyshead span:nth-child(2) { display: none; }
+.hb .cols:not(.offershead):not(.planshead):not(.activityhead):not(.tokenshead):not(.setuphead) span:nth-child(1), .hb .cols .c-buyer, .hb .cols:not(.offershead):not(.planshead):not(.activityhead):not(.tokenshead):not(.setuphead) span:nth-child(5), .hb .cols.setuphead .c-sum, .hb .cols.offershead .c-terms, .hb .cols.planshead span:nth-child(2), .hb .cols.activityhead span:nth-child(2), .hb .cols.tokenshead span:nth-child(2) { display: none; }
 .hb .sale .it { grid-column: 1; grid-row: 1; font-size: 18px; }
 .hb .sale .am { grid-column: 2; grid-row: 1; font-size: 18px; }
 .hb .sale .tm { grid-column: 1; grid-row: 2; }

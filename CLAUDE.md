@@ -35,5 +35,5 @@ Keep these boundaries intact:
 - Issue a claim only after verified payment **and** confirmed reservation consumption. A browser redirect is never payment proof.
 - A confirmation timeout keeps fulfillment pending and retryable. Alert once after 15 minutes; continue retrying. A timeout alone never sets `resolution_required` or permits a support override.
 - Overspend is the primary system-wide failure. Usage decisions must be atomic and fail closed.
-- Derive creator scope from a validated API key or verified OIDC session mapped to an operator-provisioned tenant. Never trust a caller-supplied tenant ID.
+- Derive creator scope from a validated API token or verified OIDC session mapped to an operator-provisioned tenant. Never trust a caller-supplied tenant ID.
 - Buyers do not have platform accounts. Checkout email is optional and used only for disclosed purchase recovery; it is deleted no later than 30 days after checkout.

@@ -211,15 +211,15 @@ function offerOptionsView(record: OfferOptionRecord | null): OfferOptionsView {
 
 export type ItemChanges = Omit<UpdateItemRequest, 'project_id'>;
 
-/** One creator key, without the hash the row stores. */
-export type CreatorKeyRecord = {
+/** One API token, without the hash the row stores. */
+export type ApiTokenRecord = {
   id: string;
   createdAt: Date;
   revokedAt: Date | null;
 };
 
 export type OfferStore = {
-  findActiveCreatorKey(keyHash: string): Promise<string | null>;
+  findActiveApiToken(tokenHash: string): Promise<string | null>;
   listProjects(creatorId: string): Promise<ProjectRecord[]>;
   findProject(
     creatorId: string,
@@ -425,26 +425,26 @@ export type OfferStore = {
     issuer: string;
     subject: string;
     emailKey?: string | undefined;
-    keyHash: string;
+    tokenHash: string;
     actorId: string;
     now: Date;
-  }): Promise<{ creatorId: string; userId: string; keyId: string }>;
+  }): Promise<{ creatorId: string; userId: string; tokenId: string }>;
   setCreatorVerifiedEmail(input: {
     creatorId: string;
     emailKey: string;
     actorId: string;
     now: Date;
   }): Promise<void>;
-  issueCreatorKey(input: {
+  issueApiToken(input: {
     creatorId: string;
-    keyHash: string;
+    tokenHash: string;
     now: Date;
     audit: OfferAudit;
-  }): Promise<{ keyId: string }>;
-  listCreatorKeys(creatorId: string): Promise<CreatorKeyRecord[]>;
-  revokeCreatorKey(input: {
+  }): Promise<{ tokenId: string }>;
+  listApiTokens(creatorId: string): Promise<ApiTokenRecord[]>;
+  revokeApiToken(input: {
     creatorId: string;
-    keyId: string;
+    tokenId: string;
     now: Date;
     audit: OfferAudit;
   }): Promise<boolean>;
@@ -452,9 +452,9 @@ export type OfferStore = {
 
 export type OfferDependencies = {
   store: OfferStore;
-  hashKey: (rawKey: string) => string;
+  hashToken: (rawToken: string) => string;
   now?: (() => Date) | undefined;
-  newKey?: (() => string) | undefined;
+  newToken?: (() => string) | undefined;
   newLinkId?: (() => string) | undefined;
   newServiceId?: (() => string) | undefined;
 };
@@ -665,9 +665,9 @@ function validateCoupon(request: CreateCouponRequest): void {
 
 export function createOfferUseCases({
   store,
-  hashKey,
+  hashToken,
   now = () => new Date(),
-  newKey = () => randomBytes(32).toString('base64url'),
+  newToken = () => randomBytes(32).toString('base64url'),
   newLinkId = () => randomBytes(9).toString('base64url'),
   newServiceId = () => randomUUID(),
 }: OfferDependencies) {
@@ -723,8 +723,8 @@ export function createOfferUseCases({
   }
 
   return {
-    async authenticate(keyHash: string): Promise<string | null> {
-      return store.findActiveCreatorKey(keyHash);
+    async authenticate(tokenHash: string): Promise<string | null> {
+      return store.findActiveApiToken(tokenHash);
     },
 
     async listProjects(creatorId: string): Promise<ProjectView[]> {
@@ -1723,21 +1723,21 @@ export function createOfferUseCases({
       subject: string,
       actorId: string,
       email?: string,
-    ): Promise<{ creatorId: string; userId: string; apiKey: string }> {
+    ): Promise<{ creatorId: string; userId: string; apiToken: string }> {
       const at = now();
-      const apiKey = newKey();
+      const apiToken = newToken();
       const created = await store.provisionCreator({
         issuer,
         subject,
         emailKey: email ? normalizeVerifiedEmail(email) : undefined,
-        keyHash: hashKey(apiKey),
+        tokenHash: hashToken(apiToken),
         actorId,
         now: at,
       });
       return {
         creatorId: created.creatorId,
         userId: created.userId,
-        apiKey,
+        apiToken,
       };
     },
 
@@ -1754,16 +1754,16 @@ export function createOfferUseCases({
       });
     },
 
-    async issueCreatorKey(
+    async issueApiToken(
       creatorId: string,
       actorId: string,
       actorType: OfferAudit['actorType'] = 'operator',
-    ): Promise<{ keyId: string; apiKey: string }> {
+    ): Promise<{ tokenId: string; apiToken: string }> {
       const at = now();
-      const apiKey = newKey();
-      const issued = await store.issueCreatorKey({
+      const apiToken = newToken();
+      const issued = await store.issueApiToken({
         creatorId,
-        keyHash: hashKey(apiKey),
+        tokenHash: hashToken(apiToken),
         now: at,
         audit: audit(
           actorType,
@@ -1776,39 +1776,39 @@ export function createOfferUseCases({
           at,
         ),
       });
-      return { keyId: issued.keyId, apiKey };
+      return { tokenId: issued.tokenId, apiToken };
     },
 
-    async listCreatorKeys(creatorId: string): Promise<
+    async listApiTokens(creatorId: string): Promise<
       {
         id: string;
         created_at: string;
         revoked_at: string | null;
       }[]
     > {
-      return (await store.listCreatorKeys(creatorId)).map((key) => ({
+      return (await store.listApiTokens(creatorId)).map((key) => ({
         id: key.id,
         created_at: key.createdAt.toISOString(),
         revoked_at: key.revokedAt?.toISOString() ?? null,
       }));
     },
 
-    async revokeCreatorKey(
+    async revokeApiToken(
       creatorId: string,
-      keyId: string,
+      tokenId: string,
       actorId: string,
       actorType: OfferAudit['actorType'] = 'operator',
     ): Promise<boolean> {
       const at = now();
-      return store.revokeCreatorKey({
+      return store.revokeApiToken({
         creatorId,
-        keyId,
+        tokenId,
         now: at,
         audit: audit(
           actorType,
           actorId,
           'creator_key',
-          keyId,
+          tokenId,
           'creator_key_revoked',
           {},
           {},

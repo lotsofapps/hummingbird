@@ -4,7 +4,7 @@ import type { FakeCreatorOptions, FakeCreatorServer } from './server.js';
 import { createFakeCreator } from './server.js';
 
 const token = 'fake-token';
-const endpointToken = 'fake-endpoint-secret';
+const serviceSecret = 'fake-service-secret';
 
 let fake: FakeCreatorServer | undefined;
 
@@ -15,8 +15,8 @@ afterEach(async () => {
 
 async function start(options: FakeCreatorOptions = {}): Promise<string> {
   fake = createFakeCreator({
-    serverKey: token,
-    endpointSecret: endpointToken,
+    apiToken: token,
+    serviceSecret: serviceSecret,
     faults: true,
     ...options,
   });
@@ -38,7 +38,7 @@ async function post(
         ? {}
         : {
             authorization: `Bearer ${
-              path.startsWith('/v1/') ? endpointToken : token
+              path.startsWith('/v1/') ? serviceSecret : token
             }`,
           }),
     },
@@ -67,7 +67,7 @@ describe('fake-creator server', () => {
       const response = await fetch(`${url}/v1/availability`, {
         method: 'POST',
         headers: {
-          authorization: `Bearer ${endpointToken}`,
+          authorization: `Bearer ${serviceSecret}`,
           'content-type': 'application/json',
           'x-run-id': 'run-faults',
         },
@@ -94,7 +94,7 @@ describe('fake-creator server', () => {
     const response = await fetch(`${url}/v1/availability`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${endpointToken}`,
+        authorization: `Bearer ${serviceSecret}`,
         'content-type': 'application/json',
         'x-run-id': 'run-41',
       },
@@ -263,8 +263,8 @@ describe('fake-creator server', () => {
 
   it('keeps the fault face off and /health on by default', async () => {
     fake = createFakeCreator({
-      serverKey: token,
-      endpointSecret: endpointToken,
+      apiToken: token,
+      serviceSecret: serviceSecret,
     });
     const { url } = await fake.listen();
 
@@ -277,7 +277,7 @@ describe('fake-creator server', () => {
     expect(health.body).toEqual({ status: 'ok' });
   });
 
-  it('requires the server key on every fault route', async () => {
+  it('requires the API token on every fault route', async () => {
     const url = await start();
 
     const missing = await post(url, '/fake/report', undefined, {
@@ -304,10 +304,10 @@ describe('fake-creator server', () => {
     expect((report.body as { calls: unknown }).calls).toEqual({});
   });
 
-  it('certifies the creator face with the endpoint secret and the fault face with the server key only', async () => {
+  it('certifies the creator face with the service secret and the fault face with the API token only', async () => {
     const url = await start();
 
-    const serverKeyOnCreator = await fetch(`${url}/v1/availability`, {
+    const apiTokenOnCreator = await fetch(`${url}/v1/availability`, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${token}`,
@@ -315,12 +315,12 @@ describe('fake-creator server', () => {
       },
       body: JSON.stringify({ product_ref: 'product-1' }),
     });
-    expect(serverKeyOnCreator.status).toBe(401);
+    expect(apiTokenOnCreator.status).toBe(401);
 
     const wrongEndpoint = await fetch(`${url}/v1/availability`, {
       method: 'POST',
       headers: {
-        authorization: 'Bearer another-endpoint-secret',
+        authorization: 'Bearer another-service-secret',
         'content-type': 'application/json',
       },
       body: JSON.stringify({ product_ref: 'product-1' }),
@@ -328,7 +328,7 @@ describe('fake-creator server', () => {
     expect(wrongEndpoint.status).toBe(401);
 
     const endpointOnFault = await fetch(`${url}/fake/report`, {
-      headers: { authorization: `Bearer ${endpointToken}` },
+      headers: { authorization: `Bearer ${serviceSecret}` },
     });
     expect(endpointOnFault.status).toBe(401);
 
@@ -338,7 +338,7 @@ describe('fake-creator server', () => {
     expect(endpointOnCreator.status).toBe(200);
   });
 
-  it('fails closed when no server key is configured', async () => {
+  it('fails closed when no API token is configured', async () => {
     fake = createFakeCreator({ faults: true });
     const { url } = await fake.listen();
 
@@ -356,7 +356,7 @@ describe('fake-creator server', () => {
   });
 
   it('fails closed on each face when only the other secret is configured', async () => {
-    fake = createFakeCreator({ serverKey: token, faults: true });
+    fake = createFakeCreator({ apiToken: token, faults: true });
     const serverOnly = await fake.listen();
     const noEndpoint = await fetch(`${serverOnly.url}/v1/availability`, {
       method: 'POST',
@@ -376,14 +376,14 @@ describe('fake-creator server', () => {
     ).toBe(200);
     await fake.close();
 
-    fake = createFakeCreator({ endpointSecret: endpointToken, faults: true });
+    fake = createFakeCreator({ serviceSecret: serviceSecret, faults: true });
     const endpointOnly = await fake.listen();
     expect(
       (
         await fetch(`${endpointOnly.url}/v1/availability`, {
           method: 'POST',
           headers: {
-            authorization: `Bearer ${endpointToken}`,
+            authorization: `Bearer ${serviceSecret}`,
             'content-type': 'application/json',
           },
           body: JSON.stringify({ product_ref: 'product-1' }),
@@ -393,7 +393,7 @@ describe('fake-creator server', () => {
     expect(
       (
         await fetch(`${endpointOnly.url}/fake/report`, {
-          headers: { authorization: `Bearer ${endpointToken}` },
+          headers: { authorization: `Bearer ${serviceSecret}` },
         })
       ).status,
     ).toBe(401);
@@ -414,7 +414,7 @@ function checkoutSetup() {
   const notices: Notice[] = [];
   const checkout = {
     notificationSecret: 'whsec_test',
-    serverKey: 'hb_creator_key',
+    apiToken: 'hb_creator_token',
     fetch: async (
       input: string | URL | Request,
       init?: RequestInit,
@@ -634,7 +634,7 @@ describe('fake-creator checkout face', () => {
     expect(notices[0]?.url).toBe(`${buyer}/v1/orders/order-2/paid-notice`);
   });
 
-  it('verifies the provider notice and sends the paid notice with the creator key', async () => {
+  it('verifies the provider notice and sends the paid notice with the API token', async () => {
     const { checkout, notices } = checkoutSetup();
     const url = await start({ checkout });
 
@@ -653,7 +653,7 @@ describe('fake-creator checkout face', () => {
     expect(notice.url).toBe(
       `${platformOrigins.development}/v1/orders/order-1/paid-notice`,
     );
-    expect(notice.authorization).toBe('Bearer hb_creator_key');
+    expect(notice.authorization).toBe('Bearer hb_creator_token');
     expect(JSON.parse(notice.body)).toEqual({
       checkout_key: 'checkout-key-1',
       amount_minor: 500,
@@ -816,7 +816,7 @@ function usageSetup(
   return {
     usage: {
       baseUrl: 'http://127.0.0.1:3001',
-      serverKey: 'hb_creator_key',
+      apiToken: 'hb_creator_token',
       operation: 'answer',
       fetch,
     } satisfies NonNullable<FakeCreatorOptions['usage']>,
@@ -875,7 +875,7 @@ describe('fake-creator use face', () => {
     expect(html).toContain('id="remaining"');
     expect(html).toContain('Remaining quota');
     expect(html).toContain('Operation: answer');
-    expect(html).not.toContain('hb_creator_key');
+    expect(html).not.toContain('hb_creator_token');
   });
 
   it('rejects a missing, empty or oversized hb_use before calling the Usage API', async () => {
@@ -911,7 +911,7 @@ describe('fake-creator use face', () => {
     expect(html).not.toContain('secret-abc');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe('http://127.0.0.1:3001/v1/usage/hold');
-    expect(calls[0]?.authorization).toBe('Bearer hb_creator_key');
+    expect(calls[0]?.authorization).toBe('Bearer hb_creator_token');
     expect(calls[0]?.body).toEqual({
       access_secret: 'secret-abc',
       operation: 'answer',

@@ -75,7 +75,7 @@ describe('creator endpoint guard', () => {
     ).rejects.toThrow('unsafe creator host');
   });
 
-  it('refuses 401 and 403 answers as an endpoint secret rejection', async () => {
+  it('refuses 401 and 403 answers as a service secret rejection', async () => {
     for (const status of [401, 403]) {
       const rejected = await answering(status);
       try {
@@ -91,7 +91,7 @@ describe('creator endpoint guard', () => {
           name: 'CreatorRequestError',
           kind: 'http_status',
           status,
-          message: 'creator endpoint rejected the endpoint secret',
+          message: 'creator endpoint rejected the service secret',
         });
       } finally {
         await rejected.close();

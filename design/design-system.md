@@ -105,7 +105,7 @@ Orange is the active filter, the primary button, and the attention count.
 - Sales: the alert strip is its own row (`N Needs you`, `M We are retrying`, each with
   `Show`, and the rally barcode). The seven stage filters and the search field share the
   next row.
-- Offers, Plans, Offer, Activity and Server keys: primary actions, summary counts and the
+- Offers, Plans, Offer, Activity and API tokens: primary actions, summary counts and the
   buy link sit in this deck.
 - Setup index, Project and Project mode, the Project and Your service topic pages, and the
   four Account pages have no page-level controls. They omit the deck, so the band meets the
@@ -118,7 +118,7 @@ Orange is the active filter, the primary button, and the attention count.
 | Anton | `--hb-display` | Page name in the band. One weight. 76 px, 52 px below 760. |
 | Barlow Condensed 500–700 | `--hb-cond` | Offer names, amounts and section titles at 20 px bold. Rail, buttons, filters, stamps at 13–16 px. |
 | Barlow 400–600 | `--hb-ui` | Sentences, notices, help and descriptions at 14–15 px, mixed case. |
-| IBM Plex Mono 400–600 | `--hb-mono` | Times, IDs, keys and the crumb, at 13–14 px. |
+| IBM Plex Mono 400–600 | `--hb-mono` | Times, IDs, API tokens and the crumb, at 13–14 px. |
 
 Rules: display type is uppercase with tight leading (`.84`); condensed labels are uppercase;
 sentence text is never uppercase. Sizes are pixels. Nothing in the kit is under 13 px at any
@@ -193,7 +193,7 @@ used for type.
   (`.cols`). Rows are hairline-separated. No inset gap under the deck.
 - **Table** (`.cols`, `.sale`): condensed head, 20 px condensed offer and amount, mono time
   and buyer, stage stamps. The open row takes a warm fill, an orange left bar and an `open` mark.
-- **Live pane** (`.pane`): charcoal; orange rule; barcode; label, key, note; facts split by
+- **Live pane** (`.pane`): charcoal; orange rule; barcode; label, value, note; facts split by
   hairlines; actions are underlined mono text, the live action underlined in orange.
 - **Sheet** (`.sheetlayer` + `.sheet`): the scrim is charcoal at 58%; the sheet is paper with a
   1 px ink border. A mono label, an Anton name and one mono meta line share a header with
@@ -344,7 +344,7 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 20. The editor sits directly on the paper: no top rule on `.opt-list`, no side inset.
     `Save offer options` and the quiet `Cancel` sit in `.listacts`, 6 px under the last list.
 
-**Service path row and endpoint secret pane**
+**Service path row and service secret pane**
 
 21. The Path field is `.path-row`: the read-only endpoint base (`.path-base`, mono 14 px,
     muted, paper, 1 px rule border, no right border, padding `10px 12px`, max 55% width,
@@ -352,7 +352,7 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
     The composed link shows under it as `Full URL` (`.path-preview`, 6 px below; `.svc-url`
     is mono 14 px, muted, `overflow-wrap: anywhere`). At 760 and below the base takes its own
     line at full width with a full border, and the input drops under it.
-22. The endpoint secret after `Regenerate` is shown in a `.pane` inside the secret row,
+22. The service secret after `Regenerate` is shown in a `.pane` inside the secret row,
     never in a sheet: margin-top 10 px, max 560 px wide, charcoal with the 3 px orange top
     rule and barcode as the shipped pane. Its actions are `.pane .pacts button` in cream,
     condensed 15 px, uppercase, 2 px underline (`--hb-char-rule`, orange on the first action
@@ -375,7 +375,7 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
     the frame with a 16 px margin.
 25. The `?` sits on: Name, Buyer-facing name; Payment paths, the mode heading, Provider
     checkout, Direct sale, Checkout URL; Lists and each list label; Creator endpoint URL,
-    Endpoint secret, Name, Path; Picked by offers; Public guide; offer edit and new offer
+    Service secret, Name, Path; Picked by offers; Public guide; offer edit and new offer
     wizard field labels, including Name and Display name. See
     [`explanations.md`](explanations.md).
 
@@ -535,10 +535,14 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 - Re-locked again on 2026-12-22 to the Setup / Project and Setup / Your service topic pages:
   index pages and topic pages, inline editors, confirm in place, `.error-note` and
   `.done-note`, the option list editor, the service path row and `Full URL` preview, the
-  endpoint secret pane, the quiet `?` marks with their popover, text-action `button.lnk`
+  service secret pane, the quiet `?` marks with their popover, text-action `button.lnk`
   styles, quiet actions, the three-crumb trail that wraps, and six new icon symbols (28
   total) (`<!-- design:locked:87ad93b 2026-12-22 -->`).
 - Re-locked again on 2026-12-22 to put quiet `?` marks on the label line, not raised,
   and to add the offer edit and new offer wizard Name and Display name labels and the
   one-option-per-plan offer editor picker (`<!-- design:locked:60f08a4 2026-12-22 -->`).
+- Re-locked again on 2026-12-22 to rename the two credentials to API token and Service
+  secret: the API tokens page is `api-tokens.html`, the icon symbol is `i-token`, the band
+  and table parts are `band-tokens` and `tokenshead`, and the show-once panes add the env
+  variable name and `Copy env line` (`<!-- design:locked:fc853ee 2026-12-22 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

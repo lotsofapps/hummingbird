@@ -3,7 +3,7 @@ import { CreatorRequestError } from '@hummingbird/providers/commerce';
 import {
   CreatorEndpointInUseError,
   CreatorEndpointNotFoundError,
-  CreatorEndpointSecretRejectedError,
+  CreatorServiceSecretRejectedError,
   CreatorEndpointUnreachableError,
   classifyAvailability,
   classifyCheckout,
@@ -21,10 +21,10 @@ function store(overrides: Record<string, unknown> = {}) {
   return {
     forCreatorEndpoint: vi.fn(async () => ({
       endpointUrl: 'https://old.example/api',
-      endpointSecret: 'old-secret',
+      serviceSecret: 'old-secret',
     })),
     saveCreatorEndpoint: vi.fn(async () => 'connection-1'),
-    regenerateCreatorEndpointSecret: vi.fn(async () => 'connection-1'),
+    regenerateCreatorServiceSecret: vi.fn(async () => 'connection-1'),
     removeCreatorEndpoint: vi.fn(async () => ({ outcome: 'removed' as const })),
     setDisplayName: vi.fn(async () => {}),
     ...overrides,
@@ -32,7 +32,7 @@ function store(overrides: Record<string, unknown> = {}) {
 }
 
 describe('creator endpoint guard', () => {
-  it('generates an endpoint secret, probes with it and stores it once', async () => {
+  it('generates a service secret, probes with it and stores it once', async () => {
     const endpointStore = store();
     const probeEndpoint = vi.fn(async () => {});
     const useCases = createCreatorEndpointUseCases({
@@ -50,7 +50,7 @@ describe('creator endpoint guard', () => {
       }),
     ).resolves.toEqual({
       id: 'connection-1',
-      endpointSecret: 'generated-secret-1',
+      serviceSecret: 'generated-secret-1',
     });
     expect(probeEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://new.example/api',
@@ -62,7 +62,7 @@ describe('creator endpoint guard', () => {
       projectId: 'project-1',
       actorId: 'creator-1',
       endpointUrl: 'https://new.example/api',
-      endpointSecret: 'generated-secret-1',
+      serviceSecret: 'generated-secret-1',
     });
   });
 
@@ -87,7 +87,7 @@ describe('creator endpoint guard', () => {
       }),
     ).rejects.toBeInstanceOf(CreatorEndpointUnreachableError);
 
-    // The candidate is asked once, with the stored endpoint secret because
+    // The candidate is asked once, with the stored service secret because
     // the creator does not type one on replace, and nothing is written.
     expect(probeEndpoint).toHaveBeenCalledTimes(1);
     expect(probeEndpoint).toHaveBeenCalledWith({
@@ -99,13 +99,13 @@ describe('creator endpoint guard', () => {
     expect(endpointStore.removeCreatorEndpoint).not.toHaveBeenCalled();
   });
 
-  it('refuses a save whose candidate rejects the endpoint secret and writes nothing', async () => {
+  it('refuses a save whose candidate rejects the service secret and writes nothing', async () => {
     for (const status of [401, 403]) {
       const endpointStore = store();
       const probeEndpoint = vi.fn(async () => {
         throw new CreatorRequestError(
           'http_status',
-          'creator endpoint rejected the endpoint secret',
+          'creator endpoint rejected the service secret',
           status,
         );
       });
@@ -125,8 +125,8 @@ describe('creator endpoint guard', () => {
         })
         .catch((failure: unknown) => failure);
 
-      expect(error).toBeInstanceOf(CreatorEndpointSecretRejectedError);
-      expect(error).toMatchObject({ message: 'endpoint secret rejected' });
+      expect(error).toBeInstanceOf(CreatorServiceSecretRejectedError);
+      expect(error).toMatchObject({ message: 'service secret rejected' });
       expect(probeEndpoint).toHaveBeenCalledTimes(1);
       expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
       expect(endpointStore.removeCreatorEndpoint).not.toHaveBeenCalled();
@@ -165,7 +165,7 @@ describe('creator endpoint guard', () => {
     });
   });
 
-  it('regenerates the endpoint secret in place without a probe', async () => {
+  it('regenerates the service secret in place without a probe', async () => {
     const endpointStore = store();
     const probeEndpoint = vi.fn(async () => {});
     const useCases = createCreatorEndpointUseCases({
@@ -183,21 +183,21 @@ describe('creator endpoint guard', () => {
       }),
     ).resolves.toEqual({
       id: 'connection-1',
-      endpointSecret: 'generated-secret-2',
+      serviceSecret: 'generated-secret-2',
     });
     expect(probeEndpoint).not.toHaveBeenCalled();
-    expect(endpointStore.regenerateCreatorEndpointSecret).toHaveBeenCalledWith({
+    expect(endpointStore.regenerateCreatorServiceSecret).toHaveBeenCalledWith({
       creatorId: 'creator-1',
       projectId: 'project-1',
       connectionId: 'connection-1',
       actorId: 'creator-1',
-      endpointSecret: 'generated-secret-2',
+      serviceSecret: 'generated-secret-2',
     });
   });
 
   it('answers not found when regenerating another tenant endpoint', async () => {
     const endpointStore = store({
-      regenerateCreatorEndpointSecret: vi.fn(async () => null),
+      regenerateCreatorServiceSecret: vi.fn(async () => null),
     });
     const probeEndpoint = vi.fn(async () => {});
     const useCases = createCreatorEndpointUseCases({
@@ -418,13 +418,13 @@ describe('endpoint test classifier', () => {
     [
       'secret rejected 401',
       { outcome: 'status' as const, status: 401 },
-      'endpoint_secret_rejected',
+      'service_secret_rejected',
       false,
     ],
     [
       'secret rejected 403',
       { outcome: 'status' as const, status: 403 },
-      'endpoint_secret_rejected',
+      'service_secret_rejected',
       false,
     ],
     [
@@ -476,9 +476,9 @@ describe('endpoint test classifier', () => {
       status: 401,
       serviceMessage: 'Bearer secret-token https://x.test/p?token=abc',
     });
-    expect(rejected.message).toContain('Endpoint secret rejected (401)');
-    expect(rejected.diagnosis).toContain('HUMMINGBIRD_ENDPOINT_SECRET');
-    expect(rejected.diagnosis).toContain('regenerate the endpoint secret');
+    expect(rejected.message).toContain('Service secret rejected (401)');
+    expect(rejected.diagnosis).toContain('hummingbird_service_secret');
+    expect(rejected.diagnosis).toContain('regenerate the service secret');
     expect(rejected.serviceMessage).not.toContain('secret-token');
     expect(rejected.serviceMessage).not.toContain('token=abc');
     expect(rejected.serviceMessage).not.toContain('?token');

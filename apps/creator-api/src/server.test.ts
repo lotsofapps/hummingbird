@@ -89,8 +89,8 @@ const claimEncryption = createAesGcmEncryption('11'.repeat(32));
 
 function offers(): OfferStore {
   return {
-    findActiveCreatorKey: vi.fn<OfferStore['findActiveCreatorKey']>(
-      async (hash) => (hash === 'hashed:creator-key' ? 'creator-1' : null),
+    findActiveApiToken: vi.fn<OfferStore['findActiveApiToken']>(async (hash) =>
+      hash === 'hashed:creator-token' ? 'creator-1' : null,
     ),
     listProjects: vi.fn<OfferStore['listProjects']>(async () => [project]),
     findProject: vi.fn<OfferStore['findProject']>(async () => project),
@@ -166,22 +166,22 @@ function offers(): OfferStore {
     provisionCreator: vi.fn<OfferStore['provisionCreator']>(async () => ({
       creatorId: 'creator-2',
       userId: 'user-2',
-      keyId: 'key-2',
+      tokenId: 'key-2',
     })),
     setCreatorVerifiedEmail: vi.fn<OfferStore['setCreatorVerifiedEmail']>(
       async () => undefined,
     ),
-    issueCreatorKey: vi.fn<OfferStore['issueCreatorKey']>(async () => ({
-      keyId: 'key-3',
+    issueApiToken: vi.fn<OfferStore['issueApiToken']>(async () => ({
+      tokenId: 'key-3',
     })),
-    listCreatorKeys: vi.fn<OfferStore['listCreatorKeys']>(async () => [
+    listApiTokens: vi.fn<OfferStore['listApiTokens']>(async () => [
       {
         id: 'key-1',
         createdAt: new Date('2026-01-01T00:00:00Z'),
         revokedAt: null,
       },
     ]),
-    revokeCreatorKey: vi.fn<OfferStore['revokeCreatorKey']>(async () => true),
+    revokeApiToken: vi.fn<OfferStore['revokeApiToken']>(async () => true),
   };
 }
 
@@ -220,7 +220,7 @@ function inMemoryConnections(
     creatorId: string;
     projectId: string;
     endpointUrl: string;
-    endpointSecret: string;
+    serviceSecret: string;
   }> = [];
   let issued = 0;
   function nextId(): string {
@@ -247,7 +247,7 @@ function inMemoryConnections(
         creatorId: input.creatorId,
         projectId: input.projectId,
         endpointUrl,
-        endpointSecret: input.bearerToken,
+        serviceSecret: input.bearerToken,
       });
       return id;
     },
@@ -263,7 +263,7 @@ function inMemoryConnections(
           candidate.projectId === projectId,
       );
       return row
-        ? { endpointUrl: row.endpointUrl, endpointSecret: row.endpointSecret }
+        ? { endpointUrl: row.endpointUrl, serviceSecret: row.serviceSecret }
         : null;
     },
     async saveCreatorEndpoint(input) {
@@ -279,12 +279,12 @@ function inMemoryConnections(
       if (input.connectionId && !row) return null;
       if (row) {
         row.endpointUrl = endpointUrl;
-        if (input.endpointSecret) row.endpointSecret = input.endpointSecret;
+        if (input.serviceSecret) row.serviceSecret = input.serviceSecret;
         return row.id;
       }
-      if (!input.endpointSecret)
+      if (!input.serviceSecret)
         throw new ConnectionInputError(
-          'creator endpoint needs an endpoint secret',
+          'creator endpoint needs a service secret',
         );
       const id = nextId();
       creatorRows.push({
@@ -292,11 +292,11 @@ function inMemoryConnections(
         creatorId: input.creatorId,
         projectId: input.projectId,
         endpointUrl,
-        endpointSecret: input.endpointSecret,
+        serviceSecret: input.serviceSecret,
       });
       return id;
     },
-    async regenerateCreatorEndpointSecret(input) {
+    async regenerateCreatorServiceSecret(input) {
       const row = creatorRows.find(
         (candidate) =>
           candidate.id === input.connectionId &&
@@ -304,7 +304,7 @@ function inMemoryConnections(
           candidate.projectId === input.projectId,
       );
       if (!row) return null;
-      row.endpointSecret = input.endpointSecret;
+      row.serviceSecret = input.serviceSecret;
       return row.id;
     },
     async removeCreatorEndpoint(input) {
@@ -324,7 +324,7 @@ function inMemoryConnections(
     async forCreatorConnection(id) {
       const row = creatorRows.find((candidate) => candidate.id === id);
       return row
-        ? { endpointUrl: row.endpointUrl, bearerToken: row.endpointSecret }
+        ? { endpointUrl: row.endpointUrl, bearerToken: row.serviceSecret }
         : null;
     },
     async projectContext() {
@@ -373,7 +373,7 @@ function creatorServer(
     connections,
     handles: options.handles ?? ({} as PurchaseHandleSigner),
     encryption: claimEncryption,
-    hashKey: (raw) => `hashed:${raw}`,
+    hashToken: (raw) => `hashed:${raw}`,
     ticketBaseUrl: 'https://dash.example',
     operatorToken: options.operatorToken,
   });
@@ -412,7 +412,7 @@ function app(
     connections: inMemoryConnections(),
     handles: {} as PurchaseHandleSigner,
     encryption: claimEncryption,
-    hashKey: (raw) => `hashed:${raw}`,
+    hashToken: (raw) => `hashed:${raw}`,
     operatorToken,
     ...(operatorRequests ? { operatorRequests } : {}),
     auth,
@@ -432,15 +432,15 @@ afterEach(async () => {
 });
 
 describe('creator API routes', () => {
-  it('rejects a creator route without a creator key', async () => {
+  it('rejects a creator route without an API token', async () => {
     const store = offers();
     server = app(store);
     const response = await server.inject({ method: 'GET', url: '/v1/plans' });
     expect(response.statusCode).toBe(401);
-    expect(store.findActiveCreatorKey).not.toHaveBeenCalled();
+    expect(store.findActiveApiToken).not.toHaveBeenCalled();
   });
 
-  it('rejects an unknown creator key', async () => {
+  it('rejects an unknown API token', async () => {
     const store = offers();
     server = app(store);
     const response = await server.inject({
@@ -451,13 +451,13 @@ describe('creator API routes', () => {
     expect(response.statusCode).toBe(401);
   });
 
-  it('creates a plan for the creator derived from the key', async () => {
+  it('creates a plan for the creator derived from the API token', async () => {
     const store = offers();
     server = app(store);
     const response = await server.inject({
       method: 'POST',
       url: '/v1/plans',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         name: 'starter',
@@ -480,10 +480,10 @@ describe('creator API routes', () => {
     );
   });
 
-  it('archives and unarchives a project for the key owner', async () => {
+  it('archives and unarchives a project for the API token owner', async () => {
     const store = offers();
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
 
     const archived = await server.inject({
       method: 'POST',
@@ -551,7 +551,7 @@ describe('creator API routes', () => {
       status: 'archived',
     });
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
     const itemId = '22222222-2222-4222-8222-222222222222';
     const serviceId = '33333333-3333-4333-8333-333333333333';
     const planRequest = {
@@ -705,7 +705,7 @@ describe('creator API routes', () => {
     vi.mocked(store.findProject).mockResolvedValue(archived);
     vi.mocked(store.listProjects).mockResolvedValue([archived]);
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
     const query = `?project_id=${projectId}`;
 
     const projects = await server.inject({
@@ -739,7 +739,7 @@ describe('creator API routes', () => {
   it('saves per-mode config and refuses an invalid checkout URL', async () => {
     const store = offers();
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
     const live = {
       service_url: 'https://creator.example/api',
       payment_paths: ['direct_sale', 'provider_checkout'],
@@ -861,7 +861,7 @@ describe('creator API routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/offers',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         plan: {
@@ -908,7 +908,7 @@ describe('creator API routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/offers',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         plan: {
@@ -997,7 +997,7 @@ describe('creator API routes', () => {
     const unauthorized = await server.inject({
       method: 'POST',
       url: '/v1/operator/creators',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { issuer: 'https://issuer.example', subject: 'subject-1' },
     });
     expect(unauthorized.statusCode).toBe(401);
@@ -1017,13 +1017,13 @@ describe('creator API routes', () => {
       creator_id: 'creator-2',
       user_id: 'user-2',
     });
-    expect(typeof response.json().api_key).toBe('string');
+    expect(typeof response.json().api_token).toBe('string');
     expect(store.provisionCreator).toHaveBeenCalledWith(
       expect.objectContaining({
         issuer: 'https://issuer.example',
         subject: 'subject-1',
         emailKey: 'owner@example.com',
-        keyHash: expect.stringMatching(/^hashed:/),
+        tokenHash: expect.stringMatching(/^hashed:/),
         actorId: 'operator',
       }),
     );
@@ -1037,7 +1037,7 @@ describe('creator API routes', () => {
     const unauthorized = await server.inject({
       method: 'PUT',
       url: `/v1/operator/creators/${creatorId}/verified-email`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { email: 'owner@example.com' },
     });
     expect(unauthorized.statusCode).toBe(401);
@@ -1087,28 +1087,28 @@ describe('creator API routes', () => {
     expect(conflict.statusCode).toBe(409);
   });
 
-  it('issues and revokes keys only for the operator', async () => {
+  it('issues and revokes API tokens only for the operator', async () => {
     const store = offers();
     server = app(store, 'operator-secret');
     const creatorId = '11111111-1111-1111-1111-111111111111';
     const denied = await server.inject({
       method: 'POST',
-      url: `/v1/operator/creators/${creatorId}/keys`,
-      headers: { authorization: 'Bearer creator-key' },
+      url: `/v1/operator/creators/${creatorId}/api-tokens`,
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(denied.statusCode).toBe(401);
 
     const issued = await server.inject({
       method: 'POST',
-      url: `/v1/operator/creators/${creatorId}/keys`,
+      url: `/v1/operator/creators/${creatorId}/api-tokens`,
       headers: { authorization: 'Bearer operator-secret' },
     });
     expect(issued.statusCode).toBe(201);
-    expect(issued.json()).toMatchObject({ key_id: 'key-3' });
+    expect(issued.json()).toMatchObject({ token_id: 'key-3' });
 
     const revoked = await server.inject({
       method: 'DELETE',
-      url: `/v1/operator/creators/${creatorId}/keys/22222222-2222-2222-2222-222222222222`,
+      url: `/v1/operator/creators/${creatorId}/api-tokens/22222222-2222-2222-2222-222222222222`,
       headers: { authorization: 'Bearer operator-secret' },
     });
     expect(revoked.statusCode).toBe(204);
@@ -1127,7 +1127,7 @@ describe('creator API routes', () => {
     const denied = await server.inject({
       method: 'POST',
       url: `/v1/operator/entitlements/${entitlementId}/revoke`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(denied.statusCode).toBe(401);
     expect(revokeEntitlement).not.toHaveBeenCalled();
@@ -1265,7 +1265,7 @@ describe('creator-api server', () => {
     };
   }
 
-  it('requires a creator key for reads', async () => {
+  it('requires an API token for reads', async () => {
     server = app(offers(), undefined, reads({}));
     for (const url of [
       '/v1/orders',
@@ -1292,7 +1292,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/orders?limit=10&project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([
@@ -1310,7 +1310,7 @@ describe('creator-api server', () => {
     const invalid = await server.inject({
       method: 'GET',
       url: `/v1/orders?limit=0&project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(invalid.statusCode).toBe(400);
   });
@@ -1321,7 +1321,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/orders/${order.id}?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
@@ -1333,13 +1333,13 @@ describe('creator-api server', () => {
     const missing = await server.inject({
       method: 'GET',
       url: `/v1/orders/55555555-5555-5555-5555-555555555555?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(missing.statusCode).toBe(404);
     const malformed = await server.inject({
       method: 'GET',
       url: '/v1/orders/not-a-uuid',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(malformed.statusCode).toBe(404);
   });
@@ -1362,7 +1362,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/claims?limit=10&project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     const body = response.json();
@@ -1395,7 +1395,7 @@ describe('creator-api server', () => {
     const hidden = await server.inject({
       method: 'POST',
       url: `/v1/claims/${claim.id}/reveal?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(hidden.statusCode).toBe(404);
     expect(store.recordClaimReveal).not.toHaveBeenCalled();
@@ -1413,7 +1413,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'POST',
       url: `/v1/claims/${claim.id}/reveal?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
@@ -1433,14 +1433,14 @@ describe('creator-api server', () => {
     const list = await server.inject({
       method: 'GET',
       url: `/v1/claims?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(JSON.stringify(list.json())).not.toContain('HB-9F2C-4471');
 
     const malformed = await server.inject({
       method: 'POST',
       url: '/v1/claims/not-a-uuid/reveal',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(malformed.statusCode).toBe(404);
   });
@@ -1451,7 +1451,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/entitlements?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([
@@ -1492,7 +1492,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/entitlements/${entitlementId}/balance?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ remaining: 7, held: 5, state: 'active' });
@@ -1508,7 +1508,7 @@ describe('creator-api server', () => {
     const malformed = await server.inject({
       method: 'GET',
       url: '/v1/entitlements/not-a-uuid/balance',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(malformed.statusCode).toBe(404);
     expect(balance).toHaveBeenCalledTimes(1);
@@ -1524,7 +1524,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/entitlements/44444444-4444-4444-4444-444444444444/balance?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(404);
     expect(response.json()).toEqual({
@@ -1553,7 +1553,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/connections?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
@@ -1571,29 +1571,29 @@ describe('creator-api server', () => {
     expect(store.listConnections).toHaveBeenCalledWith('creator-1', projectId);
   });
 
-  it('generates an endpoint secret on create and never returns it again', async () => {
+  it('generates a service secret on create and never returns it again', async () => {
     const connections = inMemoryConnections();
     const probeEndpoint = vi.fn(async () => {});
     server = creatorServer(connections, { probeEndpoint });
     const saved = await server.inject({
       method: 'POST',
       url: '/v1/connections',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         endpoint_url: 'https://creator.example/api',
       },
     });
     expect(saved.statusCode).toBe(201);
-    const { connection_id, endpoint_secret } = saved.json() as {
+    const { connection_id, service_secret } = saved.json() as {
       connection_id: string;
-      endpoint_secret: string;
+      service_secret: string;
     };
     expect(connection_id).toBeTruthy();
-    expect(endpoint_secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(service_secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(probeEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://creator.example/api',
-      bearerToken: endpoint_secret,
+      bearerToken: service_secret,
       mode: 'live',
       params: {},
       serviceUrl: null,
@@ -1608,10 +1608,10 @@ describe('creator-api server', () => {
     );
     expect(stored).toEqual({
       endpointUrl: 'https://creator.example/api',
-      endpointSecret: endpoint_secret,
+      serviceSecret: service_secret,
     });
 
-    // Reads offer the host only; the endpoint secret never comes back.
+    // Reads offer the host only; the service secret never comes back.
     server = app(
       offers(),
       undefined,
@@ -1633,17 +1633,17 @@ describe('creator-api server', () => {
     const listed = await server.inject({
       method: 'GET',
       url: `/v1/connections?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(listed.statusCode).toBe(200);
     expect(JSON.stringify(listed.json())).toContain(
       'https://creator.example/api',
     );
-    expect(JSON.stringify(listed.json())).not.toContain(endpoint_secret);
-    expect(JSON.stringify(listed.json())).not.toContain('endpoint_secret');
+    expect(JSON.stringify(listed.json())).not.toContain(service_secret);
+    expect(JSON.stringify(listed.json())).not.toContain('service_secret');
   });
 
-  it('replaces the endpoint URL and keeps the stored endpoint secret', async () => {
+  it('replaces the endpoint URL and keeps the stored service secret', async () => {
     const connections = inMemoryConnections();
     const existing = await connections.provisionCreator({
       creatorId: 'creator-1',
@@ -1657,7 +1657,7 @@ describe('creator-api server', () => {
     const replaced = await server.inject({
       method: 'PUT',
       url: `/v1/connections/${existing}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         endpoint_url: 'https://new.example/api',
@@ -1677,11 +1677,11 @@ describe('creator-api server', () => {
       connections.forCreatorEndpoint('creator-1', projectId, existing),
     ).resolves.toEqual({
       endpointUrl: 'https://new.example/api',
-      endpointSecret: 'old-secret',
+      serviceSecret: 'old-secret',
     });
   });
 
-  it('regenerates the endpoint secret in place without a probe', async () => {
+  it('regenerates the service secret in place without a probe', async () => {
     const connections = inMemoryConnections();
     const existing = await connections.provisionCreator({
       creatorId: 'creator-1',
@@ -1697,26 +1697,26 @@ describe('creator-api server', () => {
     const rotated = await server.inject({
       method: 'POST',
       url: `/v1/connections/${existing}/secret?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(rotated.statusCode).toBe(200);
     const body = rotated.json() as {
       connection_id: string;
-      endpoint_secret: string;
+      service_secret: string;
     };
     expect(body.connection_id).toBe(existing);
-    expect(body.endpoint_secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(body.endpoint_secret).not.toBe('old-secret');
+    expect(body.service_secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(body.service_secret).not.toBe('old-secret');
     expect(probeEndpoint).not.toHaveBeenCalled();
 
     await expect(
       connections.forCreatorEndpoint('creator-1', projectId, existing),
     ).resolves.toEqual({
       endpointUrl: 'https://creator.example/api',
-      endpointSecret: body.endpoint_secret,
+      serviceSecret: body.service_secret,
     });
 
-    // The next test sends only the new endpoint secret.
+    // The next test sends only the new service secret.
     const testEndpoint = vi.fn(async () => ({
       availability: { outcome: 'answered' as const, body: { available: true } },
       checkoutUrls: [],
@@ -1725,12 +1725,12 @@ describe('creator-api server', () => {
     const reachable = await server.inject({
       method: 'POST',
       url: `/v1/connections/${existing}/test?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(reachable.statusCode).toBe(200);
     expect(testEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://creator.example/api',
-      bearerToken: body.endpoint_secret,
+      bearerToken: body.service_secret,
       mode: 'live',
       params: {},
       serviceUrl: null,
@@ -1758,7 +1758,7 @@ describe('creator-api server', () => {
       const response = await server.inject({
         method: 'POST',
         url: `/v1/connections/${id}/secret?project_id=${projectId}`,
-        headers: { authorization: 'Bearer creator-key' },
+        headers: { authorization: 'Bearer creator-token' },
       });
       expect(response.statusCode).toBe(404);
     }
@@ -1767,7 +1767,7 @@ describe('creator-api server', () => {
       connections.forCreatorEndpoint('creator-2', projectId, foreign),
     ).resolves.toEqual({
       endpointUrl: 'https://other.example/api',
-      endpointSecret: 'other-secret',
+      serviceSecret: 'other-secret',
     });
   });
 
@@ -1809,7 +1809,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'POST',
       url: `/v1/connections/${connectionId}/test?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
@@ -1861,7 +1861,7 @@ describe('creator-api server', () => {
       ),
     ).toEqual({
       endpointUrl: 'https://creator.example/api',
-      endpointSecret: 'token-1',
+      serviceSecret: 'token-1',
     });
   });
 
@@ -1883,7 +1883,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'POST',
       url: `/v1/connections/${connectionId}/test?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
@@ -1920,7 +1920,7 @@ describe('creator-api server', () => {
       const response = await server.inject({
         method: 'POST',
         url: `/v1/connections/${id}/test?project_id=${projectId}`,
-        headers: { authorization: 'Bearer creator-key' },
+        headers: { authorization: 'Bearer creator-token' },
       });
       expect(response.statusCode).toBe(404);
     }
@@ -1950,7 +1950,7 @@ describe('creator-api server', () => {
       connections: inMemoryConnections(),
       handles: {} as PurchaseHandleSigner,
       encryption: claimEncryption,
-      hashKey: (raw) => `hashed:${raw}`,
+      hashToken: (raw) => `hashed:${raw}`,
       build: { version: '0.1.0', commit: 'a'.repeat(40) },
     });
     const response = await server.inject({ method: 'GET', url: '/version' });
@@ -1966,7 +1966,7 @@ describe('creator-api server', () => {
     const saved = await server.inject({
       method: 'PUT',
       url: '/v1/profile',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { display_name: ' Acme ' },
     });
     expect(saved.statusCode).toBe(200);
@@ -1975,7 +1975,7 @@ describe('creator-api server', () => {
     const cleared = await server.inject({
       method: 'PUT',
       url: '/v1/profile',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { display_name: '' },
     });
     expect(cleared.statusCode).toBe(200);
@@ -1998,7 +1998,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'PUT',
       url: `/v1/connections/${existing}?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         endpoint_url: 'https://new.example/api',
@@ -2012,11 +2012,11 @@ describe('creator-api server', () => {
       connections.forCreatorEndpoint('creator-1', projectId, existing),
     ).resolves.toEqual({
       endpointUrl: 'https://old.example/api',
-      endpointSecret: 'old-token',
+      serviceSecret: 'old-token',
     });
   });
 
-  it('refuses a save whose endpoint rejects the endpoint secret and keeps the old one', async () => {
+  it('refuses a save whose endpoint rejects the service secret and keeps the old one', async () => {
     for (const status of [401, 403]) {
       const connections = inMemoryConnections();
       const existing = await connections.provisionCreator({
@@ -2029,7 +2029,7 @@ describe('creator-api server', () => {
       const probeEndpoint = vi.fn(async () => {
         throw new CreatorRequestError(
           'http_status',
-          'creator endpoint rejected the endpoint secret',
+          'creator endpoint rejected the service secret',
           status,
         );
       });
@@ -2037,7 +2037,7 @@ describe('creator-api server', () => {
       const response = await server.inject({
         method: 'PUT',
         url: `/v1/connections/${existing}?project_id=${projectId}`,
-        headers: { authorization: 'Bearer creator-key' },
+        headers: { authorization: 'Bearer creator-token' },
         payload: {
           project_id: projectId,
           endpoint_url: 'https://new.example/api',
@@ -2045,15 +2045,15 @@ describe('creator-api server', () => {
       });
       expect(response.statusCode).toBe(422);
       expect(response.json()).toMatchObject({
-        code: 'endpoint_secret_rejected',
-        message: 'endpoint secret rejected',
+        code: 'service_secret_rejected',
+        message: 'service secret rejected',
       });
       expect(probeEndpoint).toHaveBeenCalledTimes(1);
       await expect(
         connections.forCreatorEndpoint('creator-1', projectId, existing),
       ).resolves.toEqual({
         endpointUrl: 'https://old.example/api',
-        endpointSecret: 'old-token',
+        serviceSecret: 'old-token',
       });
     }
   });
@@ -2074,7 +2074,7 @@ describe('creator-api server', () => {
     const replace = await server.inject({
       method: 'PUT',
       url: `/v1/connections/${foreign}?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         endpoint_url: 'https://mine.example/api',
@@ -2084,14 +2084,14 @@ describe('creator-api server', () => {
     const remove = await server.inject({
       method: 'DELETE',
       url: `/v1/connections/${foreign}?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(remove.statusCode).toBe(404);
     await expect(
       connections.forCreatorEndpoint('creator-2', projectId, foreign),
     ).resolves.toEqual({
       endpointUrl: 'https://other.example/api',
-      endpointSecret: 'other-token',
+      serviceSecret: 'other-token',
     });
 
     // And the read is scoped by the store, not by the response shape.
@@ -2108,7 +2108,7 @@ describe('creator-api server', () => {
     const listed = await server.inject({
       method: 'GET',
       url: `/v1/connections?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(listed.statusCode).toBe(200);
     expect(JSON.stringify(listed.json())).not.toContain('other.example');
@@ -2119,7 +2119,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/projects/${projectId}/offer-options`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
@@ -2182,7 +2182,7 @@ describe('creator-api server', () => {
       ...service,
     }));
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
 
     const listed = await server.inject({
       method: 'GET',
@@ -2291,7 +2291,7 @@ describe('creator-api server', () => {
       NonNullable<OfferStore['removeProjectService']>
     >(async () => null);
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
 
     const anonymous = await server.inject({
       method: 'GET',
@@ -2425,7 +2425,7 @@ describe('creator-api server', () => {
       vi.fn<NonNullable<OfferStore['updateProjectService']>>();
     vi.mocked(store.findCreatorEndpoint!).mockResolvedValue(null);
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
 
     const listed = await server.inject({
       method: 'GET',
@@ -2489,7 +2489,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/projects/${projectId}/offer-options`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(404);
   });
@@ -2517,7 +2517,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'DELETE',
       url: `/v1/connections/${existing}?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toMatchObject({
@@ -2581,7 +2581,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/audit?limit=10&project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([
@@ -2603,7 +2603,7 @@ describe('creator-api server', () => {
     const defaulted = await server.inject({
       method: 'GET',
       url: `/v1/audit?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(defaulted.statusCode).toBe(200);
     expect(store.listAudit).toHaveBeenLastCalledWith(
@@ -2615,13 +2615,13 @@ describe('creator-api server', () => {
     const invalid = await server.inject({
       method: 'GET',
       url: `/v1/audit?limit=0&project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(invalid.statusCode).toBe(400);
   });
 });
 
-describe('creator key routes', () => {
+describe('API token routes', () => {
   const signer = createPayloadSigner('s'.repeat(32));
   const identity: IdentityProvider = {
     authorizationUrl: vi.fn(async () => 'https://issuer.example/authorize'),
@@ -2665,17 +2665,17 @@ describe('creator key routes', () => {
     };
   }
 
-  it('lists the signed-in creator’s keys without any key value', async () => {
+  it('lists the signed-in creator’s API tokens without any token value', async () => {
     const store = offers();
     server = app(store, undefined, readStore(), auth);
     const response = await server.inject({
       method: 'GET',
-      url: '/v1/keys',
+      url: '/v1/api-tokens',
       headers: { cookie },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
-      keys: [
+      api_tokens: [
         {
           id: 'key-1',
           created_at: '2026-01-01T00:00:00.000Z',
@@ -2683,23 +2683,23 @@ describe('creator key routes', () => {
         },
       ],
     });
-    expect(store.listCreatorKeys).toHaveBeenCalledWith('creator-1');
+    expect(store.listApiTokens).toHaveBeenCalledWith('creator-1');
   });
 
-  it('issues a key to the signed-in creator once', async () => {
+  it('issues an API token to the signed-in creator once', async () => {
     const store = offers();
     server = app(store, undefined, readStore(), auth);
     const response = await server.inject({
       method: 'POST',
-      url: '/v1/keys',
+      url: '/v1/api-tokens',
       headers: { cookie, 'sec-fetch-site': 'same-origin' },
     });
     expect(response.statusCode).toBe(201);
-    const body = response.json() as { key_id: string; api_key: string };
-    expect(body.key_id).toBe('key-3');
-    expect(typeof body.api_key).toBe('string');
-    expect(body.api_key.length).toBeGreaterThan(20);
-    expect(store.issueCreatorKey).toHaveBeenCalledWith(
+    const body = response.json() as { token_id: string; api_token: string };
+    expect(body.token_id).toBe('key-3');
+    expect(typeof body.api_token).toBe('string');
+    expect(body.api_token.length).toBeGreaterThan(20);
+    expect(store.issueApiToken).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
         audit: expect.objectContaining({
@@ -2710,19 +2710,19 @@ describe('creator key routes', () => {
     );
   });
 
-  it('revokes only a key the creator owns', async () => {
+  it('revokes only an API token the creator owns', async () => {
     const store = offers();
     server = app(store, undefined, readStore(), auth);
     const revoked = await server.inject({
       method: 'DELETE',
-      url: '/v1/keys/22222222-2222-4222-8222-222222222222',
+      url: '/v1/api-tokens/22222222-2222-4222-8222-222222222222',
       headers: { cookie, 'sec-fetch-site': 'same-origin' },
     });
     expect(revoked.statusCode).toBe(204);
-    expect(store.revokeCreatorKey).toHaveBeenCalledWith(
+    expect(store.revokeApiToken).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
-        keyId: '22222222-2222-4222-8222-222222222222',
+        tokenId: '22222222-2222-4222-8222-222222222222',
         audit: expect.objectContaining({
           actorType: 'creator_service',
           actorId: 'creator-1',
@@ -2730,37 +2730,40 @@ describe('creator key routes', () => {
       }),
     );
 
-    vi.mocked(store.revokeCreatorKey).mockResolvedValueOnce(false);
+    vi.mocked(store.revokeApiToken).mockResolvedValueOnce(false);
     const unknown = await server.inject({
       method: 'DELETE',
-      url: '/v1/keys/33333333-3333-4333-8333-333333333333',
+      url: '/v1/api-tokens/33333333-3333-4333-8333-333333333333',
       headers: { cookie, 'sec-fetch-site': 'same-origin' },
     });
     expect(unknown.statusCode).toBe(404);
   });
 
-  it('refuses a creator API key on key management', async () => {
+  it('refuses an API token on API token management', async () => {
     const store = offers();
     server = app(store, undefined, readStore(), auth);
     for (const [method, url] of [
-      ['GET', '/v1/keys'],
-      ['POST', '/v1/keys'],
-      ['DELETE', '/v1/keys/22222222-2222-4222-8222-222222222222'],
+      ['GET', '/v1/api-tokens'],
+      ['POST', '/v1/api-tokens'],
+      ['DELETE', '/v1/api-tokens/22222222-2222-4222-8222-222222222222'],
     ] as const) {
       const response = await server.inject({
         method,
         url,
-        headers: { authorization: 'Bearer creator-key' },
+        headers: { authorization: 'Bearer creator-token' },
       });
       expect(response.statusCode).toBe(401);
     }
-    expect(store.listCreatorKeys).not.toHaveBeenCalled();
-    expect(store.issueCreatorKey).not.toHaveBeenCalled();
+    expect(store.listApiTokens).not.toHaveBeenCalled();
+    expect(store.issueApiToken).not.toHaveBeenCalled();
   });
 
-  it('refuses key management without a session', async () => {
+  it('refuses API token management without a session', async () => {
     server = app(offers(), undefined, readStore(), auth);
-    const response = await server.inject({ method: 'GET', url: '/v1/keys' });
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/api-tokens',
+    });
     expect(response.statusCode).toBe(401);
   });
 });
@@ -3386,7 +3389,7 @@ describe('creator-api server', () => {
 
   it('signs a second provider in with the same verified email and denies a different email', async () => {
     // The OIDC identity is provisioned; GitHub has no mapping of its own. The
-    // verified email reaches the one creator keyed by it.
+    // verified email reaches the one keyed by it.
     const reads = readStore([
       {
         issuer: 'https://issuer.example',
@@ -3778,7 +3781,7 @@ describe('creator-api server', () => {
       connections,
       handles: {} as PurchaseHandleSigner,
       encryption: {} as CommerceEncryption,
-      hashKey: (raw) => `hashed:${raw}`,
+      hashToken: (raw) => `hashed:${raw}`,
       operatorToken: 'operator-secret',
       creatorEndpoints: noCreatorEndpoints,
     });
@@ -3902,7 +3905,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/plans/starter/versions',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         price_minor: 900,
@@ -3950,7 +3953,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/plans/starter/rollback',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { project_id: projectId, version: 2 },
     });
     expect(response.statusCode).toBe(400);
@@ -3972,7 +3975,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'PATCH',
       url: '/v1/plans/starter',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { project_id: projectId, name: '  Growth  ' },
     });
     expect(response.statusCode).toBe(200);
@@ -4001,7 +4004,7 @@ describe('creator-api server', () => {
   it('refuses an invalid, colliding, missing or foreign plan rename', async () => {
     const store = offers();
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
 
     const empty = await server.inject({
       method: 'PATCH',
@@ -4077,7 +4080,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'DELETE',
       url: `/v1/plans/starter?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ name: 'starter', versions: 1 });
@@ -4100,7 +4103,7 @@ describe('creator-api server', () => {
       new PlanInUseError(['demo-item', 'second-item']),
     );
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
     const held = await server.inject({
       method: 'DELETE',
       url: `/v1/plans/starter?project_id=${projectId}`,
@@ -4221,7 +4224,7 @@ describe('creator-api server', () => {
     const mine = await server.inject({
       method: 'GET',
       url: `/v1/orders?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(mine.statusCode).toBe(200);
     expect(mine.json().map((row: { id: string }) => row.id)).toEqual([
@@ -4231,7 +4234,7 @@ describe('creator-api server', () => {
     const other = await server.inject({
       method: 'GET',
       url: `/v1/orders?project_id=${otherProjectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(other.statusCode).toBe(200);
     expect(other.json().map((row: { id: string }) => row.id)).toEqual([
@@ -4242,7 +4245,7 @@ describe('creator-api server', () => {
     const foreign = await server.inject({
       method: 'GET',
       url: `/v1/orders?project_id=${foreignProjectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(foreign.statusCode).toBe(404);
     expect(foreign.json()).toMatchObject({ code: 'not_found' });
@@ -4291,7 +4294,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/items/${itemId}/preview?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
@@ -4332,7 +4335,7 @@ describe('creator-api server', () => {
     const missing = await server.inject({
       method: 'GET',
       url: `/v1/items/33333333-3333-4333-8333-333333333333/preview?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(missing.statusCode).toBe(404);
   });
@@ -4375,7 +4378,7 @@ describe('creator-api server', () => {
     const itemResponse = await server.inject({
       method: 'GET',
       url: `/v1/items/${itemId}?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(itemResponse.statusCode).toBe(200);
     expect(itemResponse.json()).toMatchObject({
@@ -4386,7 +4389,7 @@ describe('creator-api server', () => {
     const planResponse = await server.inject({
       method: 'GET',
       url: `/v1/plans/${planId}?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(planResponse.statusCode).toBe(200);
     expect(planResponse.json()).toMatchObject({
@@ -4397,7 +4400,7 @@ describe('creator-api server', () => {
     const foreign = await server.inject({
       method: 'GET',
       url: `/v1/plans/33333333-3333-4333-8333-333333333333?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(foreign.statusCode).toBe(404);
 
@@ -4448,7 +4451,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/items/${itemId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
@@ -4462,7 +4465,7 @@ describe('creator-api server', () => {
     const malformed = await server.inject({
       method: 'GET',
       url: `/v1/items/${itemId}?project_id=not-a-uuid`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(malformed.statusCode).toBe(400);
 
@@ -4470,7 +4473,7 @@ describe('creator-api server', () => {
     const missing = await server.inject({
       method: 'GET',
       url: `/v1/items/${itemId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(missing.statusCode).toBe(404);
   });
@@ -4478,7 +4481,7 @@ describe('creator-api server', () => {
   it('a gallery over five or a non-https URL is refused', async () => {
     const store = offers();
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
     const itemId = '22222222-2222-4222-8222-222222222222';
 
     const tooMany = await server.inject({
@@ -4547,7 +4550,7 @@ describe('creator-api server', () => {
       createdAt: new Date('2026-01-01T00:00:00Z'),
     }));
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
 
     const accepted = await server.inject({
       method: 'PATCH',
@@ -4638,7 +4641,7 @@ describe('creator-api server', () => {
       }),
     );
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
     const metadata = {
       description: 'A starter item',
       image_url: 'https://creator.example/image.png',
@@ -4754,7 +4757,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'PATCH',
       url: `/v1/items/${itemId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { project_id: projectId, slug: 'renamed-offer' },
     });
     expect(response.statusCode).toBe(409);
@@ -4798,7 +4801,7 @@ describe('creator-api server', () => {
       createdAt: new Date('2026-01-01T00:00:00Z'),
     }));
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
 
     const accepted = await server.inject({
       method: 'PATCH',
@@ -4832,7 +4835,7 @@ describe('creator-api server', () => {
   it('requires a service id to create an item or an offer', async () => {
     const store = offers();
     server = app(store);
-    const headers = { authorization: 'Bearer creator-key' };
+    const headers = { authorization: 'Bearer creator-token' };
     const item = {
       slug: 'item-one',
       product_ref: 'product-1',
@@ -4920,7 +4923,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'POST',
       url: `/v1/items/${itemId}/publish?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({
@@ -4972,7 +4975,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'PATCH',
       url: `/v1/items/${foreignItemId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         presentation: { layout: 'split' },
@@ -5024,7 +5027,7 @@ describe('creator-api server', () => {
     const response = await server.inject({
       method: 'POST',
       url: `/v1/orders/${orderId}/paid-notice`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         checkout_key: 'notice-key-0123456789',
         amount_minor: 500,
@@ -5047,7 +5050,7 @@ describe('creator-api server', () => {
     const forged = await server.inject({
       method: 'POST',
       url: `/v1/orders/${orderId}/paid-notice`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         checkout_key: 'wrong-key-0123456789',
         amount_minor: 500,
@@ -5072,7 +5075,7 @@ describe('creator API error envelope', () => {
 
   it('hides an unhandled failure behind the envelope', async () => {
     const failing = offers();
-    vi.mocked(failing.findActiveCreatorKey).mockRejectedValueOnce(
+    vi.mocked(failing.findActiveApiToken).mockRejectedValueOnce(
       new Error('database password'),
     );
     server = app(failing);
@@ -5370,7 +5373,7 @@ function purchaseServer(
     connections: inMemoryConnections(),
     handles,
     encryption,
-    hashKey: (raw) => `hashed:${raw}`,
+    hashToken: (raw) => `hashed:${raw}`,
     dashboardOrigin: options.dashboardOrigin,
     buyerOrigin: options.buyerOrigin,
     ticketBaseUrl: options.ticketBaseUrl,
@@ -6197,7 +6200,7 @@ describe('operator support recovery', () => {
       connections: inMemoryConnections(),
       handles: createPurchaseHandleSigner('v1', '33'.repeat(32)),
       encryption: createAesGcmEncryption('44'.repeat(32)),
-      hashKey: (raw) => `hashed:${raw}`,
+      hashToken: (raw) => `hashed:${raw}`,
       operatorToken: 'operator-secret',
       operatorId: 'support-1',
     });
@@ -6346,7 +6349,7 @@ describe('creator alert and notification routes', () => {
       connections: inMemoryConnections(),
       handles: {} as PurchaseHandleSigner,
       encryption: {} as CommerceEncryption,
-      hashKey: (raw) => `hashed:${raw}`,
+      hashToken: (raw) => `hashed:${raw}`,
     });
   }
 
@@ -6361,7 +6364,7 @@ describe('creator alert and notification routes', () => {
     const response = await server.inject({
       method: 'GET',
       url: `/v1/alerts?limit=10&project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
@@ -6387,7 +6390,7 @@ describe('creator alert and notification routes', () => {
     const bound = await server.inject({
       method: 'PUT',
       url: '/v1/notifications',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { email: '  owner@example.com ' },
     });
     expect(bound.statusCode).toBe(200);
@@ -6399,7 +6402,7 @@ describe('creator alert and notification routes', () => {
     const cleared = await server.inject({
       method: 'PUT',
       url: '/v1/notifications',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { email: null },
     });
     expect(cleared.statusCode).toBe(200);
@@ -6415,7 +6418,7 @@ describe('creator alert and notification routes', () => {
     const response = await server.inject({
       method: 'GET',
       url: '/v1/notifications',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ email: 'o****@example.com' });
@@ -6423,7 +6426,7 @@ describe('creator alert and notification routes', () => {
     expect(JSON.stringify(response.json())).not.toContain('owner');
   });
 
-  it('requires a creator key to read the notification email', async () => {
+  it('requires an API token to read the notification email', async () => {
     const notifications = {
       get: vi.fn(async () => ({ email: null })),
       set: vi.fn(async () => ({ email: null })),
@@ -6446,7 +6449,7 @@ describe('creator alert and notification routes', () => {
     const response = await server.inject({
       method: 'PUT',
       url: '/v1/notifications',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { email: 'not-an-email' },
     });
     expect(response.statusCode).toBe(400);
@@ -6759,7 +6762,7 @@ describe('off-platform ticket routes', () => {
     } as unknown as CommerceStore;
   }
 
-  it('refuses a mint without a creator key and writes nothing', async () => {
+  it('refuses a mint without an API token and writes nothing', async () => {
     const store = ticketStore();
     const creator = forbiddenCreator();
     server = creatorServer(inMemoryConnections(), creator, { store });
@@ -6784,7 +6787,7 @@ describe('off-platform ticket routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/tickets',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         sellable_item_id: '22222222-2222-4222-8222-222222222222',
@@ -6809,7 +6812,7 @@ describe('off-platform ticket routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/tickets',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         sellable_item_id: '22222222-2222-4222-8222-222222222222',
@@ -6843,7 +6846,7 @@ describe('off-platform ticket routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         idempotency_key: '44444444-4444-4444-8444-444444444444',
@@ -6874,7 +6877,7 @@ describe('off-platform ticket routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         idempotency_key: 'SHOP-2026-000123',
@@ -6897,7 +6900,7 @@ describe('off-platform ticket routes', () => {
       const response = await server.inject({
         method: 'POST',
         url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
-        headers: { authorization: 'Bearer creator-key' },
+        headers: { authorization: 'Bearer creator-token' },
         payload: {
           project_id: projectId,
           idempotency_key: key,
@@ -6930,7 +6933,7 @@ describe('off-platform ticket routes', () => {
       const response = await server.inject({
         method: 'POST',
         url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
-        headers: { authorization: 'Bearer creator-key' },
+        headers: { authorization: 'Bearer creator-token' },
         payload: {
           project_id: projectId,
           idempotency_key: key,
@@ -6947,7 +6950,7 @@ describe('off-platform ticket routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/tickets',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         sellable_item_id: '22222222-2222-4222-8222-222222222222',
@@ -6958,7 +6961,7 @@ describe('off-platform ticket routes', () => {
     expect(store.findTicketByMintKey).not.toHaveBeenCalled();
   });
 
-  it('refuses a claim-code issue without a creator key and writes nothing', async () => {
+  it('refuses a claim-code issue without an API token and writes nothing', async () => {
     const store = ticketStore();
     server = creatorServer(inMemoryConnections(), {}, { store });
     const response = await server.inject({
@@ -6980,7 +6983,7 @@ describe('off-platform ticket routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/items/not-an-item/claim-code',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         idempotency_key: '44444444-4444-4444-8444-444444444444',
@@ -7344,7 +7347,7 @@ describe('off-platform ticket routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         idempotency_key: '44444444-4444-4444-8444-444444444444',
@@ -7373,7 +7376,7 @@ describe('off-platform ticket routes', () => {
       const response = await server.inject({
         method: 'POST',
         url: '/v1/items/22222222-2222-4222-8222-222222222222/claim-code',
-        headers: { authorization: 'Bearer creator-key' },
+        headers: { authorization: 'Bearer creator-token' },
         payload: {
           project_id: projectId,
           idempotency_key: '44444444-4444-4444-8444-444444444444',
@@ -7435,7 +7438,7 @@ describe('off-platform ticket routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/tickets',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
         sellable_item_id: '22222222-2222-4222-8222-222222222222',
@@ -7464,7 +7467,7 @@ describe('off-platform ticket routes', () => {
     revokedAt: null,
   };
 
-  it('requires a creator key and a valid body to manage integration links', async () => {
+  it('requires an API token and a valid body to manage integration links', async () => {
     const store = ticketStore();
     server = creatorServer(inMemoryConnections(), {}, { store });
     const unauthorized = await server.inject({
@@ -7483,7 +7486,7 @@ describe('off-platform ticket routes', () => {
       const response = await server.inject({
         method: 'POST',
         url: `/v1/items/${integrationItemId}/integration-links`,
-        headers: { authorization: 'Bearer creator-key' },
+        headers: { authorization: 'Bearer creator-token' },
         payload,
       });
       expect(response.statusCode).toBe(400);
@@ -7493,7 +7496,7 @@ describe('off-platform ticket routes', () => {
     const malformed = await server.inject({
       method: 'POST',
       url: '/v1/items/not-an-item/integration-links',
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { project_id: projectId },
     });
     expect(malformed.statusCode).toBe(404);
@@ -7502,7 +7505,7 @@ describe('off-platform ticket routes', () => {
     const list = await server.inject({
       method: 'GET',
       url: `/v1/items/${integrationItemId}/integration-links`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(list.statusCode).toBe(400);
     expect(store.listIntegrationLinks).not.toHaveBeenCalled();
@@ -7510,7 +7513,7 @@ describe('off-platform ticket routes', () => {
     const revoke = await server.inject({
       method: 'DELETE',
       url: '/v1/integration-links/not-a-link?project_id=' + projectId,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(revoke.statusCode).toBe(404);
     expect(store.revokeIntegrationLink).not.toHaveBeenCalled();
@@ -7570,7 +7573,7 @@ describe('off-platform ticket routes', () => {
     const response = await server.inject({
       method: 'POST',
       url: `/v1/items/${integrationItemId}/integration-links`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
       payload: { project_id: projectId },
     });
     expect(response.statusCode).toBe(201);
@@ -7622,7 +7625,7 @@ describe('off-platform ticket routes', () => {
     const listed = await server.inject({
       method: 'GET',
       url: `/v1/items/${integrationItemId}/integration-links?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(listed.statusCode).toBe(200);
     expect(listed.json()).toEqual({
@@ -7645,7 +7648,7 @@ describe('off-platform ticket routes', () => {
     const revoked = await server.inject({
       method: 'DELETE',
       url: `/v1/integration-links/${integrationLinkRecord.id}?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(revoked.statusCode).toBe(204);
     expect(store.revokeIntegrationLink).toHaveBeenCalledWith(
@@ -7659,7 +7662,7 @@ describe('off-platform ticket routes', () => {
     const missing = await server.inject({
       method: 'DELETE',
       url: `/v1/integration-links/${integrationLinkRecord.id}?project_id=${projectId}`,
-      headers: { authorization: 'Bearer creator-key' },
+      headers: { authorization: 'Bearer creator-token' },
     });
     expect(missing.statusCode).toBe(404);
   });

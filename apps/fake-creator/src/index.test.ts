@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // The checkout face is opt-in by two values: PADDLE_NOTIFICATION_SECRET and
-// HUMMINGBIRD_SERVER_KEY. Code owns the platform origin.
+// hummingbird_api_token. Code owns the platform origin.
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = fileURLToPath(new URL('./index.ts', import.meta.url));
@@ -43,14 +43,14 @@ function baseEnv(): NodeJS.ProcessEnv {
     'HUMMING_BIRD_BASE_URL',
     'PADDLE_CONNECTION_ID',
     'PADDLE_NOTIFICATION_SECRET',
-    'HUMMINGBIRD_SERVER_KEY',
-    'HUMMINGBIRD_ENDPOINT_SECRET',
+    'hummingbird_api_token',
+    'hummingbird_service_secret',
     'HUMMINGBIRD_PLATFORM',
     'FAKE_ALLOWED_PLATFORM_ORIGINS',
     'USAGE_BASE_URL',
     'FAKE_USAGE_OPERATION',
     // Retired names: nothing may read them.
-    'CREATOR_API_KEY',
+    'HUMMINGBIRD_API_TOKEN',
     'CHECKOUT_RETURN_URL',
     'FAKE_FAULTS',
     'NODE_ENV',
@@ -60,11 +60,11 @@ function baseEnv(): NodeJS.ProcessEnv {
 }
 
 describe('fake-creator entrypoint', () => {
-  it('serves the checkout face when the notification secret and server key are set', async () => {
+  it('serves the checkout face when the notification secret and API token are set', async () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
+      hummingbird_api_token: 'hb_live_token',
     });
 
     expect(line).toContain('checkout served at /checkout');
@@ -74,7 +74,7 @@ describe('fake-creator entrypoint', () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
+      hummingbird_api_token: 'hb_live_token',
       HUMMINGBIRD_PLATFORM: 'staging',
       FAKE_ALLOWED_PLATFORM_ORIGINS: 'https://dashboard.test',
     });
@@ -88,7 +88,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       NODE_ENV: 'production',
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
+      hummingbird_api_token: 'hb_live_token',
     });
 
     expect(line).toContain('posts to the development platform');
@@ -99,17 +99,17 @@ describe('fake-creator entrypoint', () => {
       startupLine({
         ...baseEnv(),
         PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-        HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
+        hummingbird_api_token: 'hb_live_token',
         HUMMINGBIRD_PLATFORM: 'production-eu',
       }),
     ).rejects.toThrow('exited with 1');
   });
 
-  it('serves the use face when USAGE_BASE_URL and the server key are set', async () => {
+  it('serves the use face when USAGE_BASE_URL and the API token are set', async () => {
     const line = await startupLine({
       ...baseEnv(),
       USAGE_BASE_URL: 'http://127.0.0.1:3001',
-      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
+      hummingbird_api_token: 'hb_live_token',
     });
 
     expect(line).toContain(
@@ -123,7 +123,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       USAGE_BASE_URL: 'http://127.0.0.1:3001',
       FAKE_USAGE_OPERATION: 'generate',
-      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
+      hummingbird_api_token: 'hb_live_token',
     });
     expect(named).toContain(
       'use link served at /use using the generate operation',
@@ -132,7 +132,7 @@ describe('fake-creator entrypoint', () => {
     const missing = await startupLine({
       ...baseEnv(),
       FAKE_USAGE_OPERATION: 'generate',
-      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
+      hummingbird_api_token: 'hb_live_token',
     });
     expect(missing).toContain('use disabled, /use answers 404');
   });
@@ -151,7 +151,7 @@ describe('fake-creator entrypoint', () => {
 
     const missingSecret = await startupLine({
       ...baseEnv(),
-      HUMMINGBIRD_SERVER_KEY: 'hb_creator_key',
+      hummingbird_api_token: 'hb_live_token',
     });
     expect(missingSecret).toContain('checkout disabled, /checkout answers 404');
 
@@ -159,7 +159,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       NODE_ENV: 'production',
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      CREATOR_API_KEY: 'hb_creator_key',
+      HUMMINGBIRD_API_TOKEN: 'hb_live_token',
     });
     expect(retiredKey).toContain('checkout disabled, /checkout answers 404');
   });

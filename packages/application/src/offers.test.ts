@@ -88,7 +88,7 @@ const coupon: CouponView = {
 function fixture(options: { coupon?: CouponView } = {}) {
   let savedConfig = liveConfig();
   const store: OfferStore = {
-    findActiveCreatorKey: vi.fn<OfferStore['findActiveCreatorKey']>(
+    findActiveApiToken: vi.fn<OfferStore['findActiveApiToken']>(
       async () => 'creator-1',
     ),
     listProjects: vi.fn<OfferStore['listProjects']>(async () => []),
@@ -192,22 +192,22 @@ function fixture(options: { coupon?: CouponView } = {}) {
     provisionCreator: vi.fn<OfferStore['provisionCreator']>(async () => ({
       creatorId: 'creator-1',
       userId: 'user-1',
-      keyId: 'key-1',
+      tokenId: 'key-1',
     })),
     setCreatorVerifiedEmail: vi.fn<OfferStore['setCreatorVerifiedEmail']>(
       async () => undefined,
     ),
-    issueCreatorKey: vi.fn<OfferStore['issueCreatorKey']>(async () => ({
-      keyId: 'key-2',
+    issueApiToken: vi.fn<OfferStore['issueApiToken']>(async () => ({
+      tokenId: 'key-2',
     })),
-    listCreatorKeys: vi.fn<OfferStore['listCreatorKeys']>(async () => [
+    listApiTokens: vi.fn<OfferStore['listApiTokens']>(async () => [
       {
         id: 'key-1',
         createdAt: new Date('2026-01-01T00:00:00Z'),
         revokedAt: null,
       },
     ]),
-    revokeCreatorKey: vi.fn<OfferStore['revokeCreatorKey']>(async () => true),
+    revokeApiToken: vi.fn<OfferStore['revokeApiToken']>(async () => true),
     listCoupons: vi.fn<NonNullable<OfferStore['listCoupons']>>(async () => [
       options.coupon ?? coupon,
     ]),
@@ -226,9 +226,9 @@ function fixture(options: { coupon?: CouponView } = {}) {
   };
   const useCases = createOfferUseCases({
     store,
-    hashKey: (raw) => `hashed:${raw}`,
+    hashToken: (raw) => `hashed:${raw}`,
     now: () => new Date('2026-01-01T00:00:00Z'),
-    newKey: () => 'raw-key',
+    newToken: () => 'raw-key',
     newLinkId: () => 'linkid123456',
     newServiceId: () => 'service-1',
   });
@@ -258,10 +258,10 @@ function itemRequest() {
 }
 
 describe('offer use cases', () => {
-  it('authenticates a creator key by its hash', async () => {
+  it('authenticates an API token by its hash', async () => {
     const { useCases, store } = fixture();
     expect(await useCases.authenticate('hashed')).toBe('creator-1');
-    expect(store.findActiveCreatorKey).toHaveBeenCalledWith('hashed');
+    expect(store.findActiveApiToken).toHaveBeenCalledWith('hashed');
   });
 
   it('creates a plan with an operator-visible audit record', async () => {
@@ -902,13 +902,13 @@ describe('offer use cases', () => {
     expect(created).toEqual({
       creatorId: 'creator-1',
       userId: 'user-1',
-      apiKey: 'raw-key',
+      apiToken: 'raw-key',
     });
     expect(store.provisionCreator).toHaveBeenCalledWith({
       issuer: 'https://issuer.example',
       subject: 'subject-1',
       emailKey: 'owner@example.com',
-      keyHash: 'hashed:raw-key',
+      tokenHash: 'hashed:raw-key',
       actorId: 'operator-1',
       now: new Date('2026-01-01T00:00:00Z'),
     });
@@ -929,13 +929,13 @@ describe('offer use cases', () => {
     });
   });
 
-  it('issues and revokes keys as an operator without storing the raw value', async () => {
+  it('issues and revokes API tokens as an operator without storing the raw value', async () => {
     const { useCases, store } = fixture();
-    const issued = await useCases.issueCreatorKey('creator-1', 'operator-1');
-    expect(issued).toEqual({ keyId: 'key-2', apiKey: 'raw-key' });
-    expect(store.issueCreatorKey).toHaveBeenCalledWith({
+    const issued = await useCases.issueApiToken('creator-1', 'operator-1');
+    expect(issued).toEqual({ tokenId: 'key-2', apiToken: 'raw-key' });
+    expect(store.issueApiToken).toHaveBeenCalledWith({
       creatorId: 'creator-1',
-      keyHash: 'hashed:raw-key',
+      tokenHash: 'hashed:raw-key',
       now: new Date('2026-01-01T00:00:00Z'),
       audit: expect.objectContaining({
         actorType: 'operator',
@@ -946,33 +946,33 @@ describe('offer use cases', () => {
     });
 
     expect(
-      await useCases.revokeCreatorKey('creator-1', 'key-2', 'operator-1'),
+      await useCases.revokeApiToken('creator-1', 'key-2', 'operator-1'),
     ).toBe(true);
-    expect(store.revokeCreatorKey).toHaveBeenCalledWith(
+    expect(store.revokeApiToken).toHaveBeenCalledWith(
       expect.objectContaining({
         creatorId: 'creator-1',
-        keyId: 'key-2',
+        tokenId: 'key-2',
         audit: expect.objectContaining({ action: 'creator_key_revoked' }),
       }),
     );
   });
 
-  it('lists a creator key by id and never by its secret', async () => {
+  it('lists an API token by id and never by its secret', async () => {
     const { useCases, store } = fixture();
-    expect(await useCases.listCreatorKeys('creator-1')).toEqual([
+    expect(await useCases.listApiTokens('creator-1')).toEqual([
       {
         id: 'key-1',
         created_at: '2026-01-01T00:00:00.000Z',
         revoked_at: null,
       },
     ]);
-    expect(store.listCreatorKeys).toHaveBeenCalledWith('creator-1');
+    expect(store.listApiTokens).toHaveBeenCalledWith('creator-1');
   });
 
-  it('records a creator-issued key as the creator, not the operator', async () => {
+  it('records a creator-issued API token as the creator, not the operator', async () => {
     const { useCases, store } = fixture();
-    await useCases.issueCreatorKey('creator-1', 'creator-1', 'creator_service');
-    expect(store.issueCreatorKey).toHaveBeenCalledWith(
+    await useCases.issueApiToken('creator-1', 'creator-1', 'creator_service');
+    expect(store.issueApiToken).toHaveBeenCalledWith(
       expect.objectContaining({
         audit: expect.objectContaining({
           actorType: 'creator_service',
@@ -980,13 +980,13 @@ describe('offer use cases', () => {
         }),
       }),
     );
-    await useCases.revokeCreatorKey(
+    await useCases.revokeApiToken(
       'creator-1',
       'key-2',
       'creator-1',
       'creator_service',
     );
-    expect(store.revokeCreatorKey).toHaveBeenCalledWith(
+    expect(store.revokeApiToken).toHaveBeenCalledWith(
       expect.objectContaining({
         audit: expect.objectContaining({
           actorType: 'creator_service',

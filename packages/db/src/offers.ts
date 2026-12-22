@@ -787,15 +787,15 @@ async function insertItemRow(
 export class PostgresOfferStore implements OfferStore {
   constructor(private readonly pool: Pool) {}
 
-  async findActiveCreatorKey(keyHash: string): Promise<string | null> {
+  async findActiveApiToken(tokenHash: string): Promise<string | null> {
     const result = await this.pool.query<{ creator_id: string }>(
       `SELECT creator_id FROM creator_key WHERE key_hash = $1 AND revoked_at IS NULL`,
-      [keyHash],
+      [tokenHash],
     );
     return result.rows[0]?.creator_id ?? null;
   }
 
-  async listCreatorKeys(
+  async listApiTokens(
     creatorId: string,
   ): Promise<{ id: string; createdAt: Date; revokedAt: Date | null }[]> {
     const result = await this.pool.query<{
@@ -2093,7 +2093,7 @@ export class PostgresOfferStore implements OfferStore {
   }
 
   async provisionCreator(input: Parameters<OfferStore['provisionCreator']>[0]) {
-    const { issuer, subject, emailKey, keyHash, actorId, now } = input;
+    const { issuer, subject, emailKey, tokenHash, actorId, now } = input;
     try {
       return await transaction(this.pool, async (client) => {
         const user = await client.query<{ id: string }>(
@@ -2116,14 +2116,14 @@ export class PostgresOfferStore implements OfferStore {
         const key = await client.query<{ id: string }>(
           `INSERT INTO creator_key (creator_id, key_hash, created_at)
            VALUES ($1, $2, $3) RETURNING id`,
-          [creatorId, keyHash, now],
+          [creatorId, tokenHash, now],
         );
         await client.query(
           `INSERT INTO operator_provisioning_audit (creator_id, user_id, actor_id, occurred_at)
            VALUES ($1, $2, $3, $4)`,
           [creatorId, userId, actorId, now],
         );
-        return { creatorId, userId, keyId: key.rows[0]!.id };
+        return { creatorId, userId, tokenId: key.rows[0]!.id };
       });
     } catch (error) {
       if ((error as { code?: string }).code === '23505')
@@ -2174,17 +2174,17 @@ export class PostgresOfferStore implements OfferStore {
     }
   }
 
-  async issueCreatorKey(input: Parameters<OfferStore['issueCreatorKey']>[0]) {
-    const { creatorId, keyHash, now, audit } = input;
+  async issueApiToken(input: Parameters<OfferStore['issueApiToken']>[0]) {
+    const { creatorId, tokenHash, now, audit } = input;
     try {
       return await transaction(this.pool, async (client) => {
         const key = await client.query<{ id: string }>(
           `INSERT INTO creator_key (creator_id, key_hash, created_at)
            VALUES ($1, $2, $3) RETURNING id`,
-          [creatorId, keyHash, now],
+          [creatorId, tokenHash, now],
         );
         await appendAudit(client, creatorId, audit);
-        return { keyId: key.rows[0]!.id };
+        return { tokenId: key.rows[0]!.id };
       });
     } catch (error) {
       if ((error as { code?: string }).code === '23503')
@@ -2193,13 +2193,13 @@ export class PostgresOfferStore implements OfferStore {
     }
   }
 
-  async revokeCreatorKey(input: Parameters<OfferStore['revokeCreatorKey']>[0]) {
-    const { creatorId, keyId, now, audit } = input;
+  async revokeApiToken(input: Parameters<OfferStore['revokeApiToken']>[0]) {
+    const { creatorId, tokenId, now, audit } = input;
     return transaction(this.pool, async (client) => {
       const revoked = await client.query(
         `UPDATE creator_key SET revoked_at = $3
          WHERE creator_id = $1 AND id = $2 AND revoked_at IS NULL`,
-        [creatorId, keyId, now],
+        [creatorId, tokenId, now],
       );
       if (!revoked.rowCount) return false;
       await appendAudit(client, creatorId, audit);

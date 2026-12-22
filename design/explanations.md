@@ -144,29 +144,29 @@ title as the label and the body as the text.
 | Project / Offer options | `Operation names` | optional; each cost comes from the plan |
 | Project / Archive | none | The danger sentence and the confirm consequences stay visible. |
 | Your service / Endpoint | `Creator endpoint URL` | This is the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it. Each offer also picks one service for the buyer's use link. With no endpoint: Add the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it. |
-| Your service / Endpoint | `Endpoint secret` (row and field label) | Hummingbird sends this secret as `Authorization: Bearer` when it calls your service. Your service checks it. It is not your server key. |
+| Your service / Endpoint | `Service secret` (row and field label) | Hummingbird sends this secret as `Authorization: Bearer` when it calls your service. Your service checks it. It is not your API token. |
 | Your service / Services | `Picked by offers` | When you create or edit an offer, you pick one of these services and the offer uses its current Service URL. Linked offers follow edits to the service path. |
 | Your service / Services | `Name` (field label) | shown in the offer service picker |
 | Your service / Services | `Path` (field label) | required · starts with / · stays on the Creator endpoint domain |
-| Your service / Guide | `Public guide` | The Creator API base URL, server key auth, endpoint contract, curl and paid-notice examples are in the public guide. |
+| Your service / Guide | `Public guide` | The Creator API base URL, API token auth, endpoint contract, curl and paid-notice examples are in the public guide. |
 
 Stays visible on the topic pages: the endpoint actions sentence (`Saving asks
 your service for availability first and writes nothing when it does not
 answer. Test checks the availability route and each checkout URL with the saved
-endpoint secret and reports what each one says. Remove is refused while an
+service secret and reports what each one says. Remove is refused while an
 offer still names this endpoint, and the page says which offer.`), the regenerate
 note (`Regenerate replaces it in place; the old secret stops working at once.`),
-the generate note (`Generate creates the endpoint and its endpoint secret. The
+the generate note (`Generate creates the endpoint and its service secret. The
 secret is shown once. Copy it now — it will not be shown again.`), `Saving a new
-URL keeps the stored endpoint secret.`, `Removal is blocked while offers use a
+URL keeps the stored service secret.`, `Removal is blocked while offers use a
 service.`, the archive and unarchive danger sentences and their confirm
 consequences, the read values (paths, URLs, `Not set`, `Not chosen`, `No
 endpoint yet`, `No services yet`, `No offer uses this endpoint yet.`, `—`), the
 `Saved.` notes, `The project is archived.` hints, and every validation and error
-note. The endpoint secret pane shows its two sentences visibly: `Secret stored —
+note. The service secret pane shows its two sentences visibly: `Secret stored —
 write-only. Copy it now — it will not be shown again.` and `Hummingbird sends
 this secret as Authorization: Bearer when it calls your service. Your service
-checks it. It is not your server key.`
+checks it. It is not your API token.`
 
 What moved: the Sandbox / Live config sheet hints (`HTTPS URL, no credentials…`,
 the Provider checkout and Direct sale checkbox sentences, the mode delivery
@@ -223,7 +223,7 @@ Grouping recorded from the approved Your service mocks:
 - **Actions note stays visible.** It is not folded into the endpoint `?`. The
   page keeps this sentence visible: `Saving asks your service for availability
   first and writes nothing when it does not answer. Test checks the
-  availability route and each checkout URL with the saved endpoint secret and
+  availability route and each checkout URL with the saved service secret and
   reports what each one says. Remove is refused while an offer still names this
   endpoint, and the page says which offer.` The last clause is a remove
   consequence, so the whole actions note stays visible.
@@ -240,16 +240,19 @@ Grouping recorded from the approved Your service mocks:
 | `CREATOR ENDPOINT URL` | This is the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it. Each offer also picks one service below for the buyer's use link. |
 | `CREATOR ENDPOINT URL` | When no endpoint is set: Add the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it. |
 | `SERVICES` | When you create or edit an offer, you pick one of these services and the offer uses its current Service URL. Linked offers follow edits to the service path. |
-| `PUBLIC GUIDE` | The Creator API base URL, server key auth, endpoint contract, curl and paid-notice examples are in the public guide. |
+| `PUBLIC GUIDE` | The Creator API base URL, API token auth, endpoint contract, curl and paid-notice examples are in the public guide. |
 
-### Setup / Server keys
+### Setup / API tokens
 
 Two notes today.
 
 | `?` sits on | Text | Treatment |
 | --- | --- | --- |
-| `Where it goes` | set it in your service; your service sends it to the platform. It is not the endpoint secret. | Hide behind `?` |
-| (none) | A key is shown once, when it is issued. Revoking it stops your service at the next call; there is no grace period. | Stays visible. This is a consequence warning. |
+| `Where it goes` | set it in your service; your service sends it to the platform. It is not the service secret. | Hide behind `?` |
+| (none) | A token is shown once, when it is issued. Revoking it stops your service at the next call; there is no grace period. | Stays visible. This is a consequence warning. |
+
+The issue sheet names `hummingbird_api_token`, says `It is not the service secret.`,
+and offers `Copy` and `Copy env line`.
 
 ### Offer detail
 
@@ -259,7 +262,7 @@ Three visible explanations. State notes stay visible.
 | --- | --- |
 | the validity text beside the price, such as `500 credits · 30 days` | Valid from the day the buyer redeems the code. |
 | the Buy link | same link for every buyer |
-| the `API` heading | Call the claim code route from your server with a creator API key, or give an outside system an item-scoped integration link. Each call records one Direct sale and returns one claim code. |
+| the `API` heading | Call the claim code route from your server with an API token, or give an outside system an item-scoped integration link. Each call records one Direct sale and returns one claim code. |
 
 Do not put a `?` on the LIVE stamp.
 
@@ -300,10 +303,12 @@ The link expires on its own.` stays visible: the link is shown once.
 | `?` sits on | Hidden text today |
 | --- | --- |
 | `URL` | the creator service endpoint URL the platform calls |
-| `Endpoint secret` | Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your server key. |
+| `Service secret` | Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your API token. |
 
 The generate / regenerate notes stay visible. They say the secret is shown
-once, or that the old secret stops working at once.
+once, or that the old secret stops working at once. The shown-once pane names
+`hummingbird_service_secret`, shows `Copy env line`, and says `It is not your API
+token.`
 
 **Edit service / Add service**
 
@@ -339,8 +344,8 @@ These places also show always-visible explanation or hint text. The same quiet
 | Sandbox / Live config | Mode delivery note | Hide behind `?` on the sheet's mode heading |
 | Offer options sheet | Each list is a set of choices. Add one row per option; remove a row to take it off future plans and offers. | Hide behind `?` on `Lists` |
 | Offer options sheet | three uppercase letters per row, like USD; the unit buyers see; seconds; each row shows what buyers see; optional; each cost comes from the plan | Hide behind `?` on each list label |
-| Issue key sheet | your service · no offer edits | Hide behind `?` on Scope |
-| Issue key sheet | the console never shows it again | Stays visible. Shown once. |
+| Issue token sheet | your service · no offer edits | Hide behind `?` on Scope |
+| Issue token sheet | the console never shows it again | Stays visible. Shown once. |
 | Account / Notifications | platform alerts go here, never to buyers | Stays visible under the email. |
 | Account / Identity | linked by the operator | Stays visible under the ID. |
 | New project sheet | New projects start in Sandbox. Creating one switches the console to Sandbox view. | Hide behind `?` on the name field label |

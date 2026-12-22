@@ -2,7 +2,7 @@ import Fastify, { LogController } from 'fastify';
 import type { FastifyServerOptions } from 'fastify';
 import {
   createLedgerUseCases,
-  type CreatorKeyReader,
+  type ApiTokenReader,
   type Ledger,
   type OperationPolicyReader,
 } from '@hummingbird/application';
@@ -13,7 +13,7 @@ import {
   releaseRequest,
   settleRequest,
 } from '@hummingbird/contracts';
-import { hashCreatorKey } from '@hummingbird/db';
+import { hashApiToken } from '@hummingbird/db';
 import { LedgerError } from '@hummingbird/domain';
 import {
   createHttpMetrics,
@@ -70,7 +70,7 @@ function causeOf(error: unknown): string {
 
 export function createServer(
   ledger: Ledger,
-  creatorKeys: CreatorKeyReader,
+  apiTokens: ApiTokenReader,
   operationPolicies: OperationPolicyReader,
   readiness?: () => Promise<void>,
   logger?: FastifyServerOptions['logger'],
@@ -167,7 +167,7 @@ export function createServer(
         .send({ code: 'invalid_request', message: 'Invalid request' });
     const creator = await authenticate(
       request.headers.authorization,
-      creatorKeys,
+      apiTokens,
     );
     if (!creator)
       return reply
@@ -200,7 +200,7 @@ export function createServer(
         .send({ code: 'invalid_request', message: 'Invalid request' });
     const creator = await authenticate(
       request.headers.authorization,
-      creatorKeys,
+      apiTokens,
     );
     if (!creator)
       return reply
@@ -230,7 +230,7 @@ export function createServer(
         .send({ code: 'invalid_request', message: 'Invalid request' });
     const creator = await authenticate(
       request.headers.authorization,
-      creatorKeys,
+      apiTokens,
     );
     if (!creator)
       return reply
@@ -258,7 +258,7 @@ export function createServer(
           .send({ code: 'not_found', message: 'entitlement not found' });
       const creator = await authenticate(
         request.headers.authorization,
-        creatorKeys,
+        apiTokens,
       );
       if (!creator)
         return reply
@@ -324,13 +324,11 @@ export function createServer(
 
 async function authenticate(
   authorization: string | undefined,
-  creatorKeys: CreatorKeyReader,
+  apiTokens: ApiTokenReader,
 ): Promise<{ creatorId: string } | null> {
   const match = /^Bearer\s+(.+)$/i.exec(authorization ?? '');
   if (!match?.[1]) return null;
-  const creatorId = await creatorKeys.findActiveCreatorKey(
-    hashCreatorKey(match[1]),
-  );
+  const creatorId = await apiTokens.findActiveApiToken(hashApiToken(match[1]));
   return creatorId ? { creatorId } : null;
 }
 

@@ -39,7 +39,7 @@ describe('dashboard routes', () => {
       'your-service/endpoint',
       'your-service/services',
       'your-service/guide',
-      'server-keys',
+      'api-tokens',
       'activity',
     ]) {
       expect(routeFromPath(`/setup/${view}`)).toEqual({
@@ -79,7 +79,7 @@ describe('dashboard routes', () => {
       '/setup/your-service/endpoint',
       '/setup/your-service/services',
       '/setup/your-service/guide',
-      '/setup/server-keys',
+      '/setup/api-tokens',
       '/setup/activity',
       '/account',
       '/account/plan',

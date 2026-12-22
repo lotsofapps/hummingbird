@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Money-path fixture for a running staging stack.
 //
-// Rehearse with the creator's own server key. The key names the creator, so
+// Rehearse with the creator's own API token. The API token names the creator, so
 // no creator id and no operator token are needed:
 //
 //   DATABASE_URL=<url> \
 //   CREATOR_ENDPOINT=https://creator.example/api \
 //   FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
-//   HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
+//   hummingbird_api_token=<the creator's API token> \
 //   [BASE_URL=https://<tunnel>] [PRODUCT_REF=...] \
 //   node scripts/stg-fixtures.mjs [--verify]
 //
@@ -15,28 +15,28 @@
 // creator's plan with scripts/stg-fixture-seed.mjs. Older fixture projects
 // named stg-fixture-* can be removed from the capacity count with:
 //
-//   DATABASE_URL=<url> HUMMINGBIRD_SERVER_KEY=<key> BASE_URL=https://<tunnel> \
+//   DATABASE_URL=<url> hummingbird_api_token=<key> BASE_URL=https://<tunnel> \
 //   node scripts/stg-fixtures.mjs --reset
 //
 // --reset archives only projects of this creator whose name starts with
 // stg-fixture-. It never touches Default, test or any other project.
 //
 // The supplied key is the only creator input the rehearsal needs. It is the
-// creator's server key, created in the dashboard and never printed, and the
+// creator's API token, created in the dashboard and never printed, and the
 // run calls no /v1/operator route. It registers the endpoint through
 // POST /v1/connections, the same route the dashboard uses for Add endpoint.
-// The platform generates the endpoint secret itself and returns it once when
+// The platform generates the service secret itself and returns it once when
 // it creates the connection; the run prints it so the fake's
-// HUMMINGBIRD_ENDPOINT_SECRET can be set to it. Updating an existing
+// hummingbird_service_secret can be set to it. Updating an existing
 // connection keeps the stored secret, so a reuse run does not print it.
 //
-// Without HUMMINGBIRD_SERVER_KEY the run needs OPERATOR_TOKEN and
-// HUMMINGBIRD_ENDPOINT_SECRET, the bearer the fake's creator face requires,
+// Without hummingbird_api_token the run needs OPERATOR_TOKEN and
+// hummingbird_service_secret, the bearer the fake's creator face requires,
 // and provisions or reuses a creator, issuing a fresh key. It attaches the
 // endpoint through POST /v1/operator/creators/:id/endpoint with that endpoint
 // secret as the bearer. It then prints a note that the fake's
-// HUMMINGBIRD_SERVER_KEY must be set to the issued key or its outbound calls
-// answer 401. The key is never printed.
+// hummingbird_api_token must be set to the issued API token or its outbound
+// calls answer 401. The API token is never printed.
 //
 // The project named stg-fixture is reused when it exists, so reruns update
 // its configs, endpoint, service, plan and item in place instead of creating
@@ -50,8 +50,8 @@
 // Point the fake's env at the same creator so it can send the paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
-//   HUMMINGBIRD_SERVER_KEY=<the creator's server key>
-//   HUMMINGBIRD_ENDPOINT_SECRET=<the endpoint secret the platform generated>
+//   hummingbird_api_token=<the creator's API token>
+//   hummingbird_service_secret=<the service secret the platform generated>
 //
 // The fake names its platform with HUMMINGBIRD_PLATFORM (unset means
 // development); staging's deploy sets it to production. The fake ignores
@@ -67,8 +67,8 @@
 //
 // It prints the creator id on the operator path, the project id, the
 // connection id, the item slug and, under --verify, the order id, the claim id
-// and the entitlement id. It never prints a creator key or a claim code. It
-// prints a generated endpoint secret once, when the run creates the
+// and the entitlement id. It never prints an API token or a claim code. It
+// prints a generated service secret once, when the run creates the
 // connection, because the platform never shows that secret again.
 //
 // Staging only. scripts/smoke-local.sh already covers the same path locally.
@@ -76,13 +76,13 @@
 import { randomUUID } from 'node:crypto';
 
 const fakeCheckoutUrl = process.env.FAKE_CHECKOUT_URL?.trim() || null;
-// The creator's existing server key, created in the dashboard. When set, the
-// key names the creator, so no creator id or operator token is needed.
-const providedServerKey = process.env.HUMMINGBIRD_SERVER_KEY?.trim() || null;
+// The creator's existing API token, created in the dashboard. When set, the
+// API token names the creator, so no creator id or operator token is needed.
+const providedApiToken = process.env.hummingbird_api_token?.trim() || null;
 // The bearer the fake's creator face requires. The operator path supplies it
 // to the attach route; the supplied-key path gets a generated value instead.
-const providedEndpointSecret =
-  process.env.HUMMINGBIRD_ENDPOINT_SECRET?.trim() || null;
+const providedServiceSecret =
+  process.env.hummingbird_service_secret?.trim() || null;
 const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
   /\/$/,
   '',
@@ -110,12 +110,12 @@ const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
 
 Environment: DATABASE_URL, BASE_URL (default http://127.0.0.1:3000).
 A normal run also needs CREATOR_ENDPOINT, FAKE_CHECKOUT_URL, PRODUCT_REF, and
-either HUMMINGBIRD_SERVER_KEY (the creator's server key, created in the
+either hummingbird_api_token (the creator's API token, created in the
 dashboard; the only creator input the rehearsal needs; never printed) or
-OPERATOR_TOKEN and HUMMINGBIRD_ENDPOINT_SECRET (the fake's endpoint secret,
+OPERATOR_TOKEN and hummingbird_service_secret (the fake's service secret,
 sent to the operator attach route). After a supplied-key run creates the
-connection it prints the generated endpoint secret once for the fake's env.
---reset needs DATABASE_URL and HUMMINGBIRD_SERVER_KEY.`;
+connection it prints the generated service secret once for the fake's env.
+--reset needs DATABASE_URL and hummingbird_api_token.`;
 
 let verify = false;
 let reset = false;
@@ -147,20 +147,20 @@ if (reset && verify) {
 }
 if (reset && reuseCreator) {
   console.error(
-    'stg-fixtures: --reset uses HUMMINGBIRD_SERVER_KEY, not --creator',
+    'stg-fixtures: --reset uses hummingbird_api_token, not --creator',
   );
   process.exit(1);
 }
 
 const required = reset
-  ? ['DATABASE_URL', 'HUMMINGBIRD_SERVER_KEY']
+  ? ['DATABASE_URL', 'hummingbird_api_token']
   : [
       'DATABASE_URL',
       'CREATOR_ENDPOINT',
       'FAKE_CHECKOUT_URL',
-      ...(providedServerKey
+      ...(providedApiToken
         ? []
-        : ['OPERATOR_TOKEN', 'HUMMINGBIRD_ENDPOINT_SECRET']),
+        : ['OPERATOR_TOKEN', 'hummingbird_service_secret']),
     ];
 const missing = required.filter((name) => !process.env[name]);
 if (missing.length > 0) {
@@ -245,14 +245,14 @@ function handleFromCookieValue(value) {
   return decoded || null;
 }
 
-// The creator key is held in memory for the run and never printed. A supplied
-// HUMMINGBIRD_SERVER_KEY is the creator's existing server key, so no key is
+// The API token is held in memory for the run and never printed. A supplied
+// hummingbird_api_token is the creator's existing API token, so no token is
 // issued and no operator route is called.
 async function creatorIdentity() {
-  if (providedServerKey) {
+  if (providedApiToken) {
     return {
       creatorId: null,
-      creatorKey: providedServerKey,
+      apiToken: providedApiToken,
       issued: false,
     };
   }
@@ -270,7 +270,7 @@ async function creatorIdentity() {
     ).payload;
     return {
       creatorId: created.creator_id,
-      creatorKey: created.api_key,
+      apiToken: created.api_token,
       issued: true,
     };
   }
@@ -279,21 +279,21 @@ async function creatorIdentity() {
   const issued = (
     await call(
       'POST',
-      `/v1/operator/creators/${reuseCreator}/keys`,
+      `/v1/operator/creators/${reuseCreator}/api-tokens`,
       undefined,
       operatorAuth,
     )
   ).payload;
   return {
     creatorId: reuseCreator,
-    creatorKey: issued.api_key,
+    apiToken: issued.api_token,
     issued: true,
   };
 }
 
 // The fake creator's page is the seller's checkout. Posting its form is the
 // same request the Pay button makes: the fake verifies the provider notice and
-// sends the paid notice to the platform with the creator key from its env.
+// sends the paid notice to the platform with the API token from its env.
 async function payOnFake(checkoutUrl) {
   const handoff = new URL(checkoutUrl);
   const fields = new URLSearchParams({
@@ -440,7 +440,7 @@ function assertLegacyFixtureProject(project) {
 let exitCode = 0;
 try {
   if (reset) {
-    const resetAuth = { authorization: `Bearer ${providedServerKey}` };
+    const resetAuth = { authorization: `Bearer ${providedApiToken}` };
     const listed = await call('GET', '/v1/projects', undefined, resetAuth);
     if (!Array.isArray(listed.payload))
       throw new Error('the project list was not a list');
@@ -471,8 +471,8 @@ try {
     if (archivedCount === 0)
       console.log('reset      no stg-fixture-* projects');
   } else {
-    const { creatorId, creatorKey, issued } = await creatorIdentity();
-    const creatorAuth = { authorization: `Bearer ${creatorKey}` };
+    const { creatorId, apiToken, issued } = await creatorIdentity();
+    const creatorAuth = { authorization: `Bearer ${apiToken}` };
 
     const listedProjects = (
       await call('GET', '/v1/projects', undefined, creatorAuth)
@@ -522,12 +522,12 @@ try {
     const operatorEndpointBody = {
       project_id: project.id,
       url: creatorEndpoint,
-      bearer_token: providedEndpointSecret,
+      bearer_token: providedServiceSecret,
     };
     let creatorConnectionId;
-    let createdEndpointSecret = null;
+    let createdServiceSecret = null;
     let endpointReused = false;
-    if (providedServerKey) {
+    if (providedApiToken) {
       // The supplied key reaches the same save route the dashboard uses for
       // Add endpoint. Reuse the project's endpoint in place when one exists,
       // whether or not its URL moved; create it only when absent.
@@ -568,21 +568,21 @@ try {
       creatorConnectionId = saved.payload.connection_id;
       endpointReused = existing !== null;
       if (!endpointReused) {
-        // A new connection gets a platform-generated endpoint secret shown
+        // A new connection gets a platform-generated service secret shown
         // once. The fake must be set to this value to answer the probe.
         if (
-          typeof saved.payload?.endpoint_secret !== 'string' ||
-          saved.payload.endpoint_secret.length === 0
+          typeof saved.payload?.service_secret !== 'string' ||
+          saved.payload.service_secret.length === 0
         )
           throw new Error(
-            'the creator endpoint route returned no endpoint secret',
+            'the creator endpoint route returned no service secret',
           );
-        createdEndpointSecret = saved.payload.endpoint_secret;
+        createdServiceSecret = saved.payload.service_secret;
       }
     } else {
-      // The operator path attaches with the endpoint secret the fake already
+      // The operator path attaches with the service secret the fake already
       // holds. A same-URL connection comes back as a 409 with its id, and no
-      // request probes the endpoint with the key.
+      // request probes the endpoint with the API token.
       const savedEndpoint = await send(
         'POST',
         `/v1/operator/creators/${creatorId}/endpoint`,
@@ -751,36 +751,36 @@ try {
     if (promoted?.id !== project.id)
       throw new Error('promote returned a different project');
 
-    console.log(`creator    ${creatorId ?? '(from the supplied server key)'}`);
+    console.log(`creator    ${creatorId ?? '(from the supplied API token)'}`);
     console.log(`project    ${project.id}`);
     console.log(`connection ${creatorConnectionId}`);
     console.log(`item       ${published.slug}`);
     console.log(`configs    sandbox, live -> ${fakeCheckoutUrl}`);
     console.log(
-      'fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_SERVER_KEY, HUMMINGBIRD_ENDPOINT_SECRET',
+      'fake env   PADDLE_NOTIFICATION_SECRET, hummingbird_api_token, hummingbird_service_secret',
     );
-    if (createdEndpointSecret) {
-      console.log(`endpoint   ${createdEndpointSecret}`);
+    if (createdServiceSecret) {
+      console.log(`service    ${createdServiceSecret}`);
       console.log(
-        "note       set the fake's HUMMINGBIRD_ENDPOINT_SECRET to this generated secret;",
+        "note       set the fake's hummingbird_service_secret to this generated secret;",
       );
       console.log(
         '           the platform shows it once, when it first creates the connection',
       );
-    } else if (providedServerKey && endpointReused) {
+    } else if (providedApiToken && endpointReused) {
       console.log(
-        'note       the existing connection keeps its stored endpoint secret;',
+        'note       the existing connection keeps its stored service secret;',
       );
       console.log(
-        "           the fake's HUMMINGBIRD_ENDPOINT_SECRET must be that stored secret",
+        "           the fake's hummingbird_service_secret must be that stored secret",
       );
     }
     if (issued) {
       console.log(
-        "note       set the fake's HUMMINGBIRD_SERVER_KEY to the key this run issued;",
+        "note       set the fake's hummingbird_api_token to the API token this run issued;",
       );
       console.log(
-        '           its outbound paid notice and metering calls answer 401 without it (the key is not printed)',
+        '           its outbound paid notice and metering calls answer 401 without it (the API token is not printed)',
       );
     }
 

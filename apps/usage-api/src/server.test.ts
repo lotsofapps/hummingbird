@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
-  CreatorKeyReader,
+  ApiTokenReader,
   Ledger,
   OperationCost,
   OperationPolicyReader,
@@ -35,9 +35,9 @@ const ledger = {
   })),
   resolveEntitlementBySecret: vi.fn(async () => entitlementId),
 } satisfies Ledger;
-const creatorKeys: CreatorKeyReader = {
-  findActiveCreatorKey: vi.fn(async (keyHash) =>
-    keyHash.length === 64 ? 'creator-1' : null,
+const apiTokens: ApiTokenReader = {
+  findActiveApiToken: vi.fn(async (tokenHash) =>
+    tokenHash.length === 64 ? 'creator-1' : null,
   ),
 };
 const operationPolicies = {
@@ -52,8 +52,8 @@ beforeEach(() => {
 });
 
 describe('usage API authentication boundary', () => {
-  it('rejects requests without a valid creator key', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+  it('rejects requests without a valid API token', async () => {
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'POST',
       url: '/v1/usage/hold',
@@ -76,9 +76,9 @@ describe('usage API authentication boundary', () => {
     await app.close();
   });
 
-  it('denies a revoked creator key on the next request', async () => {
-    const revokedKeys: CreatorKeyReader = {
-      findActiveCreatorKey: vi.fn(async () => null),
+  it('denies a revoked API token on the next request', async () => {
+    const revokedKeys: ApiTokenReader = {
+      findActiveApiToken: vi.fn(async () => null),
     };
     const app = createServer(ledger, revokedKeys, operationPolicies);
     const response = await app.inject({
@@ -95,13 +95,13 @@ describe('usage API authentication boundary', () => {
       },
     });
     expect(response.statusCode).toBe(401);
-    expect(revokedKeys.findActiveCreatorKey).toHaveBeenCalledTimes(1);
+    expect(revokedKeys.findActiveApiToken).toHaveBeenCalledTimes(1);
     expect(ledger.hold).not.toHaveBeenCalled();
     await app.close();
   });
 
   it('rejects an identifier that cannot be a database ID', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'POST',
       url: '/v1/usage/hold',
@@ -122,7 +122,7 @@ describe('usage API authentication boundary', () => {
   });
 
   it('rejects a hold without the access secret', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'POST',
       url: '/v1/usage/hold',
@@ -142,7 +142,7 @@ describe('usage API authentication boundary', () => {
   });
 
   it('rejects a hold with invalid units or ttl_seconds', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     for (const fields of [
       { units: 0 },
       { units: 1.5 },
@@ -171,7 +171,7 @@ describe('usage API authentication boundary', () => {
   });
 
   it('defaults ttl_seconds to 300 when omitted', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'POST',
       url: '/v1/usage/hold',
@@ -192,7 +192,7 @@ describe('usage API authentication boundary', () => {
   });
 
   it('does not serve the removed authorize route', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'POST',
       url: ['/v1', 'usage', 'authorize'].join('/'),
@@ -215,7 +215,7 @@ describe('usage API authentication boundary', () => {
     ledger.hold.mockRejectedValueOnce(
       new LedgerError('conflict', 'hold is not open'),
     );
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'POST',
       url: '/v1/usage/hold',
@@ -239,7 +239,7 @@ describe('usage API authentication boundary', () => {
   });
 
   it('uses the authenticated creator context and ignores caller tenant IDs', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'POST',
       url: '/v1/usage/hold',
@@ -275,7 +275,7 @@ describe('usage API hold refusals', () => {
       remaining: 1,
       expiresAt: null,
     });
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'POST',
       url: '/v1/usage/hold',
@@ -310,7 +310,7 @@ describe('usage API hold refusals', () => {
       remaining: 1,
       expiresAt: null,
     });
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'POST',
       url: '/v1/usage/hold',
@@ -336,7 +336,7 @@ describe('usage API hold refusals', () => {
 
 describe('usage API balance route', () => {
   it('reads the balance from the entitlement path', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({
       method: 'GET',
       url: `/v1/entitlements/${entitlementId}/balance`,
@@ -353,7 +353,7 @@ describe('usage API balance route', () => {
   });
 
   it('serves only a well-formed identifier from the path', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const malformed = await app.inject({
       method: 'GET',
       url: '/v1/entitlements/ent-1/balance',
@@ -378,7 +378,7 @@ describe('usage API balance route', () => {
 
 describe('usage API error envelope', () => {
   it('returns the stable envelope for an unknown route', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     const response = await app.inject({ method: 'GET', url: '/v1/missing' });
     expect(response.statusCode).toBe(404);
     expect(response.json()).toEqual({
@@ -390,8 +390,8 @@ describe('usage API error envelope', () => {
   });
 
   it('hides an unhandled failure behind the envelope', async () => {
-    const failingKeys: CreatorKeyReader = {
-      findActiveCreatorKey: vi.fn(async () => {
+    const failingKeys: ApiTokenReader = {
+      findActiveApiToken: vi.fn(async () => {
         throw new Error('database password');
       }),
     };
@@ -422,7 +422,7 @@ describe('usage API error envelope', () => {
 describe('usage API operational routes', () => {
   it('reports liveness and readiness', async () => {
     const readiness = vi.fn(async () => {});
-    const app = createServer(ledger, creatorKeys, operationPolicies, readiness);
+    const app = createServer(ledger, apiTokens, operationPolicies, readiness);
     expect(
       (await app.inject({ method: 'GET', url: '/healthz' })).json(),
     ).toEqual({ status: 'ok' });
@@ -434,14 +434,9 @@ describe('usage API operational routes', () => {
   });
 
   it('fails readiness when the database is unreachable', async () => {
-    const app = createServer(
-      ledger,
-      creatorKeys,
-      operationPolicies,
-      async () => {
-        throw new Error('database is down');
-      },
-    );
+    const app = createServer(ledger, apiTokens, operationPolicies, async () => {
+      throw new Error('database is down');
+    });
     const response = await app.inject({ method: 'GET', url: '/readyz' });
     expect(response.statusCode).toBe(503);
     expect(response.json()).toEqual({
@@ -452,7 +447,7 @@ describe('usage API operational routes', () => {
   });
 
   it('renders request and decision metrics', async () => {
-    const app = createServer(ledger, creatorKeys, operationPolicies);
+    const app = createServer(ledger, apiTokens, operationPolicies);
     await app.inject({
       method: 'POST',
       url: '/v1/usage/hold',
@@ -478,20 +473,14 @@ describe('usage API operational routes', () => {
 
   it('logs usage steps under the run id the caller sent', async () => {
     const lines: string[] = [];
-    const app = createServer(
-      ledger,
-      creatorKeys,
-      operationPolicies,
-      undefined,
-      {
-        level: 'info',
-        stream: {
-          write: (line: string) => {
-            lines.push(line);
-          },
+    const app = createServer(ledger, apiTokens, operationPolicies, undefined, {
+      level: 'info',
+      stream: {
+        write: (line: string) => {
+          lines.push(line);
         },
       },
-    );
+    });
     const headers = {
       authorization: 'Bearer secret',
       'x-run-id': 'run-usage-1',

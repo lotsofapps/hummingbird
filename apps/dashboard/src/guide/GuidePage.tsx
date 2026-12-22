@@ -40,7 +40,7 @@ export function GuidePage() {
             <a href="#off">Direct sale</a>
             <a href="#rec">Recover a purchase</a>
             <h2>Reference</h2>
-            <a href="#keys">Keys and secrets</a>
+            <a href="#credentials">API tokens and Service secrets</a>
             <a href="#end">Endpoints</a>
             <a href="#err">Errors</a>
           </nav>
@@ -99,7 +99,7 @@ export function GuidePage() {
                 <div className="st">
                   <div className="num">1</div>
                   <h3>Sign in</h3>
-                  <p>Get a server key. It is shown once.</p>
+                  <p>Get an API token. It is shown once.</p>
                 </div>
                 <div className="st">
                   <div className="num">2</div>
@@ -149,10 +149,10 @@ export function GuidePage() {
                   <h3>Sign in</h3>
                   <p>
                     An operator provisions the creator. Sign-in is OIDC or
-                    GitHub, and the email must be verified. Issue a server key
+                    GitHub, and the email must be verified. Issue an API token
                     in the console. It is shown once.
                   </p>
-                  <div className="next">Next: server key</div>
+                  <div className="next">Next: API token</div>
                 </div>
                 <div className="srow">
                   <div className="num">2</div>
@@ -169,7 +169,7 @@ export function GuidePage() {
                   <h3>Endpoint</h3>
                   <p>
                     Connect the HTTPS service endpoint and test it. Generate its
-                    endpoint secret and copy it once. The platform calls this
+                    service secret and copy it once. The platform calls this
                     endpoint to check offer availability.
                   </p>
                   <div className="next">Next: connection id</div>
@@ -215,10 +215,10 @@ export function GuidePage() {
                 What your endpoint answers
               </h2>
               <p className="note">
-                The platform calls your service with the endpoint secret saved
-                on the connection, sent as Authorization: Bearer. It is not your
-                server key. The deadline is 5 seconds, and the response cap is
-                16 KiB.
+                The platform calls your service with the service secret saved on
+                the connection, sent as Authorization: Bearer. It is not your
+                API token. The deadline is 5 seconds, and the response cap is 16
+                KiB.
               </p>
               <div className="calls">
                 <div className="call">
@@ -343,7 +343,7 @@ export function GuidePage() {
                   <span className="small">Let a system record sales</span>
                   <h3>Integration link</h3>
                   <p>
-                    Scoped to one item. It is not a creator API key, it is shown
+                    Scoped to one item. It is not an API token, it is shown
                     once, and revoking it stops that system.
                   </p>
                 </div>
@@ -370,9 +370,9 @@ export function GuidePage() {
               </p>
             </section>
 
-            <section className="chapter" id="keys">
+            <section className="chapter" id="credentials">
               <p className="kicker">Reference</p>
-              <h2 className="sec">Keys and secrets</h2>
+              <h2 className="sec">API tokens and Service secrets</h2>
               <p className="note">
                 Each caller has one credential. A project id only selects among
                 that creator’s projects. It is not proof of who the caller is.
@@ -388,14 +388,14 @@ export function GuidePage() {
                 <tbody>
                   <tr>
                     <td className="k">Creator service</td>
-                    <td>Server key, as Bearer</td>
+                    <td>API token, as Bearer</td>
                     <td>
-                      Creator routes except key management, and the Usage API.
+                      Creator routes except token management, and the Usage API.
                     </td>
                   </tr>
                   <tr>
                     <td className="k">Platform calling creator service</td>
-                    <td>Endpoint secret, as Bearer</td>
+                    <td>Service secret, as Bearer</td>
                     <td>
                       Your endpoint checks it on every call from Hummingbird.
                     </td>
@@ -404,7 +404,7 @@ export function GuidePage() {
                     <td className="k">Signed-in creator</td>
                     <td>Session cookie</td>
                     <td>
-                      Creator routes, including issuing and revoking keys.
+                      Creator routes, including issuing and revoking API tokens.
                     </td>
                   </tr>
                   <tr>
@@ -429,21 +429,22 @@ export function GuidePage() {
                 </tbody>
               </table>
               <p className="note" style={{ marginTop: 18 }}>
-                The server key and the endpoint secret are separate values. Your
-                service sends the server key to Hummingbird. Hummingbird sends
-                the endpoint secret when it calls your endpoint, and your
-                service checks it. Each endpoint has one endpoint secret,
-                generated by Hummingbird and shown once. Regenerating it
-                replaces the stored secret at once. A key is shown once.
-                Revoking it stops the next call, with no grace period. Key
-                routes accept only the session cookie, so a leaked API key
-                cannot mint or revoke keys.
+                The API token and the service secret are separate values. Your
+                service sends the API token to Hummingbird. Hummingbird sends
+                the service secret when it calls your endpoint, and your service
+                checks it. Each endpoint has one service secret, generated by
+                Hummingbird and shown once. Regenerating it replaces the stored
+                secret at once. A token is shown once. Revoking it stops the
+                next call, with no grace period. Token routes accept only the
+                session cookie, so a leaked API token cannot issue or revoke API
+                tokens. Your service reads them as hummingbird_api_token and
+                hummingbird_service_secret.
               </p>
               <h2 className="sec" style={{ marginTop: 28 }}>
                 Never log or expose
               </h2>
               <ul className="never">
-                <li>Server keys and endpoint secrets</li>
+                <li>API tokens and service secrets</li>
                 <li>Access secrets</li>
                 <li>Use links and their hb_use code</li>
                 <li>Claim codes</li>
@@ -519,7 +520,9 @@ export function GuidePage() {
                   <tr>
                     <td className="k">Setup</td>
                     <td>Creator</td>
-                    <td>Keys, projects, endpoints, plans, offers, coupons.</td>
+                    <td>
+                      API tokens, projects, endpoints, plans, offers, coupons.
+                    </td>
                   </tr>
                   <tr>
                     <td className="k">Public buyer</td>
@@ -578,12 +581,12 @@ export function GuidePage() {
                   <tr>
                     <td className="k">401</td>
                     <td>
-                      Missing, malformed, or revoked key. A key route called
-                      with an API key.
+                      Missing, malformed, or revoked API token. A token route
+                      called with an API token.
                     </td>
                     <td>
-                      Send the server key as Bearer. Use the session to manage
-                      keys.
+                      Send the API token as Bearer. Use the session to manage
+                      API tokens.
                     </td>
                   </tr>
                   <tr>

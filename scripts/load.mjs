@@ -2,7 +2,7 @@
 // Load check for the Usage API hold path.
 //
 //   BASE_URL=http://127.0.0.1:3001 \
-//   CREATOR_KEY=<key> ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<secret> \
+//   hummingbird_api_token=<key> ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<secret> \
 //   UNITS=1 REQUESTS=200 CONCURRENCY=50 node scripts/load.mjs
 //
 // Exits non-zero when any request fails. The entitlement needs enough quota
@@ -12,7 +12,7 @@ const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3001').replace(
   /\/$/,
   '',
 );
-const creatorKey = process.env.CREATOR_KEY;
+const apiToken = process.env.hummingbird_api_token;
 const entitlementId = process.env.ENTITLEMENT_ID;
 const accessSecret = process.env.ACCESS_SECRET;
 const operation = process.env.OPERATION ?? 'call';
@@ -20,7 +20,7 @@ const requests = Number(process.env.REQUESTS ?? 200);
 const concurrency = Number(process.env.CONCURRENCY ?? 50);
 const units = Number(process.env.UNITS ?? 1);
 
-if (!creatorKey) throw new Error('CREATOR_KEY is required');
+if (!apiToken) throw new Error('hummingbird_api_token is required');
 if (!entitlementId) throw new Error('ENTITLEMENT_ID is required');
 if (!accessSecret) throw new Error('ACCESS_SECRET is required');
 if (!Number.isInteger(requests) || requests < 1)
@@ -44,7 +44,7 @@ async function worker() {
       const response = await fetch(`${baseUrl}/v1/usage/hold`, {
         method: 'POST',
         headers: {
-          authorization: `Bearer ${creatorKey}`,
+          authorization: `Bearer ${apiToken}`,
           'content-type': 'application/json',
         },
         body: JSON.stringify({

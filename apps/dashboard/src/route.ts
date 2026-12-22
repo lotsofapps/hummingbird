@@ -24,7 +24,7 @@ export type SetupView =
   | 'your-service/endpoint'
   | 'your-service/services'
   | 'your-service/guide'
-  | 'server-keys'
+  | 'api-tokens'
   | 'activity';
 
 export type AccountView = 'index' | 'plan' | 'notifications' | 'identity';
@@ -46,7 +46,7 @@ const setupViews = new Set<SetupView>([
   'your-service/endpoint',
   'your-service/services',
   'your-service/guide',
-  'server-keys',
+  'api-tokens',
   'activity',
 ]);
 
