@@ -2382,7 +2382,7 @@ the Creator endpoint URL later changes resolved URLs without rewriting rows.
 | `GET /v1/services?project_id=` | Query `project_id` | `200 [ProjectServiceView]`: `{id, project_id, name, path, normalized_path, service_url, linked_offers, created_at, updated_at}` | `404` project. |
 | `POST /v1/services` | `{project_id, name, path}` | `201 ProjectServiceView` | `400` validation or project has no Creator endpoint URL; `404` project; `409` duplicate name or normalized path, or `over_live_slots` / `service_plan_restricted` in a live project. |
 | `PUT /v1/services/:id` | `{project_id, name, path}` | `200 ProjectServiceView` | `400` validation or project has no Creator endpoint URL; `404` service/project; `409` duplicate name or normalized path. |
-| `DELETE /v1/services/:id?project_id=` | Query `project_id` | `200 {id}` | `404` service/project; `409` while a non-archived offer references the service, with `N offer(s) use this service. Archive those offers first.` |
+| `DELETE /v1/services/:id?project_id=` | Query `project_id` | `200 {id}` | `404` service/project; `409` while a non-archived offer references the service, with a message that shows the actual number of offers: `1 offer uses this service. Archive that offer first.` for one offer, and `N offers use this service. Archive those offers first.` with the real count (for example `2 offers use this service. Archive those offers first.`) for more than one |
 
 `name` is 1-200 trimmed characters and unique within the project. `path`
 follows the project service rule: a shared normalization helper resolves it
