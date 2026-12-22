@@ -782,9 +782,7 @@ function TokenCopyActions({ secret }: { secret: string }) {
         type="button"
         className="lnk"
         onClick={() => {
-          void navigator.clipboard.writeText(
-            `hummingbird_api_token=${secret}`,
-          );
+          void navigator.clipboard.writeText(`hummingbird_api_token=${secret}`);
         }}
       >
         Copy env line
@@ -812,9 +810,9 @@ function IssuedToken({
               This is the only time the console shows it. Copy it now.
             </div>
             <div className="pnote">
-              Set it as <code>hummingbird_api_token</code> in your service.
-              Your service sends it as <code>Authorization: Bearer</code> on
-              calls into Hummingbird. It is not the service secret.
+              Set it as <code>hummingbird_api_token</code> in your service. Your
+              service sends it as <code>Authorization: Bearer</code> on calls
+              into Hummingbird. It is not the service secret.
             </div>
             <TokenCopyActions secret={secret} />
           </div>

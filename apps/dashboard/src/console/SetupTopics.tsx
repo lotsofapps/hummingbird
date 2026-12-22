@@ -1997,7 +1997,7 @@ export function YourServiceEndpointPage({
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(
+                      void navigator.clipboard.writeText(
                         `hummingbird_service_secret=${secret}`,
                       );
                     }}

@@ -111,7 +111,10 @@ export const api = {
   issueApiToken: () =>
     request<{ token_id: string; api_token: string }>('POST', '/v1/api-tokens'),
   revokeApiToken: (tokenId: string) =>
-    request<undefined>('DELETE', `/v1/api-tokens/${encodeURIComponent(tokenId)}`),
+    request<undefined>(
+      'DELETE',
+      `/v1/api-tokens/${encodeURIComponent(tokenId)}`,
+    ),
   createProject: (input: CreateProjectRequest) =>
     request<ProjectView>('POST', '/v1/projects', input),
   renameProject: (id: string, input: RenameProjectRequest) =>

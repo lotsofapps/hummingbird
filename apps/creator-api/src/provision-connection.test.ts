@@ -58,7 +58,7 @@ describe('provisionConnection', () => {
     const { dependencies, provisionCreator, readSecret, stdout, stderr } =
       setup();
     await expect(provisionConnection(validArgs, dependencies)).resolves.toBe(0);
-    expect(readSecret).toHaveBeenCalledWith('CREATOR_BEARER_TOKEN');
+    expect(readSecret).toHaveBeenCalledWith('hummingbird_service_secret');
     expect(provisionCreator).toHaveBeenCalledWith({
       creatorId: 'creator_1',
       projectId: 'project_1',
@@ -115,7 +115,7 @@ describe('provisionConnection', () => {
     const { dependencies, provisionCreator } = setup();
     dependencies.readSecret = vi.fn(async () => '');
     await expect(provisionConnection(validArgs, dependencies)).rejects.toThrow(
-      'creator bearer token is required',
+      'service secret is required',
     );
     expect(provisionCreator).not.toHaveBeenCalled();
   });

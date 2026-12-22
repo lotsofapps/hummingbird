@@ -262,7 +262,7 @@ export function EndpointSheet({
                     type="button"
                     className="lnk"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(
+                      void navigator.clipboard.writeText(
                         `hummingbird_service_secret=${secret}`,
                       );
                     }}
