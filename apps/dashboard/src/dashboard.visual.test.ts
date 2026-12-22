@@ -3891,7 +3891,15 @@ describe('dashboard visual', () => {
         expect(confirmText).toContain('change to starter v3');
         expect(confirmText).toContain('40.00 usd -> 35.00 usd');
         expect(confirmText).toContain('400 -> 250');
-        await sheet
+        expect(confirmText).toContain('open checkouts keep their price');
+        expect(written).toEqual([]);
+        await confirm.getByRole('button', { name: 'Cancel' }).click();
+        await confirm.waitFor({ state: 'detached' });
+        expect(await planSelect.inputValue()).toBe('plan_version_3');
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        const confirmAgain = sheet.locator('.confirm');
+        await visible(confirmAgain, 'plan switch confirm again');
+        await confirmAgain
           .getByRole('button', { name: 'Confirm plan change' })
           .click();
         await expect
