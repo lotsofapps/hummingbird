@@ -1126,7 +1126,7 @@ export function createCommerceUseCases({
   }
 
   function withSnapshotName(snapshot: PurchaseSnapshot): PurchaseSnapshot {
-    const metadata = (snapshot.metadata ?? {}) as Record<string, unknown>;
+    const metadata = snapshot.metadata as Record<string, unknown>;
     return {
       ...snapshot,
       metadata: {
@@ -1569,12 +1569,10 @@ export function createCommerceUseCases({
       throw new CommerceError('invalid_request', 'invalid ticket amount');
     const sellableItem = {
       ...item,
-      displayMetadata: item.displayMetadata
-        ? {
-            ...item.displayMetadata,
-            name: metadataName(item.displayMetadata, item.slug),
-          }
-        : null,
+      displayMetadata: {
+        ...item.displayMetadata,
+        name: metadataName(item.displayMetadata, item.slug),
+      },
     };
 
     // Write the order and ticket. Only the owner of the claim runs this; the

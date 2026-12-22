@@ -121,7 +121,9 @@ function planChoices(
       version:
         versions.find((version) => version.id === currentVersionId) ??
         versions.find((version) => version.current) ??
-        [...versions].sort((left, right) => right.version - left.version)[0]!,
+        versions.reduce((latest, version) =>
+          version.version > latest.version ? version : latest,
+        ),
     }));
 }
 

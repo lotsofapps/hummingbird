@@ -64,7 +64,7 @@ function orderDisplayMetadata(
   slug: string,
 ): OrderRow['display_metadata'] {
   const name =
-    typeof metadata?.name === 'string' && metadata.name.trim().length > 0
+    typeof metadata.name === 'string' && metadata.name.trim().length > 0
       ? metadata.name
       : slug;
   return { ...metadata, name };
