@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "pnpm -r --if-present build",
-    "check": "pnpm format:check && pnpm lint && pnpm lint:workflows && pnpm typecheck && pnpm boundaries && pnpm deadcode && pnpm duplication && pnpm test && pnpm build",
+    "check": "pnpm format:check && pnpm build && pnpm lint && pnpm lint:workflows && pnpm typecheck && pnpm boundaries && pnpm deadcode && pnpm duplication && pnpm test",
     "boundaries": "depcruise --config .dependency-cruiser.cjs --output-type err-long apps packages",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,yaml,yml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,yaml,yml}\"",
