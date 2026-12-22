@@ -86,7 +86,7 @@ jobs:
       USAGE_DIGEST: ${{ inputs.usageDigest }}
       BUYER_DIGEST: ${{ inputs.buyerDigest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The tag names the commit this release was built from, so the
           # rollout poll below asks for that commit. It is not github.sha: this

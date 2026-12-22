@@ -31,7 +31,7 @@ jobs:
       CI: true
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/flea_market_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The Nix-input check below diffs against the pull request's base.
           fetch-depth: 0
@@ -62,7 +62,7 @@ jobs:
   secrets:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Full history so the scan sees every commit, not only this change.
           fetch-depth: 0
@@ -85,7 +85,7 @@ jobs:
     env:
       REGISTRY: ghcr.io
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v16
       - uses: DeterminateSystems/magic-nix-cache-action@v15
         with:
