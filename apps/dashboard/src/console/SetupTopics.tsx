@@ -21,7 +21,6 @@ import { api, ApiError } from '../api';
 import { formatDate, formatDuration } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
-import { statusLabel } from './consoleView';
 import {
   composeServiceUrl,
   serviceOrigin,
@@ -289,7 +288,9 @@ export function ProjectIndexPage({
             <Icon name="archive" size={16} />
             Archive
           </span>
-          <span className="d">{statusLabel(project.status)}</span>
+          <span className="d">
+            {project.status === 'archived' ? 'Archived' : 'Live'}
+          </span>
         </a>
       </div>
     </>
@@ -2250,7 +2251,10 @@ export function YourServiceServicesPage({
   const [savedId, setSavedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
-  const [removeError, setRemoveError] = useState<unknown>(null);
+  const [removeError, setRemoveError] = useState<{
+    id: string;
+    error: unknown;
+  } | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
 
@@ -2281,7 +2285,7 @@ export function YourServiceServicesPage({
       setSavedId(null);
     } catch (failure) {
       setRemoveId(null);
-      setRemoveError(failure);
+      setRemoveError({ id: service.id, error: failure });
     } finally {
       setRemoveBusy(false);
     }
@@ -2461,9 +2465,9 @@ export function YourServiceServicesPage({
                   ) : null}
                 </div>
               )}
-              {removeError ? (
+              {removeError?.id === service.id ? (
                 <ErrorNote
-                  error={removeError}
+                  error={removeError.error}
                   label="Could not remove the service"
                 />
               ) : null}

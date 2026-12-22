@@ -6058,6 +6058,345 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'keeps the topic page fields, checkboxes, path row and danger actions at the kit styles',
+    { timeout: 180_000 },
+    async () => {
+      const namePage = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/project/name',
+      );
+      try {
+        await namePage.page.getByRole('button', { name: 'Rename' }).click();
+        const field = namePage.page.locator('form .field').first();
+        await visible(field.locator('input'), 'project name field');
+        const fieldStyles = await field.evaluate((element) => {
+          const label = element.querySelector('span label');
+          const input = element.querySelector('input');
+          if (!label || !input) throw new Error('field parts missing');
+          const labelStyle = getComputedStyle(label);
+          const inputStyle = getComputedStyle(input);
+          return {
+            labelFamily: labelStyle.fontFamily,
+            labelSize: labelStyle.fontSize,
+            labelWeight: labelStyle.fontWeight,
+            labelColor: labelStyle.color,
+            labelTransform: labelStyle.textTransform,
+            inputMinHeight: inputStyle.minHeight,
+            inputHeight: input.getBoundingClientRect().height,
+          };
+        });
+        expect(fieldStyles.labelFamily).toContain('IBM Plex Mono');
+        expect(fieldStyles.labelSize).toBe('13px');
+        expect(fieldStyles.labelWeight).toBe('400');
+        expect(fieldStyles.labelColor).toBe('rgb(99, 92, 78)');
+        expect(fieldStyles.labelTransform).toBe('uppercase');
+        expect(fieldStyles.inputMinHeight).toBe('42px');
+        expect(fieldStyles.inputHeight).toBeGreaterThanOrEqual(42);
+        expect(namePage.failures).toEqual([]);
+      } finally {
+        await namePage.page.context().close();
+      }
+
+      const paymentPage = await openPage(
+        browser!,
+        390,
+        origin,
+        '/setup/project/payment',
+      );
+      try {
+        const liveSection = paymentPage.page.locator(
+          '[data-mode-config="live"]',
+        );
+        await visible(liveSection, 'live config row');
+        await liveSection
+          .getByRole('button', { name: 'Edit live config' })
+          .click();
+        const modeAck = liveSection.locator('.mode-ack').first();
+        await visible(modeAck, 'mode ack row');
+        const ackStyles = await modeAck.evaluate((element) => {
+          const box = element.querySelector('input[type="checkbox"]');
+          if (!box) throw new Error('checkbox missing');
+          const style = getComputedStyle(element);
+          const boxStyle = getComputedStyle(box);
+          const row = element.getBoundingClientRect();
+          const rect = box.getBoundingClientRect();
+          return {
+            direction: style.flexDirection,
+            transform: style.textTransform,
+            spacing: style.letterSpacing,
+            weight: style.fontWeight,
+            rowHeight: row.height,
+            boxWidth: rect.width,
+            boxHeight: rect.height,
+            boxCenter: rect.top + rect.height / 2,
+            rowCenter: row.top + row.height / 2,
+            boxAppearance: boxStyle.appearance,
+          };
+        });
+        expect(ackStyles.direction).toBe('row');
+        expect(ackStyles.transform).toBe('none');
+        expect(ackStyles.spacing).toBe('normal');
+        expect(ackStyles.weight).toBe('400');
+        expect(ackStyles.rowHeight).toBeCloseTo(40, 0);
+        expect(ackStyles.boxWidth).toBe(20);
+        expect(ackStyles.boxHeight).toBe(20);
+        expect(
+          Math.abs(ackStyles.boxCenter - ackStyles.rowCenter),
+        ).toBeLessThanOrEqual(2);
+        expect(ackStyles.boxAppearance).toBe('auto');
+
+        const checkoutInput = liveSection.locator('.field input').first();
+        await visible(checkoutInput, 'checkout url field');
+        const checkoutStyles = await checkoutInput.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return {
+            minHeight: style.minHeight,
+            height: element.getBoundingClientRect().height,
+          };
+        });
+        expect(checkoutStyles.minHeight).toBe('44px');
+        expect(checkoutStyles.height).toBeGreaterThanOrEqual(44);
+        expect(paymentPage.failures).toEqual([]);
+      } finally {
+        await paymentPage.page.context().close();
+      }
+
+      const servicesPage = await openPage(
+        browser!,
+        390,
+        origin,
+        '/setup/your-service/services',
+      );
+      try {
+        const row = servicesPage.page
+          .locator('.sect')
+          .filter({ hasText: 'Credit lookup' });
+        await visible(row, 'service row');
+        await row.getByRole('button', { name: 'Edit' }).click();
+        const pathRow = row.locator('.path-row');
+        await visible(pathRow, 'service path row');
+        const pathStyles = await pathRow.evaluate((element) => {
+          const base = element.querySelector('.path-base');
+          const input = element.querySelector('input');
+          if (!base || !input) throw new Error('path row parts missing');
+          const baseRect = base.getBoundingClientRect();
+          const rowRect = element.getBoundingClientRect();
+          const baseStyle = getComputedStyle(base);
+          const inputStyle = getComputedStyle(input);
+          return {
+            baseWidth: baseRect.width,
+            rowWidth: rowRect.width,
+            baseMaxWidth: baseStyle.maxWidth,
+            baseBorderRight: baseStyle.borderRightWidth,
+            baseBottom: baseRect.bottom,
+            inputMinHeight: inputStyle.minHeight,
+            inputHeight: input.getBoundingClientRect().height,
+            inputTop: input.getBoundingClientRect().top,
+          };
+        });
+        expect(
+          Math.abs(pathStyles.baseWidth - pathStyles.rowWidth),
+        ).toBeLessThanOrEqual(1);
+        expect(pathStyles.baseMaxWidth).toBe('100%');
+        expect(pathStyles.baseBorderRight).toBe('1px');
+        expect(pathStyles.inputMinHeight).toBe('44px');
+        expect(pathStyles.inputHeight).toBeGreaterThanOrEqual(44);
+        expect(pathStyles.inputTop).toBeGreaterThanOrEqual(
+          pathStyles.baseBottom - 0.5,
+        );
+        expect(servicesPage.failures).toEqual([]);
+      } finally {
+        await servicesPage.page.context().close();
+      }
+
+      const archivePage = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/project/archive',
+        {
+          replies: {
+            [`/v1/projects/${project.id}/archive`]: {
+              status: 200,
+              body: {
+                ...project,
+                status: 'archived',
+                on_sale: {
+                  on_sale: false,
+                  reason_code: 'project_archived',
+                  reason: 'This project is archived, so it cannot sell.',
+                  fix_url: '/setup/project',
+                },
+              },
+            },
+          },
+        },
+      );
+      try {
+        const archiveButton = archivePage.page.getByRole('button', {
+          name: 'Archive project',
+        });
+        await visible(archiveButton, 'archive action');
+        const underline = (element: Element) =>
+          getComputedStyle(element).borderBottomColor;
+        expect(await archiveButton.evaluate(underline)).toBe('rgb(163, 58, 8)');
+        await archiveButton.click();
+        const confirmArchive = archivePage.page.getByRole('button', {
+          name: 'Archive Default',
+        });
+        await visible(confirmArchive, 'archive confirmation');
+        expect(await confirmArchive.evaluate(underline)).toBe(
+          'rgb(163, 58, 8)',
+        );
+        const keepProject = archivePage.page.getByRole('button', {
+          name: 'Keep project',
+        });
+        expect(await keepProject.evaluate(underline)).toBe(
+          'rgba(25, 26, 27, 0.45)',
+        );
+        await confirmArchive.click();
+        const unarchiveButton = archivePage.page.getByRole('button', {
+          name: 'Unarchive project',
+        });
+        await visible(unarchiveButton, 'unarchive action');
+        expect(await unarchiveButton.evaluate(underline)).toBe(
+          'rgb(163, 58, 8)',
+        );
+        await archivePage.page
+          .locator('.trail a[href="/setup/project"]')
+          .click();
+        const archiveRow = archivePage.page.locator(
+          'a.srow[href="/setup/project/archive"]',
+        );
+        await visible(archiveRow, 'project index archive row');
+        expect(await text(archiveRow)).toContain('archived');
+        expect(archivePage.failures).toEqual([]);
+      } finally {
+        await archivePage.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows Live on the Archive row for a sandbox project and singular summaries',
+    { timeout: 120_000 },
+    async () => {
+      const sandboxProject = { ...project, status: 'sandbox' };
+      const indexPage = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/project',
+        {
+          overrides: {
+            '/v1/projects': [sandboxProject],
+            [`/v1/projects/${project.id}/offer-options`]: {
+              currencies: ['USD'],
+              quota_units: ['credits'],
+              validity_presets: [2_592_000],
+              operation_names: ['generate'],
+              updated_at: fixtureTime,
+            },
+          },
+        },
+      );
+      try {
+        const archiveRow = indexPage.page.locator(
+          'a.srow[href="/setup/project/archive"]',
+        );
+        await visible(archiveRow, 'project index archive row');
+        expect(await text(archiveRow)).toContain('live');
+        expect(await text(archiveRow)).not.toContain('sandbox');
+        const optionsRow = indexPage.page.locator(
+          'a.srow[href="/setup/project/offer-options"]',
+        );
+        await visible(optionsRow, 'project index offer options row');
+        expect(await text(optionsRow)).toContain('1 currency · 1 unit ·');
+        expect(indexPage.failures).toEqual([]);
+      } finally {
+        await indexPage.page.context().close();
+      }
+
+      const serviceIndex = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service',
+      );
+      try {
+        const endpointRow = serviceIndex.page.locator(
+          'a.srow[href="/setup/your-service/endpoint"]',
+        );
+        await visible(endpointRow, 'your service endpoint row');
+        expect(await text(endpointRow)).toContain('1 offer uses it');
+        expect(serviceIndex.failures).toEqual([]);
+      } finally {
+        await serviceIndex.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'shows a service remove refusal note only on the row that failed',
+    { timeout: 120_000 },
+    async () => {
+      const secondService = {
+        ...service,
+        id: 'service_2',
+        name: 'Image tool',
+        path: '/tools/use',
+        normalized_path: '/tools/use',
+        service_url: 'https://creator.example/tools/use',
+        linked_offers: 0,
+      };
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/your-service/services',
+        {
+          overrides: {
+            '/v1/services': [service, secondService],
+          },
+          replies: {
+            [`/v1/services/${service.id}`]: {
+              status: 422,
+              body: {
+                code: 'service_in_use',
+                message: 'an offer still names this service',
+              },
+            },
+          },
+        },
+      );
+      try {
+        const firstRow = page
+          .locator('.sect')
+          .filter({ hasText: 'Credit lookup' });
+        const secondRow = page
+          .locator('.sect')
+          .filter({ hasText: 'Image tool' });
+        await visible(firstRow, 'first service row');
+        await visible(secondRow, 'second service row');
+        await firstRow.getByRole('button', { name: 'Remove' }).click();
+        await firstRow.getByRole('button', { name: 'Remove service' }).click();
+        const note = firstRow.locator('.error-note');
+        await visible(note, 'service remove refusal note');
+        expect(await text(note)).toContain('could not remove the service');
+        expect(await page.locator('.error-note').count()).toBe(1);
+        expect(await secondRow.locator('.error-note').count()).toBe(0);
+        expect(failures.filter((failure) => !failure.includes('422'))).toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'replaces the endpoint URL, keeps the stored secret, and regenerates it once',
     { timeout: 120_000 },
     async () => {
