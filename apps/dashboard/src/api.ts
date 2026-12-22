@@ -54,14 +54,6 @@ const baseUrl = (
   (import.meta.env.VITE_CREATOR_API_URL as string | undefined) ?? ''
 ).replace(/\/$/, '');
 
-/**
- * The absolute base a creator service calls. In the hosted shapes the
- * dashboard is served from the same host as the API, so the page origin is the
- * API base; a split deployment sets VITE_CREATOR_API_URL instead.
- */
-export const creatorApiBase =
-  baseUrl || (typeof window === 'undefined' ? '' : window.location.origin);
-
 export { ApiError, errorMessage };
 
 function request<T>(method: string, path: string, body?: unknown): Promise<T> {

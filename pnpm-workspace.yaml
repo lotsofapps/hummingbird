@@ -3,6 +3,7 @@ packages:
   - packages/*
 allowBuilds:
   esbuild: true
+  lefthook: true
 overrides:
   tinypool: ^2.2.0
   cross-spawn: ^7.1.1

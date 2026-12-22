@@ -29,6 +29,10 @@
               caddy
               cloudflared
               git
+              # Supply-chain and workflow gates, pinned by flake.lock so CI and
+              # local runs use the same binaries without downloading at run time.
+              gitleaks
+              actionlint
               # The compose provider for `podman compose`. Podman itself comes
               # from the host; this makes the provider the same on every host.
               podman-compose

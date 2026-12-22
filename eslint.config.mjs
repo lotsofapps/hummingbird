@@ -36,7 +36,7 @@ export default tseslint.config(
             'apps/dashboard/src/*.test.ts',
             'apps/dashboard/src/console/*.test.ts',
           ],
-          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 20,
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 40,
         },
         tsconfigRootDir: import.meta.dirname,
       },

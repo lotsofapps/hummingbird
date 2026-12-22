@@ -116,10 +116,6 @@ export function dayLabel(iso: string): string {
   });
 }
 
-export function isToday(iso: string): boolean {
-  return new Date(iso).toDateString() === new Date().toDateString();
-}
-
 export function ErrorAlert({
   label,
   message,
@@ -848,8 +844,4 @@ export function CopyLink({
       {label}
     </button>
   );
-}
-
-export function ModalActions({ children }: { children: ReactNode }) {
-  return <div className="acts">{children}</div>;
 }

@@ -1,0 +1,9 @@
+# Local pre-commit gate. Install once with `pnpm hooks:install`; CI runs the
+# same gitleaks check in its own job.
+pre-commit:
+  parallel: false
+  jobs:
+    - name: gitleaks
+      run: gitleaks git --staged --config .gitleaks.toml --redact --no-banner
+    - name: lint-staged
+      run: pnpm exec lint-staged

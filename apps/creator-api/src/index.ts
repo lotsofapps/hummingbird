@@ -35,17 +35,12 @@ import {
   createSmtpEmailSender,
   parseCreatorEndpointAllowlist,
 } from '@hummingbird/providers';
+import { requiredEnv } from '@hummingbird/config';
 import { createWebhookAlerter } from './alerts.js';
 import { parseTrustProxy } from './deployment.js';
 import { assertEnvironment } from './env.js';
 import { createServer } from './server.js';
 import { createSignInAuth } from './sign-in.js';
-
-function requiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is required`);
-  return value;
-}
 
 function previousHandleKeys(value: string | undefined): Record<string, string> {
   if (!value) return {};

@@ -32,8 +32,6 @@ export const createProjectRequest = z.object({
 
 export const renameProjectRequest = createProjectRequest;
 
-export const projectPaidCheckoutUrl = httpsCheckoutUrl;
-
 export const paymentPaths = ['provider_checkout', 'direct_sale'] as const;
 
 export type PaymentPath = (typeof paymentPaths)[number];

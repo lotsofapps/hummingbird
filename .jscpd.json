@@ -1,0 +1,18 @@
+{
+  "threshold": 5,
+  "minTokens": 50,
+  "reporters": ["threshold"],
+  "gitignore": true,
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.integration.test.ts",
+    "**/vitest*.config.ts",
+    "**/vite*.config.ts",
+    "**/*.d.ts"
+  ],
+  "format": ["typescript", "tsx"]
+}

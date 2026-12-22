@@ -24,7 +24,7 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run --coverage --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "migrate": "tsx src/migrate.ts",
     "expire-holds": "tsx src/expire-holds.ts",

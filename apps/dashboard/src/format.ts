@@ -22,18 +22,6 @@ export function buyLink(linkId: string, origin: string): string {
   return `${origin.replace(/\/+$/, '')}/buy/${encodeURIComponent(linkId)}`;
 }
 
-/** The `acct_••••7F3Q` shape the console shows for a provider account. */
-export function maskAccount(id: string | null): string {
-  if (!id) return 'not set';
-  const prefix = /^[a-z]+_/i.exec(id)?.[0] ?? '';
-  const visible = id
-    .slice(prefix.length)
-    .replace(/[^0-9a-z]/gi, '')
-    .slice(0, 4)
-    .toUpperCase();
-  return visible ? `${prefix}••••${visible}` : id;
-}
-
 export function providerStateLabel(state: string): string {
   if (state === 'verified') return 'Verified';
   if (state === 'pending') return 'Waiting on Hummingbird';
@@ -48,8 +36,4 @@ export function offerName(
 ): string {
   const name = display?.name;
   return typeof name === 'string' && name.trim().length > 0 ? name : slug;
-}
-
-export function formatJson(value: unknown): string {
-  return JSON.stringify(value, null, 2);
 }

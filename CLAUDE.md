@@ -37,3 +37,50 @@ Keep these boundaries intact:
 - Overspend is the primary system-wide failure. Usage decisions must be atomic and fail closed.
 - Derive creator scope from a validated API token or verified OIDC session mapped to an operator-provisioned tenant. Never trust a caller-supplied tenant ID.
 - Buyers do not have platform accounts. Checkout email is optional and used only for disclosed purchase recovery; it is deleted no later than 30 days after checkout.
+
+
+## Working rules
+
+Every project rule falls in one tier: **Always** (no judgment), **Ask first**
+(get approval before acting), or **Never** (no exception). The six areas below
+cover the repository; the global guidelines still apply when they are stricter.
+
+### Commands
+- **Always:** enter `nix develop` before workspace commands; use
+  `pnpm install --frozen-lockfile`; run `pnpm check` before reporting done.
+- **Ask first:** add a dependency, or change `flake.nix` / CI / deploy config.
+- **Never:** run `pnpm -r test` (use `pnpm --filter <pkg> test` or
+  `pnpm -r --no-bail`); claim a check passed without running it.
+
+### Testing
+- **Always:** put unit tests in `*.test.ts(x)` beside the source; put
+  PostgreSQL tests in `*.integration.test.ts`; run integration tests with
+  `DATABASE_URL` via `pnpm test:integration`; keep integration suites fail-closed.
+- **Ask first:** delete or skip a test.
+- **Never:** call work done while a test or check is red.
+
+### Project structure
+- **Always:** keep `entrypoints → application → domain ← adapters`; keep
+  domain rules free of frameworks, storage, and provider SDKs; share request
+  contracts in `packages/contracts`; keep app isolation enforced by
+  dependency-cruiser.
+- **Ask first:** move a layer boundary or add a package or app.
+- **Never:** import another app's source or a production path from a fake app.
+
+### Code style
+- **Always:** think before coding, choose the smallest change that solves the
+  task, keep changes surgical, and define how success is verified; match
+  Prettier and strict TypeScript; leave ESLint at zero warnings.
+- **Ask first:** change a public contract or a locked design document.
+- **Never:** use `any`, a non-null assertion, a silent exception, or a lint or
+  type suppression in source; lower a security rule or a fail-closed check.
+
+### Git workflow
+- **Always:** stage only the paths you changed, by name; inspect
+  `git status --short` before touching a dirty path; report proof (the exact
+  command and its result) in the final answer.
+- **Ask first:** commit, push, or delete files.
+- **Never:** run `git checkout --`, `git restore`, `git reset --hard`,
+  `git stash drop`, or `git clean -f`; stage by sweep with `git add -A` or
+  `git add .`; commit secrets, tokens, `.env` files, or credentials; add agent
+  attribution trailers to commits.

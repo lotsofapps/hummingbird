@@ -1,15 +1,70 @@
+import { pathToFileURL } from 'node:url';
 import { createAesGcmEncryption } from '@hummingbird/application/commerce';
+import { requiredEnv } from '@hummingbird/config';
 import {
   createPool,
   ConnectionExistsError,
   PostgresConnectionStore,
+  type ConnectionStore,
 } from '@hummingbird/db';
 import { parseCreatorEndpointAllowlist } from '@hummingbird/providers';
 
-function requiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is required`);
-  return value;
+export type ProvisionArgs = Readonly<{
+  kind: string;
+  creatorId: string;
+  actorId: string;
+  publicArgs: string[];
+}>;
+
+export function parseProvisionArgs(argv: string[]): ProvisionArgs {
+  const [kind, creatorId, actorId, ...publicArgs] = argv;
+  if (!kind || !creatorId || !actorId)
+    throw new Error(
+      'usage: provision-connection creator <creator-id> <actor-id> <project-id> <endpoint-url>',
+    );
+  return { kind, creatorId, actorId, publicArgs };
+}
+
+export type ProvisionConnectionDependencies = {
+  connections: Pick<ConnectionStore, 'provisionCreator'>;
+  readSecret: (name: string) => Promise<string>;
+  stdout?: (text: string) => void;
+  stderr?: (text: string) => void;
+};
+
+/** Run one provisioning command. Returns the process exit code. */
+export async function provisionConnection(
+  args: ProvisionArgs,
+  dependencies: ProvisionConnectionDependencies,
+): Promise<number> {
+  const stdout =
+    dependencies.stdout ?? ((text: string) => process.stdout.write(text));
+  const stderr =
+    dependencies.stderr ?? ((text: string) => process.stderr.write(text));
+  try {
+    if (args.kind !== 'creator')
+      throw new Error('connection kind must be creator');
+    const [projectId, endpointUrl] = args.publicArgs;
+    if (!projectId) throw new Error('creator project ID is required');
+    if (!endpointUrl) throw new Error('creator endpoint URL is required');
+    const bearerToken = await dependencies.readSecret(
+      'hummingbird_service_secret',
+    );
+    if (!bearerToken) throw new Error('service secret is required');
+    const id = await dependencies.connections.provisionCreator({
+      creatorId: args.creatorId,
+      projectId,
+      endpointUrl,
+      bearerToken,
+      actorId: args.actorId,
+    });
+    stdout(`${id}\n`);
+    return 0;
+  } catch (error) {
+    if (!(error instanceof ConnectionExistsError)) throw error;
+    stderr(`${error.message}\n`);
+    return 1;
+  }
 }
 
 async function readSecret(name: string): Promise<string> {
@@ -21,45 +76,32 @@ async function readSecret(name: string): Promise<string> {
   return Buffer.concat(chunks).toString('utf8').trim();
 }
 
-const [kind, creatorId, actorId, ...publicArgs] = process.argv.slice(2);
-if (!kind || !creatorId || !actorId)
-  throw new Error(
-    'usage: provision-connection creator <creator-id> <actor-id> <project-id> <endpoint-url>',
+async function main(): Promise<void> {
+  const args = parseProvisionArgs(process.argv.slice(2));
+  const encryption = createAesGcmEncryption(
+    requiredEnv('COMMERCE_ENCRYPTION_KEY'),
   );
-
-const encryption = createAesGcmEncryption(
-  requiredEnv('COMMERCE_ENCRYPTION_KEY'),
-);
-const pool = createPool();
-const connections = new PostgresConnectionStore(
-  pool,
-  encryption,
-  parseCreatorEndpointAllowlist(process.env.CREATOR_ENDPOINT_ALLOWLIST, {
-    production: process.env.NODE_ENV === 'production',
-  }),
-);
-try {
-  if (kind === 'creator') {
-    const [projectId, endpointUrl] = publicArgs;
-    if (!projectId) throw new Error('creator project ID is required');
-    if (!endpointUrl) throw new Error('creator endpoint URL is required');
-    const bearerToken = await readSecret('hummingbird_service_secret');
-    if (!bearerToken) throw new Error('service secret is required');
-    const id = await connections.provisionCreator({
-      creatorId,
-      projectId,
-      endpointUrl,
-      bearerToken,
-      actorId,
+  const pool = createPool();
+  const connections = new PostgresConnectionStore(
+    pool,
+    encryption,
+    parseCreatorEndpointAllowlist(process.env.CREATOR_ENDPOINT_ALLOWLIST, {
+      production: process.env.NODE_ENV === 'production',
+    }),
+  );
+  try {
+    process.exitCode = await provisionConnection(args, {
+      connections,
+      readSecret,
     });
-    process.stdout.write(`${id}\n`);
-  } else {
-    throw new Error('connection kind must be creator');
+  } finally {
+    await pool.end();
   }
-} catch (error) {
-  if (!(error instanceof ConnectionExistsError)) throw error;
-  process.stderr.write(`${error.message}\n`);
-  process.exitCode = 1;
-} finally {
-  await pool.end();
+}
+
+if (
+  process.argv[1] &&
+  pathToFileURL(process.argv[1]).href === import.meta.url
+) {
+  await main();
 }

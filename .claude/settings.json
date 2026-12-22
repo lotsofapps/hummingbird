@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git reset --hard:*)",
+      "Bash(git checkout --:*)",
+      "Bash(git restore:*)",
+      "Bash(git clean -f:*)",
+      "Bash(git stash drop:*)",
+      "Bash(git add -A:*)",
+      "Bash(git add .:*)",
+      "Bash(git add --all:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(pnpm -r test:*)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./deploy/env/local.env)",
+      "Read(./deploy/env/staging.env)",
+      "Read(./deploy/creator-test/.env)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-secret-guard.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
