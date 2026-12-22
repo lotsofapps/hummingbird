@@ -33,9 +33,18 @@ import {
   RefreshStatus,
   Sheet,
 } from './ui';
-
-type SetupView =
-  'index' | 'project' | 'mode' | 'your-service' | 'server-keys' | 'activity';
+import type { SetupView } from '../route';
+import {
+  ProjectArchivePage,
+  ProjectIndexPage,
+  ProjectNamePage,
+  ProjectOfferOptionsPage,
+  ProjectPaymentPage,
+  YourServiceEndpointPage,
+  YourServiceGuidePage,
+  YourServiceIndexPage,
+  YourServiceServicesPage,
+} from './SetupTopics';
 
 function SectionHead({
   title,
@@ -2230,6 +2239,7 @@ export function SetupPage({
   navigate,
   servicePlan = null,
   onProjectsChanged,
+  onProjectUpdated = () => undefined,
   onServicePlanChanged = () => undefined,
 }: {
   project: ProjectView;
@@ -2237,19 +2247,44 @@ export function SetupPage({
   navigate: (next: string) => void;
   servicePlan?: ServicePlanView | null;
   onProjectsChanged: () => void;
+  onProjectUpdated?: (project: ProjectView) => void;
   onServicePlanChanged?: () => void;
 }) {
   if (view === 'index') {
     return <SetupIndex project={project} navigate={navigate} />;
   }
   if (view === 'project') {
+    return <ProjectIndexPage project={project} navigate={navigate} />;
+  }
+  if (view === 'project/name') {
     return (
-      <ProjectSection
+      <ProjectNamePage
         project={project}
         navigate={navigate}
-        servicePlan={servicePlan}
-        onProjectsChanged={onProjectsChanged}
-        onServicePlanChanged={onServicePlanChanged}
+        onProjectUpdated={onProjectUpdated}
+      />
+    );
+  }
+  if (view === 'project/payment') {
+    return (
+      <ProjectPaymentPage
+        project={project}
+        navigate={navigate}
+        onProjectUpdated={onProjectUpdated}
+      />
+    );
+  }
+  if (view === 'project/offer-options') {
+    return (
+      <ProjectOfferOptionsPage project={project} navigate={navigate} />
+    );
+  }
+  if (view === 'project/archive') {
+    return (
+      <ProjectArchivePage
+        project={project}
+        navigate={navigate}
+        onProjectUpdated={onProjectUpdated}
       />
     );
   }
@@ -2265,7 +2300,23 @@ export function SetupPage({
     );
   }
   if (view === 'your-service') {
-    return <YourServiceSection project={project} navigate={navigate} />;
+    return <YourServiceIndexPage project={project} navigate={navigate} />;
+  }
+  if (view === 'your-service/endpoint') {
+    return (
+      <YourServiceEndpointPage
+        project={project}
+        navigate={navigate}
+      />
+    );
+  }
+  if (view === 'your-service/services') {
+    return (
+      <YourServiceServicesPage project={project} navigate={navigate} />
+    );
+  }
+  if (view === 'your-service/guide') {
+    return <YourServiceGuidePage navigate={navigate} />;
   }
   if (view === 'server-keys') {
     return <ServerKeysSection navigate={navigate} />;

@@ -201,8 +201,15 @@ function placeHead(route: Route): { title: string; band: string } {
   const heads: Record<string, { title: string; band: string }> = {
     index: { title: 'Setup', band: 'band-setup' },
     project: { title: 'Project', band: 'band-project' },
+    'project/name': { title: 'Name', band: 'band-project' },
+    'project/payment': { title: 'Payment', band: 'band-project' },
+    'project/offer-options': { title: 'Offer options', band: 'band-project' },
+    'project/archive': { title: 'Archive', band: 'band-project' },
     mode: { title: 'Project mode', band: 'band-project' },
     'your-service': { title: 'Your service', band: 'band-service' },
+    'your-service/endpoint': { title: 'Endpoint', band: 'band-service' },
+    'your-service/services': { title: 'Services', band: 'band-service' },
+    'your-service/guide': { title: 'Guide', band: 'band-service' },
     'server-keys': { title: 'Server keys', band: 'band-keys' },
     activity: { title: 'Activity', band: 'band-activity' },
   };
@@ -211,6 +218,7 @@ function placeHead(route: Route): { title: string; band: string } {
 
 function trailFor(route: Route): {
   parent?: { label: string; href: string };
+  parents?: { label: string; href: string }[];
   current: string;
   backTo?: string;
 } {
@@ -237,10 +245,52 @@ function trailFor(route: Route): {
     };
   }
   if (route.view === 'index') return { current: 'Setup' };
+  if (route.view === 'project') {
+    return {
+      parents: [{ label: 'Setup', href: '/setup' }],
+      current: 'Project',
+    };
+  }
+  if (route.view.startsWith('project/')) {
+    return {
+      parents: [
+        { label: 'Setup', href: '/setup' },
+        { label: 'Project', href: '/setup/project' },
+      ],
+      current: placeHead(route).title,
+      backTo: '/setup/project',
+    };
+  }
+  if (route.view === 'your-service') {
+    return {
+      parents: [{ label: 'Setup', href: '/setup' }],
+      current: 'Your service',
+    };
+  }
+  if (route.view.startsWith('your-service/')) {
+    return {
+      parents: [
+        { label: 'Setup', href: '/setup' },
+        { label: 'Your service', href: '/setup/your-service' },
+      ],
+      current: placeHead(route).title,
+      backTo: '/setup/your-service',
+    };
+  }
   return {
     parent: { label: 'Setup', href: '/setup' },
     current: placeHead(route).title,
   };
+}
+
+function isProjRoute(route: Route): boolean {
+  return (
+    route.place === 'setup' &&
+    (route.view === 'project' ||
+      route.view.startsWith('project/') ||
+      route.view === 'your-service' ||
+      route.view.startsWith('your-service/'))
+  );
 }
 
 function loadingLayout(route: Route): LoadingLayout {
@@ -251,11 +301,17 @@ function loadingLayout(route: Route): LoadingLayout {
   if (route.place === 'account') {
     return route.view === 'index' ? 'setup' : 'sections';
   }
-  if (route.view === 'index') return 'setup';
   if (
+    route.view === 'index' ||
     route.view === 'project' ||
-    route.view === 'your-service' ||
-    route.view === 'mode'
+    route.view === 'your-service'
+  ) {
+    return 'setup';
+  }
+  if (
+    route.view === 'mode' ||
+    route.view.startsWith('project/') ||
+    route.view.startsWith('your-service/')
   ) {
     return 'sections';
   }
@@ -792,7 +848,7 @@ export function Console({
                 <main
                   className={`f-main${
                     route.place === 'account' ? ' account' : ''
-                  }`}
+                  }${isProjRoute(route) ? ' proj' : ''}`}
                 >
                   <div className={head.band ? `head ${head.band}` : 'head'}>
                     <BackTrail {...trailFor(route)} navigate={navigate} />
@@ -950,6 +1006,7 @@ export function Console({
           reload();
           reloadServicePlan();
         }}
+        onProjectUpdated={remember}
         onServicePlanChanged={reloadServicePlan}
       />
     );
@@ -1035,7 +1092,7 @@ export function Console({
                   route.place === 'offers' && route.view.kind === 'offer'
                     ? ' offer'
                     : ''
-                }`}
+                }${isProjRoute(route) ? ' proj' : ''}`}
               >
                 <div className="view" key={viewKey}>
                   <PageSheetContext.Provider value>

@@ -21,7 +21,13 @@ export type IconName =
   | 'filter'
   | 'plan'
   | 'bell'
-  | 'id';
+  | 'id'
+  | 'name'
+  | 'payment'
+  | 'options'
+  | 'archive'
+  | 'endpoint'
+  | 'guide';
 
 export function Icon({
   name,
@@ -162,6 +168,35 @@ export function IconSprite() {
         <circle cx="9" cy="10.9" r="2.1" />
         <path d="M6.2 15.6h5.6" />
         <path d="M13.6 10h4.2M13.6 13.4h4.2" />
+      </symbol>
+      <symbol id="i-name" viewBox="0 0 24 24">
+        <path d="M4.4 19.6l1.1-4.4L16.3 4.4a1.5 1.5 0 0 1 2.1 0l1.2 1.2a1.5 1.5 0 0 1 0 2.1L8.8 18.5z" />
+        <path d="M14.8 5.9l3.3 3.3" />
+      </symbol>
+      <symbol id="i-payment" viewBox="0 0 24 24">
+        <rect x="2.8" y="6.4" width="18.4" height="11.2" rx="1.4" />
+        <circle cx="12" cy="12" r="2.4" />
+        <path d="M6 9.6v4.8M18 9.6v4.8" />
+      </symbol>
+      <symbol id="i-options" viewBox="0 0 24 24">
+        <circle cx="4.8" cy="6.6" r="1" />
+        <circle cx="4.8" cy="12" r="1" />
+        <circle cx="4.8" cy="17.4" r="1" />
+        <path d="M8.6 6.6h11M8.6 12h11M8.6 17.4h11" />
+      </symbol>
+      <symbol id="i-archive" viewBox="0 0 24 24">
+        <rect x="3.4" y="4.4" width="17.2" height="4.4" rx="1" />
+        <path d="M5 8.8v9.4a1.4 1.4 0 0 0 1.4 1.4h11.2a1.4 1.4 0 0 0 1.4-1.4V8.8" />
+        <path d="M9.6 12.4h4.8" />
+      </symbol>
+      <symbol id="i-endpoint" viewBox="0 0 24 24">
+        <path d="M9 3.2v4.4M15 3.2v4.4" />
+        <path d="M6.4 7.6h11.2v4.2a5.6 5.6 0 0 1-11.2 0z" />
+        <path d="M12 17.4v3.4" />
+      </symbol>
+      <symbol id="i-guide" viewBox="0 0 24 24">
+        <path d="M12 6.8C10.3 5.4 7.5 4.9 4.5 5.3v12.4c3-.4 5.8.1 7.5 1.5 1.7-1.4 4.5-1.9 7.5-1.5V5.3c-3-.4-5.8.1-7.5 1.5z" />
+        <path d="M12 6.8v12.4" />
       </symbol>
     </svg>
   );

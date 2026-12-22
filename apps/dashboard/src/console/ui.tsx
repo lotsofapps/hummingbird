@@ -350,16 +350,19 @@ export const ConsoleBackContext = createContext(false);
  */
 export function BackTrail({
   parent,
+  parents,
   current,
   backTo,
   navigate,
 }: {
   parent?: { label: string; href: string };
+  parents?: { label: string; href: string }[];
   current: string;
   backTo?: string;
   navigate: (next: string) => void;
 }) {
   const canGoBack = useContext(ConsoleBackContext);
+  const trailLinks = parents ?? (parent ? [parent] : []);
   return (
     <div className="trail offer-trail">
       <button
@@ -379,23 +382,65 @@ export function BackTrail({
       <span className="dot" aria-hidden="true">
         ·
       </span>
-      {parent ? (
+      {parents ? (
         <>
-          <a
-            href={parent.href}
-            onClick={(event) => {
-              event.preventDefault();
-              navigate(parent.href);
-            }}
-          >
-            {parent.label}
-          </a>
-          <span className="sep" aria-hidden="true">
-            /
+          {trailLinks.map((item, index) =>
+            index === 0 ? (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate(item.href);
+                }}
+              >
+                {item.label}
+              </a>
+            ) : (
+              <span className="crumb" key={item.href}>
+                <span className="sep" aria-hidden="true">
+                  /
+                </span>
+                <a
+                  href={item.href}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    navigate(item.href);
+                  }}
+                >
+                  {item.label}
+                </a>
+              </span>
+            ),
+          )}
+          <span className="crumb">
+            <span className="sep" aria-hidden="true">
+              /
+            </span>
+            <span className="now">{current}</span>
           </span>
         </>
-      ) : null}
-      <span className="now">{current}</span>
+      ) : (
+        <>
+          {parent ? (
+            <>
+              <a
+                href={parent.href}
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate(parent.href);
+                }}
+              >
+                {parent.label}
+              </a>
+              <span className="sep" aria-hidden="true">
+                /
+              </span>
+            </>
+          ) : null}
+          <span className="now">{current}</span>
+        </>
+      )}
     </div>
   );
 }
@@ -548,7 +593,7 @@ export function QuietHelp({
     const rect = pop.getBoundingClientRect();
     const vw = document.documentElement.clientWidth || window.innerWidth;
     const vh = document.documentElement.clientHeight || window.innerHeight;
-    const margin = 12;
+    const margin = 16;
     const gap = 8;
     const arrowInset = 44;
     const popW = rect.width;
@@ -728,17 +773,20 @@ export function Field({
   label,
   hint,
   controlId: givenControlId,
+  className,
   children,
 }: {
   label: string;
   hint?: ReactNode;
   controlId?: string;
+  className?: string;
   children: ReactNode;
 }) {
   const fallbackId = useId();
+  const fieldClass = className ? `field ${className}` : 'field';
   if (!hint) {
     return (
-      <label className="field">
+      <label className={fieldClass}>
         <span>{label}</span>
         {children}
       </label>
@@ -754,7 +802,7 @@ export function Field({
       ? cloneElement(children, { id: controlId })
       : children;
   return (
-    <div className="field">
+    <div className={fieldClass}>
       <span>
         <label htmlFor={controlId}>{label}</label>
         <QuietHelp label={label} title={label}>

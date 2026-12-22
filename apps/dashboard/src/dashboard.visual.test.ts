@@ -322,7 +322,7 @@ type Case = {
   level: 1 | 2;
   content: string;
   trail: string;
-  parentHref?: string;
+  parentHref?: string | string[];
   back?: 'disabled' | 'enabled';
   screenshot?: boolean;
 };
@@ -380,9 +380,49 @@ const cases: Case[] = [
     path: '/setup/project',
     heading: 'Project',
     level: 2,
-    content: '.sect',
+    content: '.slist',
     trail: 'Back · Setup / Project',
     parentHref: '/setup',
+  },
+  {
+    name: 'project-name',
+    path: '/setup/project/name',
+    heading: 'Name',
+    level: 2,
+    content: '.sect',
+    trail: 'Back · Setup / Project / Name',
+    parentHref: ['/setup', '/setup/project'],
+    back: 'enabled',
+  },
+  {
+    name: 'project-payment',
+    path: '/setup/project/payment',
+    heading: 'Payment',
+    level: 2,
+    content: '.sect',
+    trail: 'Back · Setup / Project / Payment',
+    parentHref: ['/setup', '/setup/project'],
+    back: 'enabled',
+  },
+  {
+    name: 'project-offer-options',
+    path: '/setup/project/offer-options',
+    heading: 'Offer options',
+    level: 2,
+    content: '.sect',
+    trail: 'Back · Setup / Project / Offer options',
+    parentHref: ['/setup', '/setup/project'],
+    back: 'enabled',
+  },
+  {
+    name: 'project-archive',
+    path: '/setup/project/archive',
+    heading: 'Archive',
+    level: 2,
+    content: '.danger',
+    trail: 'Back · Setup / Project / Archive',
+    parentHref: ['/setup', '/setup/project'],
+    back: 'enabled',
   },
   {
     name: 'mode',
@@ -398,9 +438,39 @@ const cases: Case[] = [
     path: '/setup/your-service',
     heading: 'Your service',
     level: 2,
-    content: '.svc-list',
+    content: '.slist',
     trail: 'Back · Setup / Your service',
     parentHref: '/setup',
+  },
+  {
+    name: 'your-service-endpoint',
+    path: '/setup/your-service/endpoint',
+    heading: 'Endpoint',
+    level: 2,
+    content: '.sect',
+    trail: 'Back · Setup / Your service / Endpoint',
+    parentHref: ['/setup', '/setup/your-service'],
+    back: 'enabled',
+  },
+  {
+    name: 'your-service-services',
+    path: '/setup/your-service/services',
+    heading: 'Services',
+    level: 2,
+    content: '.sect',
+    trail: 'Back · Setup / Your service / Services',
+    parentHref: ['/setup', '/setup/your-service'],
+    back: 'enabled',
+  },
+  {
+    name: 'your-service-guide',
+    path: '/setup/your-service/guide',
+    heading: 'Guide',
+    level: 2,
+    content: '.sect',
+    trail: 'Back · Setup / Your service / Guide',
+    parentHref: ['/setup', '/setup/your-service'],
+    back: 'enabled',
   },
   {
     name: 'server-keys',
@@ -783,7 +853,7 @@ async function expectTrail(
   label: string,
   options: {
     back?: 'disabled' | 'enabled';
-    parentHref?: string | null;
+    parentHref?: string | string[] | null;
   } = {},
 ): Promise<void> {
   expect(await page.locator('.trail').count(), `${label}: one trail`).toBe(1);
@@ -802,13 +872,21 @@ async function expectTrail(
   }
   if (options.parentHref !== undefined) {
     const parent = trail.locator('a');
-    if (options.parentHref === null) {
-      expect(await parent.count(), `${label}: no parent link`).toBe(0);
-    } else {
-      expect(await parent.count(), `${label}: one parent link`).toBe(1);
-      expect(await parent.getAttribute('href'), `${label}: parent link`).toBe(
-        options.parentHref,
-      );
+    const expected =
+      options.parentHref === null
+        ? []
+        : Array.isArray(options.parentHref)
+          ? options.parentHref
+          : [options.parentHref];
+    expect(
+      await parent.count(),
+      `${label}: ${expected.length} parent links`,
+    ).toBe(expected.length);
+    for (let index = 0; index < expected.length; index += 1) {
+      expect(
+        await parent.nth(index).getAttribute('href'),
+        `${label}: parent link ${index + 1}`,
+      ).toBe(expected[index]);
     }
   }
 }
@@ -4412,7 +4490,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'saves per-mode payment config on the project in Settings',
+    'saves per-mode payment config on the Project Payment topic page',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -4420,7 +4498,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/project',
+        '/setup/project/payment',
         {
           written,
           replies: {
@@ -4464,12 +4542,11 @@ describe('dashboard visual', () => {
         await sandboxSection
           .getByRole('button', { name: 'Edit sandbox config' })
           .click();
-        const sandboxSheet = page.locator('.sheet');
-        await visible(sandboxSheet, 'sandbox config sheet');
-        expect(await sandboxSheet.getByLabel('Service URL').count()).toBe(0);
-        expect(await sandboxSheet.getByLabel('Params').count()).toBe(0);
-        expect(await text(sandboxSheet)).not.toContain('x-hummingbird-mode');
-        await sandboxSheet
+        expect(await page.locator('.sheet').count()).toBe(0);
+        expect(await sandboxSection.getByLabel('Service URL').count()).toBe(0);
+        expect(await sandboxSection.getByLabel('Params').count()).toBe(0);
+        expect(await text(sandboxSection)).not.toContain('x-hummingbird-mode');
+        await sandboxSection
           .getByRole('button', { name: 'About Sandbox', exact: true })
           .click();
         const modePop = page.getByRole('dialog', {
@@ -4480,22 +4557,22 @@ describe('dashboard visual', () => {
         expect(await text(modePop)).toContain('x-hummingbird-mode');
         await page.keyboard.press('Escape');
         expect(
-          await sandboxSheet
+          await sandboxSection
             .getByLabel('Provider checkout', { exact: true })
             .isChecked(),
         ).toBe(false);
         expect(
-          await sandboxSheet
+          await sandboxSection
             .getByLabel('Direct sale', { exact: true })
             .isChecked(),
         ).toBe(true);
-        await sandboxSheet
+        await sandboxSection
           .getByLabel('Provider checkout', { exact: true })
           .check();
-        await sandboxSheet
+        await sandboxSection
           .getByLabel('Checkout URL', { exact: true })
           .fill('https://pay.example.com/sandbox');
-        await sandboxSheet
+        await sandboxSection
           .getByRole('button', { name: 'Save sandbox config' })
           .click();
         await expect
@@ -4510,6 +4587,10 @@ describe('dashboard visual', () => {
               params: { env: 'sandbox' },
             },
           });
+        await visible(
+          sandboxSection.getByText('Saved.', { exact: true }),
+          'sandbox saved note',
+        );
 
         const liveSection = page.locator('[data-mode-config="live"]');
         await visible(liveSection, 'live config row');
@@ -4519,21 +4600,20 @@ describe('dashboard visual', () => {
         await liveSection
           .getByRole('button', { name: 'Edit live config' })
           .click();
-        const liveSheet = page.locator('.sheet');
-        await visible(liveSheet, 'live config sheet');
+        expect(await page.locator('.sheet').count()).toBe(0);
         expect(
-          await liveSheet
+          await liveSection
             .getByLabel('Checkout URL', { exact: true })
             .inputValue(),
         ).toBe('https://creator.example/checkout');
-        await liveSheet
+        await liveSection
           .getByLabel('Provider checkout', { exact: true })
           .uncheck();
         expect(
-          await liveSheet.getByLabel('Checkout URL', { exact: true }).count(),
+          await liveSection.getByLabel('Checkout URL', { exact: true }).count(),
         ).toBe(0);
-        await liveSheet.getByLabel('Direct sale', { exact: true }).check();
-        await liveSheet
+        await liveSection.getByLabel('Direct sale', { exact: true }).check();
+        await liveSection
           .getByRole('button', { name: 'Save live config' })
           .click();
         await expect
@@ -5530,7 +5610,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/project',
+        '/setup/project/offer-options',
         {
           written,
           replies: {
@@ -5552,67 +5632,70 @@ describe('dashboard visual', () => {
             .then((values) => values.map((value) => value.toLowerCase())),
         ).toEqual(['30 days', '90 days']);
         await page.getByRole('button', { name: 'Edit offer options' }).click();
-        const sheet = page.locator('.sheet');
-        await visible(sheet, 'offer options sheet');
+        expect(await page.locator('.sheet').count()).toBe(0);
+        await visible(
+          page.getByRole('button', { name: 'Save offer options' }),
+          'offer options editor',
+        );
 
-        await sheet
+        await page
           .getByRole('button', { name: 'Remove Currencies 1' })
           .click();
-        await sheet
+        await page
           .getByRole('button', { name: 'Remove Currencies 1' })
           .click();
         await visible(
-          sheet.getByText(
+          page.getByText(
             'No currencies yet. Add one to let plans and offers use it.',
           ),
           'currencies empty state',
         );
-        await sheet.getByRole('button', { name: 'Save' }).click();
+        await page.getByRole('button', { name: 'Save offer options' }).click();
         await visible(
-          sheet.getByText('Add at least one currency.'),
+          page.getByText('Add at least one currency.'),
           'empty currencies error',
         );
-        await sheet.getByRole('button', { name: 'Add currency' }).click();
-        await sheet
+        await page.getByRole('button', { name: 'Add currency' }).click();
+        await page
           .getByRole('textbox', { name: 'Currencies 1', exact: true })
           .fill('gbp');
-        await sheet.getByRole('button', { name: 'Save' }).click();
+        await page.getByRole('button', { name: 'Save offer options' }).click();
         await visible(
-          sheet.getByText(
+          page.getByText(
             'Use three uppercase letters for each currency, like USD.',
           ),
           'currency format error',
         );
-        await sheet
+        await page
           .getByRole('textbox', { name: 'Currencies 1', exact: true })
           .fill('GBP');
 
-        await sheet
+        await page
           .getByRole('button', { name: 'Remove Validity presets 1' })
           .click();
-        await sheet
+        await page
           .getByRole('button', { name: 'Add validity preset' })
           .click();
-        await sheet
+        await page
           .getByRole('textbox', { name: 'Validity presets 2', exact: true })
           .fill('0');
-        await sheet.getByRole('button', { name: 'Save' }).click();
+        await page.getByRole('button', { name: 'Save offer options' }).click();
         await visible(
-          sheet.getByText('Enter a whole number of seconds above zero.'),
+          page.getByText('Enter a whole number of seconds above zero.'),
           'validity preset error',
         );
-        await sheet
+        await page
           .getByRole('textbox', { name: 'Validity presets 2', exact: true })
           .fill('86400');
         await visible(
-          sheet.locator('.opt-preview').filter({ hasText: '1 day' }),
+          page.locator('.opt-preview').filter({ hasText: '1 day' }),
           'validity preview',
         );
 
-        await sheet
+        await page
           .getByRole('button', { name: 'Remove Operation names 2' })
           .click();
-        await sheet.getByRole('button', { name: 'Save' }).click();
+        await page.getByRole('button', { name: 'Save offer options' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({
@@ -5625,6 +5708,10 @@ describe('dashboard visual', () => {
           path: `/v1/projects/${project.id}/offer-options`,
           method: 'PUT',
         });
+        await visible(
+          page.getByText('Saved.', { exact: true }),
+          'offer options saved note',
+        );
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -5633,7 +5720,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'shows endpoint wording and manages project services on Your service',
+    'shows endpoint wording and manages project services on the Your service topics',
     { timeout: 120_000 },
     async () => {
       const written: { path: string; method: string; body: unknown }[] = [];
@@ -5656,7 +5743,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/your-service',
+        '/setup/your-service/endpoint',
         {
           written,
           replies: {
@@ -5666,10 +5753,6 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await visible(
-          page.locator('.svc-row').filter({ hasText: 'Credit lookup' }),
-          'service row',
-        );
         await visible(
           page.locator('.sect').first().locator('.k'),
           'creator endpoint label',
@@ -5698,61 +5781,67 @@ describe('dashboard visual', () => {
         );
         expect(endpointText).toContain('every offer in this project uses it.');
         expect(endpointText).toContain(
-          "each offer also picks one service below for the buyer's use link.",
+          "each offer also picks one service for the buyer's use link.",
         );
         await page.keyboard.press('Escape');
-        expect(
-          await page
-            .getByRole('link', { name: 'Base URL and auth' })
-            .getAttribute('href'),
-        ).toBe('/guide#creator-api-base-url-and-auth');
-        expect(
-          await page
-            .getByRole('link', { name: 'Endpoint contract' })
-            .getAttribute('href'),
-        ).toBe('/guide#your-service-endpoint-contract');
-        expect(
-          await page
-            .getByRole('link', { name: 'Paid notice' })
-            .getAttribute('href'),
-        ).toBe('/guide#paid-notice');
-        expect(await page.getByText('Copy base URL').count()).toBe(0);
-        expect(await page.getByText('Copy example request').count()).toBe(0);
+
+        await page.locator('.trail a[href="/setup/your-service"]').click();
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'Your service' }),
+          'your service index',
+        );
+        await page.locator('a.srow[href="/setup/your-service/services"]').click();
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'Services' }),
+          'services topic',
+        );
+        const row = page.locator('.sect').filter({ hasText: 'Credit lookup' });
+        await visible(row, 'service row');
+        expect(await text(row)).toContain('https://creator.example/use');
+        expect(await text(row)).toContain('1 linked offer');
+        const addRow = page.locator('.sect').filter({ hasText: 'Add service' });
+        expect(await text(addRow)).toContain(
+          'removal is blocked while offers use a service.',
+        );
 
         await page.getByRole('button', { name: 'Add service' }).click();
-        let sheet = page.locator('.sheet');
-        await visible(sheet, 'add service sheet');
-        expect(await sheet.locator('.path-base').innerText()).toBe(
+        const newRow = page.locator('.sect').filter({ hasText: 'New service' });
+        await visible(newRow, 'new service row');
+        expect(await page.locator('.sheet').count()).toBe(0);
+        expect(await newRow.locator('.path-base').innerText()).toBe(
           'https://creator.example',
         );
-        expect(await sheet.locator('.path-preview').innerText()).toContain(
+        expect(await newRow.locator('.path-preview').innerText()).toContain(
           'https://creator.example/…',
         );
-        await sheet.getByLabel('Name', { exact: true }).fill('Image tool');
-        await sheet
+        await newRow.getByLabel('Name', { exact: true }).fill('Image tool');
+        await newRow
           .getByLabel('Path', { exact: true })
           .fill('https://tools.example/use');
-        await sheet.getByRole('button', { name: 'Add service' }).click();
+        await newRow.getByRole('button', { name: 'Add service' }).click();
         await visible(
-          sheet.getByText('Path must start with /.'),
+          newRow.getByText('Path must start with /.'),
           'path start error',
         );
-        await sheet
+        await newRow
           .getByLabel('Path', { exact: true })
           .fill('//tools.example/use');
-        await sheet.getByRole('button', { name: 'Add service' }).click();
+        await newRow.getByRole('button', { name: 'Add service' }).click();
         await visible(
-          sheet.getByText('Path must not include a host.'),
+          newRow.getByText('Path must not include a host.'),
           'path host error',
         );
-        await sheet
+        await newRow
           .getByLabel('Path', { exact: true })
           .fill('/tools/use?plan=pro');
         await visible(
-          sheet.getByText('https://creator.example/tools/use?plan=pro'),
+          newRow.getByText(
+            'https://creator.example/tools/use?plan=pro',
+            { exact: true },
+          ),
           'composed service URL preview',
         );
-        await sheet.getByRole('button', { name: 'Add service' }).click();
+        await newRow.getByRole('button', { name: 'Add service' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({
@@ -5764,31 +5853,30 @@ describe('dashboard visual', () => {
           path: '/v1/services',
           method: 'POST',
         });
+        await visible(
+          page.locator('.sect').filter({ hasText: 'Image tool' }),
+          'added service row',
+        );
 
-        await page
-          .locator('.svc-row')
-          .filter({ hasText: 'Credit lookup' })
-          .getByRole('button', { name: 'Edit' })
-          .click();
-        sheet = page.locator('.sheet');
-        await visible(sheet, 'edit service sheet');
-        expect(
-          await sheet.getByLabel('Name', { exact: true }).inputValue(),
-        ).toBe('Credit lookup');
-        expect(
-          await sheet.getByLabel('Path', { exact: true }).inputValue(),
-        ).toBe('/use');
-        await sheet
-          .getByLabel('Name', { exact: true })
-          .fill('Credit lookup v2');
-        await sheet
+        await row.getByRole('button', { name: 'Edit' }).click();
+        await visible(row.getByRole('button', { name: 'Save service' }), 'edit service row');
+        expect(await row.getByLabel('Name', { exact: true }).inputValue()).toBe(
+          'Credit lookup',
+        );
+        expect(await row.getByLabel('Path', { exact: true }).inputValue()).toBe(
+          '/use',
+        );
+        await row.getByLabel('Name', { exact: true }).fill('Credit lookup v2');
+        await row
           .getByLabel('Path', { exact: true })
           .fill('/lookup?plan=pro');
         await visible(
-          sheet.getByText('https://creator.example/lookup?plan=pro'),
+          row.getByText('https://creator.example/lookup?plan=pro', {
+            exact: true,
+          }),
           'edited composed service URL preview',
         );
-        await sheet.getByRole('button', { name: 'Save service' }).click();
+        await row.getByRole('button', { name: 'Save service' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({
@@ -5800,18 +5888,23 @@ describe('dashboard visual', () => {
           path: '/v1/services/service_1',
           method: 'PUT',
         });
-
-        await page
-          .locator('.svc-row')
-          .filter({ hasText: 'Credit lookup' })
-          .getByRole('button', { name: 'Remove' })
-          .click();
-        sheet = page.locator('.sheet');
-        await visible(sheet, 'remove service sheet');
-        expect(await sheet.innerText()).toContain(
-          'Removal is blocked while non-archived offers use this service.',
+        const editedRow = page
+          .locator('.sect')
+          .filter({ hasText: 'Credit lookup v2' });
+        await visible(editedRow, 'edited service row');
+        await visible(
+          editedRow.getByText('Saved.', { exact: true }),
+          'service saved note',
         );
-        await sheet.getByRole('button', { name: 'Remove service' }).click();
+
+        await editedRow.getByRole('button', { name: 'Remove' }).click();
+        expect(await page.locator('.sheet').count()).toBe(0);
+        const confirm = editedRow.locator('.confirmq');
+        await visible(confirm, 'remove service confirm');
+        expect(await text(confirm)).toContain(
+          'remove credit lookup v2 from default?',
+        );
+        await editedRow.getByRole('button', { name: 'Remove service' }).click();
         await expect
           .poll(() => written.at(-1)?.method, { timeout: 15_000 })
           .toBe('DELETE');
@@ -5835,7 +5928,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/your-service',
+        '/setup/your-service/services',
         {
           written,
           overrides: {
@@ -5847,10 +5940,8 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await visible(
-          page.locator('.svc-row').filter({ hasText: 'Credit lookup' }),
-          'existing service row',
-        );
+        const row = page.locator('.sect').filter({ hasText: 'Credit lookup' });
+        await visible(row, 'existing service row');
         await page.getByRole('button', { name: 'Add service' }).click();
         await visible(
           page.getByText(
@@ -5859,11 +5950,7 @@ describe('dashboard visual', () => {
           'add service endpoint refusal',
         );
         expect(await page.locator('.sheet').count()).toBe(0);
-        await page
-          .locator('.svc-row')
-          .filter({ hasText: 'Credit lookup' })
-          .getByRole('button', { name: 'Edit' })
-          .click();
+        await row.getByRole('button', { name: 'Edit' }).click();
         await visible(
           page.getByText(
             'Set the Creator endpoint URL first, then edit this service.',
@@ -5913,13 +6000,21 @@ describe('dashboard visual', () => {
         },
       );
       try {
-        await visible(page.getByText('Acme Studio'), 'buyer-facing name');
-
+        await visible(
+          page.locator('a.srow[href="/setup/project/name"]'),
+          'project index name row',
+        );
+        await page.locator('a.srow[href="/setup/project/name"]').click();
+        await visible(
+          page.getByText('Acme Studio', { exact: true }),
+          'buyer-facing name',
+        );
         await page.getByRole('button', { name: 'Rename' }).click();
-        const sheet = page.locator('.sheet');
-        await visible(sheet, 'rename sheet');
-        await sheet.getByLabel('Name', { exact: true }).fill('Northline');
-        await sheet.getByRole('button', { name: 'Save' }).click();
+        expect(await page.locator('.sheet').count()).toBe(0);
+        await page
+          .getByLabel('Project name', { exact: true })
+          .fill('Northline');
+        await page.getByRole('button', { name: 'Save name' }).click();
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
           .toEqual({ name: 'Northline' });
@@ -5927,19 +6022,38 @@ describe('dashboard visual', () => {
           path: `/v1/projects/${project.id}`,
           method: 'PATCH',
         });
+        await visible(
+          page.getByText('Saved.', { exact: true }),
+          'name saved note',
+        );
+        await visible(
+          page.locator('.projval').filter({ hasText: 'Northline' }),
+          'renamed project value',
+        );
 
+        await page.locator('.trail a[href="/setup/project"]').click();
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'Project' }),
+          'project index again',
+        );
+        await page.locator('a.srow[href="/setup/project/archive"]').click();
+        await visible(
+          page.getByRole('heading', { level: 2, name: 'Archive' }),
+          'archive topic',
+        );
         await page.getByRole('button', { name: 'Archive project' }).click();
         await visible(
-          page.getByRole('button', { name: 'Archive Default' }),
+          page.getByRole('button', { name: 'Archive Northline' }),
           'archive confirmation',
         );
-        await page.getByRole('button', { name: 'Archive Default' }).click();
+        await page.getByRole('button', { name: 'Archive Northline' }).click();
         await expect
           .poll(() => written.at(-1)?.path, { timeout: 15_000 })
           .toBe(`/v1/projects/${project.id}/archive`);
-        await expect
-          .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
-          .toBe('/sales');
+        await visible(
+          page.getByText('Unarchive project', { exact: true }).first(),
+          'unarchive after archive',
+        );
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -5956,7 +6070,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/your-service',
+        '/setup/your-service/endpoint',
         {
           written,
           replies: {
@@ -5980,25 +6094,36 @@ describe('dashboard visual', () => {
           page.getByText('creator.example/metadata', { exact: false }).first(),
           'the endpoint',
         );
+        const urlHelp = page.getByRole('button', {
+          name: 'About Creator endpoint URL',
+          exact: true,
+        });
+        await urlHelp.click();
+        const urlPop = page.getByRole('dialog', {
+          name: 'Creator endpoint URL',
+        });
+        await visible(urlPop, 'endpoint url popover');
+        expect(await text(urlPop)).toContain(
+          "each offer also picks one service for the buyer's use link.",
+        );
+        await page.keyboard.press('Escape');
+
         await page.getByRole('button', { name: 'Replace' }).click();
-        let sheet = page.locator('.sheet');
-        await visible(sheet, 'endpoint sheet');
-        expect(await sheet.getByLabel('Server key').count()).toBe(0);
+        expect(await page.locator('.sheet').count()).toBe(0);
+        let form = page.locator('form.sect.first');
+        await visible(form, 'inline endpoint form');
+        expect(await form.getByLabel('Server key').count()).toBe(0);
         expect(
-          await sheet.getByLabel('Endpoint secret', { exact: true }).count(),
+          await form.getByLabel('Endpoint secret', { exact: true }).count(),
         ).toBe(0);
-        expect(
-          await sheet.getByText('Endpoint secret', { exact: true }).count(),
-        ).toBe(1);
-        expect(await sheet.innerText()).toContain('Secret stored — write-only');
-        expect(await sheet.innerText()).not.toContain(
+        expect(await form.innerText()).toContain('Secret stored — write-only');
+        expect(await form.innerText()).not.toContain(
           'Hummingbird sends this secret as',
         );
-        const secretHelp = sheet.getByRole('button', {
+        const secretHelp = form.getByRole('button', {
           name: 'About Endpoint secret',
           exact: true,
         });
-        await visible(secretHelp, 'endpoint secret help mark');
         await secretHelp.click();
         const secretPop = page.getByRole('dialog', {
           name: 'Endpoint secret',
@@ -6011,17 +6136,20 @@ describe('dashboard visual', () => {
         expect(secretNote).toContain('your service checks it.');
         expect(secretNote).toContain('it is not your server key.');
         await page.keyboard.press('Escape');
-        expect(await sheet.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
+        expect(await form.innerText()).toContain(
+          'Saving a new URL keeps the stored endpoint secret.',
+        );
+        expect(await form.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
         expect(
-          await sheet
+          await form
             .getByRole('button', { name: 'Go to Server keys' })
             .count(),
         ).toBe(0);
-        expect(await sheet.innerText()).not.toContain('Go to Server keys');
-        const url = sheet.getByLabel('URL', { exact: true });
+        expect(await form.innerText()).not.toContain('Go to Server keys');
+        const url = form.getByLabel('URL', { exact: true });
         expect(await url.inputValue()).toBe('https://creator.example/metadata');
         await url.fill('https://moved.example/api');
-        await sheet.getByRole('button', { name: 'Save endpoint' }).click();
+        await form.getByRole('button', { name: 'Save endpoint' }).click();
 
         await expect
           .poll(() => written.at(-1)?.body, { timeout: 15_000 })
@@ -6034,43 +6162,80 @@ describe('dashboard visual', () => {
           method: 'PUT',
         });
         await expect
-          .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
+          .poll(() => page.locator('form.sect.first').count(), {
+            timeout: 15_000,
+          })
           .toBe(0);
+        await visible(
+          page.locator('.projval').filter({ hasText: 'https://moved.example/api' }),
+          'saved endpoint URL',
+        );
+        await visible(
+          page.getByText('Saved.', { exact: true }),
+          'endpoint saved note',
+        );
 
-        await page.getByRole('button', { name: 'Replace' }).click();
-        sheet = page.locator('.sheet');
-        await visible(sheet, 'endpoint sheet again');
-        expect(await sheet.innerText()).toContain('Secret stored — write-only');
-        const regenerate = sheet.getByRole('button', { name: 'Regenerate' });
+        await page.getByRole('button', { name: 'Regenerate' }).click();
+        const confirm = page.locator('.sect').filter({ hasText: 'Endpoint secret' }).locator('.confirmq');
+        await visible(confirm, 'regenerate confirm');
+        expect(await text(confirm)).toBe('regenerate the endpoint secret?');
+        const regenerate = page.getByRole('button', {
+          name: 'Regenerate secret',
+        });
         await regenerate.click();
         await expect
           .poll(() => regenerate.getAttribute('aria-busy'), { timeout: 15_000 })
           .toBe('true');
-        await visible(
-          sheet.getByText('hb_endpoint_secret_rotated', { exact: true }),
-          'the regenerated endpoint secret shown once',
-        );
+        const pane = page.locator('.sect').filter({ hasText: 'Endpoint secret' }).locator('.pane');
+        await visible(pane, 'the regenerated endpoint secret pane');
+        expect(await page.locator('.sheet').count()).toBe(0);
+        expect(await pane.innerText()).toContain('hb_endpoint_secret_rotated');
         expect(written.at(-1)).toMatchObject({
           path: '/v1/connections/connection_1/secret',
           method: 'POST',
           body: null,
         });
         expect(written.at(-1)?.path).not.toBe('/v1/connections/connection_1');
-        expect(await sheet.innerText()).toContain('Secret stored — write-only');
-        expect(await sheet.innerText()).toContain(
+        const paneText = await pane.innerText();
+        expect(paneText).toContain('Secret stored — write-only.');
+        expect(paneText).toContain(
           'Copy it now — it will not be shown again.',
         );
-        expect(await sheet.innerText()).not.toContain('Server key');
-        await sheet.getByRole('button', { name: 'Copy' }).click();
+        expect(paneText).toContain(
+          'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your server key.',
+        );
+        expect(
+          await page
+            .locator('.sect')
+            .filter({ hasText: 'Endpoint secret' })
+            .getByRole('button', { name: 'Regenerate' })
+            .count(),
+        ).toBe(0);
+        await pane.getByRole('button', { name: 'Copy' }).click();
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
           'hb_endpoint_secret_rotated',
         );
-        const close = sheet.getByRole('button', { name: 'Close' }).first();
-        await visible(close, 'close after the secret is shown');
-        await close.click();
+        await visible(
+          pane.getByRole('button', { name: 'Copied' }),
+          'copied endpoint secret',
+        );
+        await pane.getByRole('button', { name: 'Close' }).click();
         await expect
-          .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
+          .poll(() => page.locator('.pane').count(), { timeout: 15_000 })
           .toBe(0);
+        expect(
+          await page.getByText('hb_endpoint_secret_rotated', { exact: true }).count(),
+        ).toBe(0);
+        await visible(
+          page.locator('.projval').filter({ hasText: 'Stored — write-only' }),
+          'stored secret restores after close',
+        );
+        await page.getByRole('button', { name: 'Replace' }).click();
+        form = page.locator('form.sect.first');
+        await visible(form, 'replace form after close');
+        expect(await form.innerText()).not.toContain(
+          'hb_endpoint_secret_rotated',
+        );
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -6087,7 +6252,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/your-service',
+        '/setup/your-service/endpoint',
         {
           written,
           replies: {
@@ -6149,7 +6314,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/your-service',
+        '/setup/your-service/endpoint',
         {
           replies: {
             '/v1/connections/connection_1/test': {
@@ -6203,7 +6368,7 @@ describe('dashboard visual', () => {
         browser!,
         1280,
         origin,
-        '/setup/your-service',
+        '/setup/your-service/endpoint',
         {
           written,
           overrides: {
@@ -6230,18 +6395,22 @@ describe('dashboard visual', () => {
           'the empty host',
         );
         await page.getByRole('button', { name: 'Add endpoint' }).click();
-        const sheet = page.locator('.sheet');
-        await visible(sheet, 'endpoint sheet');
-        const generate = sheet.getByRole('button', { name: 'Generate' });
-        const url = sheet.getByLabel('URL', { exact: true });
-        expect(await sheet.getByLabel('Server key').count()).toBe(0);
+        expect(await page.locator('.sheet').count()).toBe(0);
+        const form = page.locator('form.sect.first');
+        await visible(form, 'inline add endpoint form');
+        const generate = form.getByRole('button', { name: 'Generate' });
+        const url = form.getByLabel('URL', { exact: true });
+        expect(await form.getByLabel('Server key').count()).toBe(0);
         expect(
-          await sheet.getByText('Endpoint secret', { exact: true }).count(),
-        ).toBe(1);
-        expect(await sheet.innerText()).not.toContain(
+          await form.getByLabel('Endpoint secret', { exact: true }).count(),
+        ).toBe(0);
+        expect(await form.innerText()).toContain(
+          'Generated by Hummingbird · stored write-only',
+        );
+        expect(await form.innerText()).not.toContain(
           'Hummingbird sends this secret as',
         );
-        await sheet
+        await form
           .getByRole('button', {
             name: 'About Endpoint secret',
             exact: true,
@@ -6258,15 +6427,29 @@ describe('dashboard visual', () => {
         expect(secretNote).toContain('your service checks it.');
         expect(secretNote).toContain('it is not your server key.');
         await page.keyboard.press('Escape');
-        expect(await sheet.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
+        expect(await form.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
         expect(
-          await sheet
+          await form
             .getByRole('button', { name: 'Go to Server keys' })
             .count(),
         ).toBe(0);
-        expect(await generate.isDisabled()).toBe(true);
+        await generate.click();
+        await visible(
+          form.getByText('Enter an endpoint URL.', { exact: true }),
+          'empty endpoint URL error',
+        );
+        expect(await url.getAttribute('aria-invalid')).toBe('true');
+        expect(written).toEqual([]);
+        await url.fill('http://northline.dev/meta');
+        await generate.click();
+        await visible(
+          form.getByText('Creator endpoint must be HTTPS without credentials.', {
+            exact: true,
+          }),
+          'non-HTTPS endpoint URL error',
+        );
+        expect(written).toEqual([]);
         await url.fill('https://northline.dev/meta');
-        expect(await generate.isDisabled()).toBe(false);
         await generate.click();
         await expect
           .poll(() => generate.getAttribute('aria-busy'), { timeout: 15_000 })
@@ -6282,35 +6465,53 @@ describe('dashboard visual', () => {
           path: '/v1/connections',
           method: 'POST',
         });
-        const secretText = sheet.getByText('hb_endpoint_secret_new', {
+        const secretPane = page.locator('.pane');
+        await visible(secretPane, 'the generated endpoint secret pane');
+        expect(await page.locator('.sheet').count()).toBe(0);
+        const secretText = secretPane.getByText('hb_endpoint_secret_new', {
           exact: true,
         });
         await visible(secretText, 'the generated endpoint secret once');
-        expect(await sheet.innerText()).toContain('Secret stored — write-only');
-        expect(await sheet.innerText()).toContain(
+        const paneText = await secretPane.innerText();
+        expect(paneText).toContain('Secret stored — write-only.');
+        expect(paneText).toContain(
           'Copy it now — it will not be shown again.',
         );
-        await sheet.getByRole('button', { name: 'Copy' }).click();
+        expect(paneText).toContain(
+          'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your server key.',
+        );
+        await secretPane.getByRole('button', { name: 'Copy' }).click();
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
           'hb_endpoint_secret_new',
         );
-        await sheet.getByRole('button', { name: 'Close' }).first().click();
+        await visible(
+          secretPane.getByRole('button', { name: 'Copied' }),
+          'copied generated endpoint secret',
+        );
+        await secretPane.getByRole('button', { name: 'Close' }).click();
         await expect
-          .poll(() => page.locator('.sheet').count(), { timeout: 15_000 })
+          .poll(() => page.locator('.pane').count(), { timeout: 15_000 })
           .toBe(0);
+        expect(
+          await page
+            .getByText('hb_endpoint_secret_new', { exact: true })
+            .count(),
+        ).toBe(0);
+        await visible(
+          page.locator('.projval').filter({ hasText: 'Stored — write-only' }),
+          'stored secret after close',
+        );
 
-        // Reopening starts again without the old generated secret.
-        await page.getByRole('button', { name: 'Add endpoint' }).click();
-        const reopened = page.locator('.sheet');
-        await visible(reopened, 'a fresh endpoint sheet');
+        // Reopening the replace form starts again without the old secret.
+        await page.getByRole('button', { name: 'Replace' }).click();
+        const reopened = page.locator('form.sect.first');
+        await visible(reopened, 'a fresh replace form');
         expect(
           await reopened
             .getByText('hb_endpoint_secret_new', { exact: true })
             .count(),
         ).toBe(0);
-        expect(
-          await reopened.getByRole('button', { name: 'Generate' }).count(),
-        ).toBe(1);
+        expect(await reopened.innerText()).toContain('Secret stored — write-only');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -8187,7 +8388,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'keeps the rail visible while the Edit service sheet opens',
+    'keeps the rail visible while Edit service opens in place',
     { timeout: 120_000 },
     async () => {
       for (const width of [1280, 390]) {
@@ -8195,20 +8396,26 @@ describe('dashboard visual', () => {
           browser!,
           width,
           origin,
-          '/setup/your-service',
+          '/setup/your-service/services',
         );
         try {
           const row = page
-            .locator('.svc-row')
+            .locator('.sect')
             .filter({ hasText: 'Credit lookup' });
           await visible(row, `${width}px service row`);
           await row.getByRole('button', { name: 'Edit' }).click();
-          const sheet = page.locator('.sheet');
-          await visible(sheet, `${width}px edit service sheet`);
           expect(
-            (await sheet.locator('.sname').innerText()).toLowerCase(),
-            `${width}px edit service title`,
-          ).toBe('edit service');
+            await page.locator('.sheet').count(),
+            `${width}px no edit service sheet`,
+          ).toBe(0);
+          const form = page
+            .locator('form.sect')
+            .filter({ hasText: 'Credit lookup' });
+          await visible(form, `${width}px inline edit service form`);
+          await visible(
+            form.getByLabel('Name', { exact: true }),
+            `${width}px edit service Name field`,
+          );
 
           await page.evaluate(() => window.scrollTo(0, 0));
           const rail = await page.evaluate(() => {
@@ -8257,12 +8464,12 @@ describe('dashboard visual', () => {
           ).toBe(true);
           expect(
             rail.hitInRail,
-            `${width}px rail never paints over the sheet layer`,
-          ).toBe(false);
+            `${width}px rail stays hit-testable`,
+          ).toBe(true);
           expect(
             rail.hitInLayer,
-            `${width}px the sheet scrim covers the rail`,
-          ).toBe(true);
+            `${width}px no sheet layer covers the rail`,
+          ).toBe(false);
           expect(failures).toEqual([]);
         } finally {
           await page.context().close();
@@ -8661,44 +8868,49 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'quiet explanations stay closed until asked, move below warnings, and open one at a time',
+    'quiet explanations stay closed until asked, stay in the frame, and open one at a time',
     { timeout: 120_000 },
     async () => {
       const { page, failures } = await openPage(
         browser!,
         1280,
         origin,
-        '/setup/your-service',
+        '/setup/your-service/endpoint',
       );
       try {
         await page.setViewportSize({ width: 1280, height: 1100 });
-        const servicesHelp = page.getByRole('button', {
-          name: 'About Services',
+        const urlHelp = page.getByRole('button', {
+          name: 'About Creator endpoint URL',
           exact: true,
         });
-        await visible(servicesHelp, 'Services quiet help mark');
+        await visible(urlHelp, 'Creator endpoint URL quiet help mark');
+        expect(await page.locator('.qhelp-pop').count()).toBe(0);
         expect(
           await page
-            .getByText('When you create or edit an offer', { exact: false })
+            .getByText('Each offer also picks one service for the buyer', {
+              exact: false,
+            })
             .count(),
         ).toBe(0);
         expect(
           await page
-            .getByText('The Creator API base URL', { exact: false })
+            .getByText('Hummingbird sends this secret as', { exact: false })
             .count(),
         ).toBe(0);
-        await visible(
-          page.getByText('Saving asks your service for availability first', {
-            exact: false,
-          }),
-          'visible actions note',
-        );
-        const warning = page.locator(
-          'p[data-keep-visible]:has-text("Removal is blocked while offers use a service.")',
-        );
-        await visible(warning, 'visible removal warning');
+        expect(
+          await page
+            .getByText('Saving asks your service for availability first', {
+              exact: false,
+            })
+            .count(),
+        ).toBeGreaterThan(0);
+        const secretHelp = page.getByRole('button', {
+          name: 'About Endpoint secret',
+          exact: true,
+        });
+        await visible(secretHelp, 'Endpoint secret quiet help mark');
 
-        const closed = await servicesHelp.evaluate((node) => {
+        const closed = await urlHelp.evaluate((node) => {
           const button = node.getBoundingClientRect();
           const markNode = node.querySelector('.quiet-help-mark')!;
           const markRect = markNode.getBoundingClientRect();
@@ -8720,18 +8932,21 @@ describe('dashboard visual', () => {
         expect(closed.hitWidth).toBe('44px');
         expect(closed.hitTop).toBe('0px');
 
-        const buttonBox = await servicesHelp.boundingBox();
+        const buttonBox = await urlHelp.boundingBox();
         expect(buttonBox).not.toBeNull();
         await page.mouse.click(
           buttonBox!.x + buttonBox!.width + 18,
           buttonBox!.y + buttonBox!.height / 2,
         );
-        const pop = page.getByRole('dialog', { name: 'Services', exact: true });
-        await visible(pop, 'Services popover');
-        expect(await servicesHelp.getAttribute('aria-expanded')).toBe('true');
+        const pop = page.getByRole('dialog', {
+          name: 'Creator endpoint URL',
+          exact: true,
+        });
+        await visible(pop, 'Creator endpoint URL popover');
+        expect(await urlHelp.getAttribute('aria-expanded')).toBe('true');
         expect(await page.locator('.qhelp-pop').count()).toBe(1);
         expect(await text(pop)).toContain(
-          'when you create or edit an offer, you pick one of these services',
+          "every offer in this project uses it. each offer also picks one service for the buyer's use link.",
         );
         const popMetrics = await pop.evaluate((node) => {
           const rect = node.getBoundingClientRect();
@@ -8739,7 +8954,7 @@ describe('dashboard visual', () => {
           const titleNode = node.querySelector('.qhelp-title')!;
           const titleStyle = getComputedStyle(titleNode);
           const markNode = document.querySelector(
-            '[aria-label="About Services"] .quiet-help-mark',
+            '[aria-label="About Creator endpoint URL"] .quiet-help-mark',
           )!;
           const arrowNode = node.querySelector('.qhelp-arrow')!;
           const markRect = markNode.getBoundingClientRect();
@@ -8764,10 +8979,6 @@ describe('dashboard visual', () => {
             viewportHeight: document.documentElement.clientHeight,
           };
         });
-        const warningBox = await warning.boundingBox();
-        expect(popMetrics.top).toBeGreaterThanOrEqual(
-          warningBox!.y + warningBox!.height,
-        );
         expect(popMetrics.background).toBe('rgb(241, 234, 216)');
         expect(popMetrics.border).toBe('1px rgb(25, 26, 27)');
         expect(popMetrics.radius).toBe('0px');
@@ -8780,70 +8991,58 @@ describe('dashboard visual', () => {
         expect(
           Math.abs(popMetrics.arrowCenter - popMetrics.markCenter),
         ).toBeLessThanOrEqual(1.5);
-        expect(popMetrics.left).toBeGreaterThanOrEqual(12);
+        expect(popMetrics.left).toBeGreaterThanOrEqual(16);
         expect(popMetrics.right).toBeLessThanOrEqual(
-          popMetrics.viewportWidth - 12,
+          popMetrics.viewportWidth - 16,
         );
         expect(popMetrics.bottom).toBeLessThanOrEqual(
-          popMetrics.viewportHeight - 12,
+          popMetrics.viewportHeight - 16,
         );
 
-        await servicesHelp.click();
+        await urlHelp.click();
         await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
-        expect(await servicesHelp.getAttribute('aria-expanded')).toBe('false');
+        expect(await urlHelp.getAttribute('aria-expanded')).toBe('false');
 
-        await servicesHelp.click();
+        await urlHelp.click();
         await visible(
-          page.getByRole('dialog', { name: 'Services', exact: true }),
-          'Services popover reopened',
+          page.getByRole('dialog', {
+            name: 'Creator endpoint URL',
+            exact: true,
+          }),
+          'Creator endpoint URL popover reopened',
         );
         await page.locator('.f-main').click({ position: { x: 4, y: 4 } });
         await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
 
-        await servicesHelp.click();
-        await visible(
-          page.getByRole('dialog', { name: 'Services', exact: true }),
-          'Services popover for second help',
-        );
-        const guideHelp = page.getByRole('button', {
-          name: 'About Public guide',
+        await secretHelp.click();
+        const secretPop = page.getByRole('dialog', {
+          name: 'Endpoint secret',
           exact: true,
         });
-        await guideHelp.focus();
-        await page.keyboard.press('Enter');
-        const guidePop = page.getByRole('dialog', {
-          name: 'Public guide',
-          exact: true,
-        });
-        await visible(guidePop, 'Public guide popover');
+        await visible(secretPop, 'Endpoint secret popover');
         expect(await page.locator('.qhelp-pop').count()).toBe(1);
         expect(
           await page
-            .getByRole('dialog', { name: 'Services', exact: true })
+            .getByRole('dialog', {
+              name: 'Creator endpoint URL',
+              exact: true,
+            })
             .count(),
         ).toBe(0);
+        expect(await text(secretPop)).toContain(
+          'hummingbird sends this secret as authorization: bearer when it calls your service.',
+        );
+        expect(await secretPop.isVisible()).toBe(true);
         await page.keyboard.press('Escape');
         await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
         expect(
-          await page.evaluate(() =>
-            document.activeElement?.getAttribute('aria-label'),
+          await page.evaluate(
+            () => document.activeElement?.getAttribute('aria-label'),
           ),
-        ).toBe('About Public guide');
+        ).toBe('About Endpoint secret');
 
-        await page.locator('body').click({ position: { x: 2, y: 2 } });
-        let focused = false;
-        for (let step = 0; step < 80; step += 1) {
-          await page.keyboard.press('Tab');
-          focused = await page.evaluate(
-            () =>
-              document.activeElement?.getAttribute('aria-label') ===
-              'About Services',
-          );
-          if (focused) break;
-        }
-        expect(focused).toBe(true);
         const ring = await page
-          .locator('[aria-label="About Services"] .quiet-help-mark')
+          .locator('[aria-label="About Endpoint secret"] .quiet-help-mark')
           .evaluate((node) => {
             const style = getComputedStyle(node);
             return {
@@ -8872,25 +9071,28 @@ describe('dashboard visual', () => {
         browser!,
         390,
         origin,
-        '/setup/your-service',
+        '/setup/your-service/services',
       );
       try {
         await page.getByRole('button', { name: 'Add service' }).click();
-        const sheet = page.locator('.sheet');
-        await visible(sheet, 'Add service sheet');
-        const nameHelp = sheet.getByRole('button', {
+        expect(await page.locator('.sheet').count()).toBe(0);
+        const form = page
+          .locator('form.sect')
+          .filter({ hasText: 'New service' });
+        await visible(form, 'inline New service form');
+        const nameHelp = form.getByRole('button', {
           name: 'About Name',
           exact: true,
         });
-        const pathHelp = sheet.getByRole('button', {
+        const pathHelp = form.getByRole('button', {
           name: 'About Path',
           exact: true,
         });
         await visible(nameHelp, 'Name quiet help');
         await visible(pathHelp, 'Path quiet help');
-        const sheetText = (await sheet.innerText()).toLowerCase();
-        expect(sheetText).not.toContain('shown in the offer service picker');
-        expect(sheetText).not.toContain('required · starts with /');
+        const formText = (await form.innerText()).toLowerCase();
+        expect(formText).not.toContain('shown in the offer service picker');
+        expect(formText).not.toContain('required · starts with /');
 
         const geometry = await nameHelp.evaluate((node) => {
           const mark = node.querySelector('.quiet-help-mark')!;
@@ -8939,11 +9141,6 @@ describe('dashboard visual', () => {
         expect(await text(namePop)).toContain(
           'shown in the offer service picker',
         );
-        const insideSheet = await namePop.evaluate(
-          (node) =>
-            node.parentElement?.closest('[role="dialog"]')?.className ?? '',
-        );
-        expect(insideSheet).toContain('sheet');
         const popBox = await namePop.evaluate((node) => {
           const rect = node.getBoundingClientRect();
           const center = document.elementFromPoint(
@@ -8956,11 +9153,13 @@ describe('dashboard visual', () => {
             left: rect.left,
             right: rect.right,
             hit: node.contains(center),
+            insideForm: Boolean(node.closest('form')),
             viewportWidth: document.documentElement.clientWidth,
             viewportHeight: document.documentElement.clientHeight,
           };
         });
         expect(popBox.hit).toBe(true);
+        expect(popBox.insideForm).toBe(false);
         expect(popBox.left).toBeGreaterThanOrEqual(0);
         expect(popBox.right).toBeLessThanOrEqual(popBox.viewportWidth);
         expect(popBox.top).toBeGreaterThanOrEqual(0);
@@ -8968,9 +9167,9 @@ describe('dashboard visual', () => {
 
         await page.keyboard.press('Escape');
         await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
-        await visible(sheet, 'sheet stays open after Escape');
+        await visible(form, 'inline form stays open after Escape');
 
-        const labelBox = await sheet
+        const labelBox = await form
           .locator('.field label', { hasText: 'Name' })
           .boundingBox();
         expect(labelBox).not.toBeNull();
@@ -8982,7 +9181,7 @@ describe('dashboard visual', () => {
           await page.getByRole('dialog', { name: 'Name', exact: true }).count(),
         ).toBe(0);
 
-        const inputTop = await sheet
+        const inputTop = await form
           .getByLabel('Name', { exact: true })
           .evaluate((node) => {
             const rect = node.getBoundingClientRect();
@@ -9239,34 +9438,74 @@ describe('dashboard visual', () => {
       );
       try {
         await visible(
-          projectPage.page.getByRole('button', {
-            name: 'About Payment paths',
-            exact: true,
-          }),
-          'project page',
+          projectPage.page.locator('a.srow[href="/setup/project/payment"]'),
+          'project index payment row',
         );
-        const projectText = await projectPage.page
+        expect(await projectPage.page.locator('.quiet-help').count()).toBe(0);
+        const indexText = await projectPage.page
           .locator('.f-main')
           .innerText();
-        expect(projectText).toContain('Live buyers can open its offers');
-        expect(projectText).toContain('Provider checkout · Direct sale');
+        expect(indexText).toContain('Sandbox: Direct sale · Live: Provider checkout');
+        expect(indexText).not.toContain('only you see this');
+        expect(indexText).not.toContain('shown on the buy page');
+        await projectPage.page
+          .locator('a.srow[href="/setup/project/payment"]')
+          .click();
+        await visible(
+          projectPage.page.getByRole('heading', {
+            level: 2,
+            name: 'Payment',
+            exact: true,
+          }),
+          'payment topic page',
+        );
+        const paymentHelp = projectPage.page.getByRole('button', {
+          name: 'About Payment paths',
+          exact: true,
+        });
+        await visible(paymentHelp, 'payment paths quiet help');
+        const paymentText = await projectPage.page
+          .locator('.f-main')
+          .innerText();
+        expect(paymentText).toContain('Provider checkout · Direct sale');
+        expect(paymentText).toContain('Payment paths: Direct sale');
+        expect(paymentText).toContain(
+          'Checkout URL: https://creator.example/checkout',
+        );
+        expect(paymentText).not.toContain('x-hummingbird-mode');
+        await paymentHelp.click();
+        const paymentPop = projectPage.page.getByRole('dialog', {
+          name: 'Payment paths',
+          exact: true,
+        });
+        await visible(paymentPop, 'payment paths popover');
+        expect(await text(paymentPop)).toContain('x-hummingbird-mode');
+        await projectPage.page.keyboard.press('Escape');
+        await projectPage.page
+          .locator('a[href="/setup/project"]')
+          .first()
+          .click();
+        await projectPage.page
+          .locator('a.srow[href="/setup/project/name"]')
+          .click();
+        await visible(
+          projectPage.page.getByRole('heading', {
+            level: 2,
+            name: 'Name',
+            exact: true,
+          }),
+          'name topic page',
+        );
         expect(
           await projectPage.page
             .getByText('only you see this', { exact: false })
             .count(),
         ).toBe(0);
-        expect(
-          await projectPage.page
-            .getByText('shown on the buy page', { exact: false })
-            .count(),
-        ).toBe(0);
-        await visible(
-          projectPage.page.getByRole('button', {
-            name: 'About Name',
-            exact: true,
-          }),
-          'project name quiet help',
-        );
+        const nameHelp = projectPage.page.getByRole('button', {
+          name: 'About Name',
+          exact: true,
+        });
+        await visible(nameHelp, 'project name quiet help');
         expect(projectPage.failures).toEqual([]);
       } finally {
         await projectPage.page.context().close();
