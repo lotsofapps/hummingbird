@@ -35,7 +35,7 @@ jobs:
         with:
           # The Nix-input check below diffs against the pull request's base.
           fetch-depth: 0
-      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/nix-installer-action@v23
       - uses: DeterminateSystems/magic-nix-cache-action@v15
         with:
           use-gha-cache: enabled
@@ -66,7 +66,7 @@ jobs:
         with:
           # Full history so the scan sees every commit, not only this change.
           fetch-depth: 0
-      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/nix-installer-action@v23
       - uses: DeterminateSystems/magic-nix-cache-action@v15
         with:
           use-gha-cache: enabled
@@ -86,7 +86,7 @@ jobs:
       REGISTRY: ghcr.io
     steps:
       - uses: actions/checkout@v4
-      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/nix-installer-action@v23
       - uses: DeterminateSystems/magic-nix-cache-action@v15
         with:
           use-gha-cache: enabled

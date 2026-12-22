@@ -122,7 +122,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref_name }}
 
-      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/nix-installer-action@v23
 
       - uses: DeterminateSystems/magic-nix-cache-action@v15
         with:
