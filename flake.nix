@@ -102,7 +102,7 @@
             pnpmDeps = pkgs.fetchPnpmDeps {
               inherit (finalAttrs) pname version src;
               fetcherVersion = 3;
-              hash = "sha256-NrD0aiOFqaQKr266uGtEDldLD3eM2341x5cU3QEOsW0=";
+              hash = "sha256-j/sa0QzEbHq+RqXJ/sDpfFNa2xBb+9U5b+J4q2tXo1M=";
               # The fetch runs in a builder, often in a container network, with
               # a default of 16 parallel connections. A network that drops a few
               # turns that into a failed build, so fetch with fewer connections
