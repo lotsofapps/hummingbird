@@ -5,7 +5,8 @@ Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function m
 (approved 2026-12-11), then re-locked 2026-12-12 to the
 verified-email creator accounts (owner decision 2026-12-10), the SDK section of the
 Your service guide (owner decision 2026-12-12) and the flat header band (owner decision
-2026-12-12). The owner approved the three
+2026-12-12). Re-locked 2026-12-22 to split Setup / Project and Setup / Your service into an
+index and topic pages, like Account. The owner approved the three
 places, the login landing, the sale pane and its actions and Plans under Offers.
 Every console page here is drawn in this folder (open `index.html`). The earlier one-page
 mocks were retired and removed; git history holds them.
@@ -171,37 +172,130 @@ A new creator sees:
   `Project`, `Project mode`, `Your service`, `Server keys`, `Activity`. No tables, no routes on
   the index.
 - Every page under Setup opens with the trail `← Back · Setup / <page>` above its title
-  (the Setup index with `← Back · Setup`); the trail is the way back.
-- Project: name, buyer-facing name, the offer options the plan editor reads — currencies,
-  units, validity presets and operation names — edited as one suite of structured lists
-  with one row per option, add and remove controls, inline validation and a clear empty
-  state, `Rename`, and `Archive project` at the bottom as a two-step act that names what
-  buyers lose.
+  (the Setup index with `← Back · Setup`, a Project or Your service topic with
+  `← Back · Setup / Project / <Topic>` or `← Back · Setup / Your service / <Topic>`); the
+  trail is the way back.
+- Project is an index, like Account: trail `← Back · Setup / Project`, title `Project`, a
+  two-column list (`Topic`, `Summary`) with one row per topic, its icon and its state in plain
+  words. Each row opens its topic page. Routes: `/setup/project`, `/setup/project/name`,
+  `/setup/project/payment`, `/setup/project/offer-options`, `/setup/project/archive`. Each
+  topic page opens with the trail `← Back · Setup / Project / <Topic>` and the topic as its
+  title, band then paper with no deck.
+  - Index summaries: Name (`<name> · buyers see <buyer-facing name>`), Payment
+    (`Sandbox: <paths> · Live: <paths>`), Offer options (`N currencies · N units · N validity
+    presets · N operation names`), Archive (`Live` or `Archived`).
+  - Name (`/name`): rows `Name` and `Buyer-facing name`, each with its quiet `?`, its value in
+    bold and one action, `Rename` or `Change name` (`Add name` when empty). An empty
+    buyer-facing name reads `Not set`. The action opens the field in place on the row with
+    `Save name` and `Cancel`; focus lands in the field. An empty project name prints `Enter a
+    name.` in rust under the field and marks it invalid. A valid save returns to the read view
+    with the new value, `Saved.` under it, and the index summary updated. A failed save keeps
+    the form open and prints an error note: `Could not save` / `Request failed`.
+  - Payment (`/payment`): the read view opens with the read-only `Payment paths` summary and
+    its quiet `?`, then one row per mode, `Sandbox` and `Live`, each with its paths
+    (`Payment paths: Provider checkout · Direct sale`), the checkout URL when set
+    (`Checkout URL: <url>`, or `Checkout URL: Not set` when Provider checkout is on with no
+    URL), and `Edit sandbox config` or `Edit live config`. A mode with no path reads
+    `Not chosen`. The action opens the mode's checkboxes in place: `Provider checkout.` and
+    `Direct sale.`, each with its quiet `?`, and the mode heading carries the delivery note
+    behind its own `?`. The `Checkout URL` field, with its `?`, appears only when Provider
+    checkout is ticked. A URL that is not HTTPS with no credentials prints `Enter an HTTPS URL
+    with no credentials.` in rust under the field and marks it invalid. `Save sandbox config`
+    or `Save live config` returns to the read view with `Saved.` and the updated index
+    summary. While the project is archived the action is disabled and the row says `The
+    project is archived.`
+  - Offer options (`/offer-options`): the four lists — `Currencies`, `Units`, `Validity
+    presets`, `Operation names` — under the quiet `?` note `Lists`. Each list shows one value
+    per row with its descriptor on the right (`three-letter code`, `unit`, `access length`,
+    `operation`), and an `Edit` row holds `Edit offer options`. The action turns each list
+    into its editor in place: one input per row with `Remove`, an `Add` link under each list
+    (`Add currency`, `Add unit`, `Add validity preset`, `Add operation name`), the list label
+    with its own `?`, and a preview beside each validity row. The first problem in each list
+    prints under it in a box with an orange left edge and marks its rows invalid; an empty
+    list shows a dashed empty note (`No units yet. Add one to let plans and offers use it.`).
+    `Save offer options` returns to the read view with `Saved.` and the updated index summary.
+    A failed save keeps the editor open with `Could not save` / `Request failed`. While the
+    project is archived the action is disabled and the row says `The project is archived.`
+  - Archive (`/archive`): a danger block with the heading `Archive project` in rust and the
+    sentence `This stops selling the service. Buyers can no longer open the project or its
+    offers.` The action `Archive project` is ink with a rust underline and asks once in place:
+    `Archiving <name> stops selling its offers. You can unarchive it later from this page.`,
+    `Archive <name>` and `Keep project`. After the confirm the page flips to
+    `Unarchive project`, which asks once in place: `Unarchiving <name> returns it to Sandbox.
+    It will not sell until you go live again.`, `Unarchive <name>` and `Keep archived`. A
+    failed save prints `Could not save` / `Request failed` inside the danger block. Project
+    status and the `Go live` control are not on these pages; they stay on Project mode.
 - Project mode: the project status badge (Sandbox, Live or Archived), the on-sale line
   (`On sale` or `Not selling — <reason>` with a `Settings` link), a paused notice when selling
   is paused, and the project mode switch. In Sandbox status, `Go live` promotes directly and
   is disabled with its reason and a plan link when blocked. In Live status, `Switch to
   sandbox` opens the selling-offers confirm and alarm dialogs. An archived project has no
   switch.
-- Your service: the creator endpoint URL the platform calls, which offers use it, when it
-  last changed, `Test`, `Replace`, `Remove`. Saving asks the service for metadata first and
-  writes nothing when it does not answer; `Test` asks again; a refused removal names the
-  offer that still holds it. Below it, the project's service list holds each service name
-  and composed HTTPS URL with add, edit and remove. Adding or editing a service takes a
-  Path field with the fixed Creator endpoint origin shown beside it and a preview of the
-  composed URL, validates the path inline, and refuses add or edit with a clear message
-  when the project has no Creator endpoint URL. Offers and items pick one and store its
-  URL, and editing or removing a service or changing the endpoint never changes what an
-  offer already saved. A short link
-  opens the public guide for the Creator API base URL, server key auth, endpoint contract
-  and paid-notice integration; the long guide does not live on the page. No stored secret
-  is shown.
+- Your service is an index, like Account and Project: trail `← Back · Setup / Your service`,
+  title `Your service`, a two-column list (`Topic`, `Summary`) with three rows: `Endpoint`
+  (`<url> · N offers use it`, or `No endpoint yet`), `Services` (`N services · N linked
+  offer(s)`, or `No services yet`) and `Guide` (`Base URL and auth, endpoint contract, paid
+  notice`). Routes: `/setup/your-service`, `/setup/your-service/endpoint`,
+  `/setup/your-service/services`, `/setup/your-service/guide`. Each topic page opens with the
+  trail `← Back · Setup / Your service / <Topic>` and the topic as its title, band then paper
+  with no deck.
+  - Endpoint (`/endpoint`): the `Creator endpoint URL` row, with its quiet `?`, shows the URL
+    in bold with `Test`, `Replace` and `Remove`, and the visible actions sentence `Saving asks
+    your service for availability first and writes nothing when it does not answer. Test asks
+    the same question again. Remove is refused while an offer still names this endpoint, and
+    the page says which offer.` `Test` keeps its label while it runs (disabled,
+    `aria-busy="true"`) and prints a done note `Endpoint test` / `Answered · 200`, or an error
+    note `Failed · 422 · creator endpoint did not answer` or `Failed · the platform did not
+    answer`. `Replace` opens the `URL` field in place with the read-only `Endpoint secret`
+    field (`Secret stored — write-only`), the note `Saving a new URL keeps the stored endpoint
+    secret.` and `Save endpoint` / `Cancel`. An empty URL prints `Enter an endpoint URL.`; a
+    URL that is not HTTPS without credentials prints `Creator endpoint must be HTTPS without
+    credentials.` A valid save returns to the read view with `Saved.` under the URL and the
+    `Changed` time follows. A failed save keeps the form open and prints `Could not save the
+    endpoint` / `creator endpoint did not answer`. `Remove` asks once in place: `Remove <url>
+    from <name>?` with `Remove endpoint` (rust) and `Keep endpoint`; while an offer names the
+    endpoint, removal is refused with `Could not remove the endpoint` / `an item still names
+    this endpoint: <names>`. With no endpoint the row reads `No endpoint yet` with `Add
+    endpoint`; `Add endpoint` opens the URL field with the read-only Endpoint secret field
+    reading `Generated by Hummingbird · stored write-only`, the note `Generate creates the
+    endpoint and its endpoint secret. The secret is shown once. Copy it now — it will not be
+    shown again.` and `Generate` / `Cancel`. The `Endpoint secret` row, with its quiet `?`,
+    reads `Stored — write-only` with `Regenerate` and the visible note `Regenerate replaces it
+    in place; the old secret stops working at once.` `Regenerate` asks once in place:
+    `Regenerate the endpoint secret?` with `Regenerate secret` (rust) and `Keep secret`. After
+    the confirm the new secret shows in a charcoal pane in the row, never in a sheet, with
+    `Copy` (changes to `Copied`) and `Close`. `Used by` lists the offers (`<names> · N
+    offers`, or `No offer uses this endpoint yet.`); `Changed` shows the time and `by you`, or
+    `—`.
+  - Services (`/services`): each service is a row under the quiet `?` note `Picked by
+    offers`: its full URL in bold, its linked offers (`1 linked offer`, `no linked offers`),
+    and `Edit` and `Remove`. The Add row holds `Add service` and the visible note `Removal is
+    blocked while offers use a service.` `Edit` opens `Name` and `Path` in place on the row,
+    each with its quiet `?`; Path sits beside the read-only endpoint base and `Full URL`
+    previews the composed link, updating as the path is typed. `Add service` opens a `New
+    service` row with the same fields, `Add service` and `Cancel`. An empty name prints `Name
+    the service.`; a path that does not start with `/` prints `Path must start with /.` A
+    save returns the row to the read view with `Saved.` under it, the index summary updated,
+    and focus on the saved row's `Edit`. `Remove` asks once in place: `Remove <name> from
+    <project>?` with `Remove service` (rust) and `Keep service`; while offers use the
+    service, removal is refused with `Could not remove the service` / `N offer(s) use this
+    service. Archive those offers first.` With no services the page reads `No services yet.
+    Add the services offers can pick from.` With no endpoint, `Add service` prints `Set the
+    Creator endpoint URL first, then add a service.` While the project is archived `Edit`,
+    `Remove` and `Add service` are disabled and the rows say `The project is archived.` A
+    failed save keeps the form open and prints `Could not save` / `Request failed`. Offers
+    and items pick one and store its URL, and editing or removing a service or changing the
+    endpoint never changes what an offer already saved.
+  - Guide (`/guide`): the public guide links on their own page under the quiet `?` note
+    `Public guide`: `Base URL and auth`, `Endpoint contract`, `Paid notice`, `Public guide`,
+    `Markdown` and `llms.txt`. The long guide does not live on the page.
 - Server keys: key id, created time and state, with `Issue key` and `Revoke`, and a plain
   statement that the key goes in the service's `HUMMINGBIRD_SERVER_KEY`. A new key is shown
   once, in a sheet with `Copy`, and closing the sheet ends the only view. There is no
   last-use column and no rotate button; two keys coexist on purpose.
 - Activity: the audit log for the project, with a limit control and one sheet per entry.
-- No pane anywhere in Setup: these are settings, not live objects.
+- No pane anywhere in Setup: these are settings, not live objects. The endpoint secret
+  pane lives inside its row and is not a page pane.
 
 ## Account
 
@@ -212,7 +306,8 @@ A new creator sees:
   ring. On the index it carries `aria-current="page"`; on a topic page `aria-current="true"`.
 - Four small pages, one topic each: the index, Plan, Notifications, Identity. Routes:
   `/account`, `/account/plan`, `/account/notifications`, `/account/identity`. Account pages
-  have no charcoal deck and carry no sheet; they open band then paper.
+  have no charcoal deck and carry no sheet; they open band then paper. Setup / Project and
+  Setup / Your service follow the same index-and-topic shape (see Setup).
 - Account index: trail `← Back · Account`, title `Account`. A two-column list (`Topic`,
   `Summary`) with one row per topic, its icon and its state in plain words: Plan (`Studio ·
   $25.00/month · Active`), Notifications (`Email set · y***@northline.dev`, or `No email
@@ -293,23 +388,26 @@ A new creator sees:
   three collapse to one scrolling row of tabs under the wordmark, still an orange block.
 - Every page opens with its trail and title first in the orange band; no notice, banner or
   header sits above it. Page-level controls (counts, filters, search, primary actions) sit
-  on a charcoal deck under the title. Setup's index, Project and Project mode and the four
-  Account pages have no deck.
+  on a charcoal deck under the title. Setup's index, Project, Project mode, the Project and
+  Your service topic pages and the four Account pages have no deck.
 - Every console page except sign-in opens its orange band with one trail that answers
   "where am I" and is the way back. It leads with `← Back` (a button that steps through
   browser history; disabled and a lighter tint when there is no previous page), a centered
   dot, then the trail: `Sales` on Sales, `Offers` on the Offers list, `Offers / <slug>` on
   an offer, `Offers / Plans` on Plans, `Setup` on the Setup index, `Setup / <page>` on a
-  Setup section, `Account` on the Account index, and `Account / Plan`, `Account /
-  Notifications` or `Account / Identity` on an Account topic. The place (or `Account`) is a
-  link in dark ink; the current page is full ink, weight 600; the slash is faint. One level
-  only: place (or Account), then page; the rail carries no Back control. An Account topic
-  page opened directly with no history sends Back to the Account index.
+  Setup section, `Setup / Project / <Topic>` on a Project topic page, `Setup / Your service /
+  <Topic>` on a Your service topic page, `Account` on the Account index, and `Account / Plan`,
+  `Account / Notifications` or `Account / Identity` on an Account topic. The place (or
+  `Account`) and each parent page are links in dark ink; the current crumb is full ink, weight
+  600; the slash is faint. At most three crumbs: place (or Account), then page, then topic; the
+  rail carries no Back control. Crumb words never wrap inside a crumb; a three-crumb trail
+  wraps between crumbs on a narrow screen. An Account, Project or Your service topic page
+  opened directly with no history sends Back to its index page.
   Clickable trail words have no permanent underline and show underline on hover and a
   focus ring on keyboard focus. Loading, error, empty and no-project heads show the same
   trail for their page. Sign-in has no trail.
 - The trail is not a second navigation. It never lists siblings, and a page that would need a
-  second level is doing two jobs.
+  fourth crumb is doing two jobs.
 - A sale opens in place. A `?order=` URL may open the same pane for a support link. A plan
   sheet may be `/offers/plans?plan=starter`, opened over Plans. Neither adds a trail level.
 - Dangerous acts sit at the bottom of the object's page or sheet, two-step, with the
@@ -336,8 +434,14 @@ A new creator sees:
 | Notifications | bell | Account row |
 | Identity | ID badge | Account row |
 | Project | folder | Setup row |
+| Name | pencil | Project row |
+| Payment | banknote | Project row |
+| Offer options | list | Project row |
+| Archive | archive box | Project row |
 | Project mode | swap arrows | Setup row |
 | Your service | server | Setup row |
+| Endpoint | plug | Service row |
+| Guide | open book | Service row |
 | Server keys | key | Setup row |
 | Activity | pulse | Setup row |
 | Claim | ticket | sale pane |
@@ -371,7 +475,13 @@ A new creator sees:
   orange `?` on the text it explains. NOTICE, status, errors, and archive and
   consequence warnings stay visible. The two Account helper sentences stay
   visible on their topic pages. The one interaction rule for every quiet
-  `?`, desktop and mobile, is in [`explanations.md`](explanations.md).
+  `?`, desktop and mobile, is in [`explanations.md`](explanations.md). On the
+  Project and Your service topic pages the `?` sits on: Name, Buyer-facing name;
+  Payment paths, the mode heading, Provider checkout, Direct sale, Checkout URL;
+  Lists and each list label; Creator endpoint URL, Endpoint secret, Name, Path;
+  Picked by offers (the services note); Public guide. The endpoint actions
+  sentence, the regenerate note, the generate note, `Removal is blocked while
+  offers use a service.` and every error, done and archive note stay visible.
 
 ## Pane placement
 
@@ -458,11 +568,26 @@ A new creator sees:
   and the two helper sentences shown on the Notifications and Identity pages replace the
   sheet. Account adds three terms and icons: Plan (card), Notifications (bell), Identity (ID
   badge) (`<!-- design:locked:b7d7854 2026-12-21 -->`).
+- Re-locked again on 2026-12-22 to split Setup / Project and Setup / Your service into an index
+  with topic pages, like Account. Project opens an index of Name, Payment, Offer options and
+  Archive; Your service opens an index of Endpoint, Services and Guide. Each topic page edits
+  one section in place (fields, checkboxes, the four option lists, the service path row),
+  confirms destructive acts in place, and shows `Saved.` or an error note on the row. The
+  endpoint secret shows once in a pane inside its row; `Regenerate` confirms in place. Archive
+  moves to its own page and the Project pages no longer carry the status row or `Go live`.
+  Trails gain a third crumb (`Setup / Project / <Topic>`, `Setup / Your service / <Topic>`)
+  and wrap between crumbs. Adds six terms and icons: Name (pencil), Payment (banknote), Offer
+  options (list), Archive (archive box), Endpoint (plug) and Guide (open book); Services uses
+  the server icon. Adds the quiet `?` marks, the option list editor, the path row and preview,
+  the error and done notes, and text-action buttons to `components.css`, and nine kit pages
+  (`<!-- design:locked:PLACEHOLDER 2026-12-22 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
-  Offers, Offer, Plans, Setup, Project, Project mode, Your service, Server keys, Activity,
-  Account, Account / Plan, Account / Notifications, Account / Identity.
+  Offers, Offer, Plans, Setup, Project, Project / Name, Project / Payment, Project / Offer
+  options, Project / Archive, Project mode, Your service, Your service / Endpoint, Your
+  service / Services, Your service / Guide, Server keys, Activity, Account, Account / Plan,
+  Account / Notifications, Account / Identity.
 - The icons are a first sheet and may be redrawn before implementation; the term map is
   fixed.
 - Create and edit sheets (new offer, issue key, rename, coupon) are named and drawn as the

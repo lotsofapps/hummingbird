@@ -8,7 +8,10 @@ this quiet `?` rule as well. On 2026-12-21 the two Account helper sentences move
 out of `?` onto the Account topic pages: they show under the email on Account /
 Notifications and under the Account ID and Sign-in rows on Account / Identity
 (owner decision 2026-12-21). Plan and sign-in notices sit in the console
-`Messages` popover.
+`Messages` popover. On 2026-12-22 Setup / Project and Setup / Your service split
+into an index and topic pages; the `?` marks and their texts moved with their rows
+onto the topic pages, and the sheet-only field hints became `?` marks on the
+inline fields. See [Setup topic pages (2026-12-22)](#setup-topic-pages-2026-12-22).
 
 The creator console currently shows many always-visible explanation sentences.
 Those sentences stay in the product. They become quiet: hidden until a person
@@ -108,6 +111,61 @@ The three screens carry 27 quiet `?` marks:
 
 Validation errors, required notes, status notes, placeholders, and current
 values stay visible on these sheets.
+
+## Setup topic pages (2026-12-22)
+
+Locked in `ux.md` and `design-system.md` (rule 25). The index pages (Project,
+Your service) carry no `?`. Each mark sits on the label of the row, field or
+list it explains. The texts are the approved ones below; the popover keeps the
+title as the label and the body as the text.
+
+| Page | `?` sits on | Popover text |
+| --- | --- | --- |
+| Project / Name | `Name` | only you see this |
+| Project / Name | `Buyer-facing name` | shown on the buy page |
+| Project / Payment | `Payment paths` (read view) | `Provider checkout.` Buyers pay on your checkout page — any payment service or link. Clicking Buy sends them there. Needs: the URL. / `Direct sale.` You collect payment your own way; every cent stays with you. We record the sale and hand your buyer a claim code. Needs: nothing. / Each mode chooses its own payment paths. You can turn on one or both for a mode. Saving one mode never copies it to the other. / The platform sends the active mode automatically in the X-Hummingbird-Mode header and mode field, and that mode's params in the X-Hummingbird-Params header and params field. |
+| Project / Payment | `Sandbox` or `Live` (edit heading) | The platform sends the active mode automatically in the X-Hummingbird-Mode header and mode field, and that mode's params in the X-Hummingbird-Params header and params field. |
+| Project / Payment | `Provider checkout` (checkbox) | Buyers pay on your checkout page. Needs a checkout URL. |
+| Project / Payment | `Direct sale` (checkbox) | Buyers pay you directly and get a claim code. Needs nothing. |
+| Project / Payment | `Checkout URL` (field label) | HTTPS URL, no credentials. Buy sends buyers to this page. |
+| Project / Offer options | `Lists` | Each currency needs three uppercase letters. Offers may use any listed here. / The unit buyers see. Each row is one unit. / Offers pick one of these access lengths. / Each cost comes from the plan. Each row is one operation name. / All four lists are one set that plans and offers draw from. |
+| Project / Offer options | `Currencies` | three uppercase letters per row, like USD |
+| Project / Offer options | `Units` | the unit buyers see |
+| Project / Offer options | `Validity presets` | seconds; each row shows what buyers see |
+| Project / Offer options | `Operation names` | optional; each cost comes from the plan |
+| Project / Archive | none | The danger sentence and the confirm consequences stay visible. |
+| Your service / Endpoint | `Creator endpoint URL` | This is the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it. Each offer also picks one service for the buyer's use link. With no endpoint: Add the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it. |
+| Your service / Endpoint | `Endpoint secret` (row and field label) | Hummingbird sends this secret as `Authorization: Bearer` when it calls your service. Your service checks it. It is not your server key. |
+| Your service / Services | `Picked by offers` | When you create or edit an offer, you pick one of these services and the offer uses its current Service URL. Linked offers follow edits to the service path. |
+| Your service / Services | `Name` (field label) | shown in the offer service picker |
+| Your service / Services | `Path` (field label) | required · starts with / · stays on the Creator endpoint domain |
+| Your service / Guide | `Public guide` | The Creator API base URL, server key auth, endpoint contract, curl and paid-notice examples are in the public guide. |
+
+Stays visible on the topic pages: the endpoint actions sentence (`Saving asks
+your service for availability first and writes nothing when it does not
+answer. Test asks the same question again. Remove is refused while an offer
+still names this endpoint, and the page says which offer.`), the regenerate
+note (`Regenerate replaces it in place; the old secret stops working at once.`),
+the generate note (`Generate creates the endpoint and its endpoint secret. The
+secret is shown once. Copy it now — it will not be shown again.`), `Saving a new
+URL keeps the stored endpoint secret.`, `Removal is blocked while offers use a
+service.`, the archive and unarchive danger sentences and their confirm
+consequences, the read values (paths, URLs, `Not set`, `Not chosen`, `No
+endpoint yet`, `No services yet`, `No offer uses this endpoint yet.`, `—`), the
+`Saved.` notes, `The project is archived.` hints, and every validation and error
+note. The endpoint secret pane shows its two sentences visibly: `Secret stored —
+write-only. Copy it now — it will not be shown again.` and `Hummingbird sends
+this secret as Authorization: Bearer when it calls your service. Your service
+checks it. It is not your server key.`
+
+What moved: the Sandbox / Live config sheet hints (`HTTPS URL, no credentials…`,
+the Provider checkout and Direct sale checkbox sentences, the mode delivery
+note) are now the `?` marks on the Payment topic page's inline fields; the Offer
+options sheet hints are now `Lists` and the four list labels on the Offer
+options topic page; the Edit service / Add service hints are now the `Name` and
+`Path` field marks on the Services topic page; the Replace endpoint / Add
+endpoint `URL` hint is the `Creator endpoint URL` mark on the Endpoint topic
+page.
 
 ## Inventory
 
@@ -306,5 +364,8 @@ like the rest; see [Converted HelpToggle screens](#converted-helptoggle-screens)
 ## Out of scope
 
 - No change to `docs/spec.md` behavior.
-- Kit HTML pages are not redrawn in this record. The images above are the
-  approved quiet mocks.
+- Kit HTML pages were not redrawn for the 2026-12-19 record; the images above
+  are the approved quiet mocks. On 2026-12-22 the nine Setup / Project and
+  Setup / Your service kit pages were redrawn to the topic pages with these
+  marks; their screenshots are in `docs/evidence/design-kit-project/` and
+  `docs/evidence/design-kit-your-service/`.
