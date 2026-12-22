@@ -1,4 +1,4 @@
-<!-- design:locked:396c098 2026-12-22 -->
+<!-- design:locked:b205e4b 2026-12-22 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -581,7 +581,7 @@ A new creator sees:
   options (list), Archive (archive box), Endpoint (plug) and Guide (open book); Services uses
   the server icon. Adds the quiet `?` marks, the option list editor, the path row and preview,
   the error and done notes, and text-action buttons to `components.css`, and nine kit pages
-  (`<!-- design:locked:396c098 2026-12-22 -->`).
+  (`<!-- design:locked:b205e4b 2026-12-22 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,

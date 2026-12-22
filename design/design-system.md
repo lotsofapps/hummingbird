@@ -1,4 +1,4 @@
-<!-- design:locked:396c098 2026-12-22 -->
+<!-- design:locked:b205e4b 2026-12-22 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -516,5 +516,5 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
   `.done-note`, the option list editor, the service path row and `Full URL` preview, the
   endpoint secret pane, the quiet `?` marks with their popover, text-action `button.lnk`
   styles, quiet actions, the three-crumb trail that wraps, and six new icon symbols (28
-  total) (`<!-- design:locked:396c098 2026-12-22 -->`).
+  total) (`<!-- design:locked:b205e4b 2026-12-22 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
