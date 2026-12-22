@@ -5638,12 +5638,8 @@ describe('dashboard visual', () => {
           'offer options editor',
         );
 
-        await page
-          .getByRole('button', { name: 'Remove Currencies 1' })
-          .click();
-        await page
-          .getByRole('button', { name: 'Remove Currencies 1' })
-          .click();
+        await page.getByRole('button', { name: 'Remove Currencies 1' }).click();
+        await page.getByRole('button', { name: 'Remove Currencies 1' }).click();
         await visible(
           page.getByText(
             'No currencies yet. Add one to let plans and offers use it.',
@@ -5673,9 +5669,7 @@ describe('dashboard visual', () => {
         await page
           .getByRole('button', { name: 'Remove Validity presets 1' })
           .click();
-        await page
-          .getByRole('button', { name: 'Add validity preset' })
-          .click();
+        await page.getByRole('button', { name: 'Add validity preset' }).click();
         await page
           .getByRole('textbox', { name: 'Validity presets 2', exact: true })
           .fill('0');
@@ -5790,7 +5784,9 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 2, name: 'Your service' }),
           'your service index',
         );
-        await page.locator('a.srow[href="/setup/your-service/services"]').click();
+        await page
+          .locator('a.srow[href="/setup/your-service/services"]')
+          .click();
         await visible(
           page.getByRole('heading', { level: 2, name: 'Services' }),
           'services topic',
@@ -5835,10 +5831,9 @@ describe('dashboard visual', () => {
           .getByLabel('Path', { exact: true })
           .fill('/tools/use?plan=pro');
         await visible(
-          newRow.getByText(
-            'https://creator.example/tools/use?plan=pro',
-            { exact: true },
-          ),
+          newRow.getByText('https://creator.example/tools/use?plan=pro', {
+            exact: true,
+          }),
           'composed service URL preview',
         );
         await newRow.getByRole('button', { name: 'Add service' }).click();
@@ -5859,7 +5854,10 @@ describe('dashboard visual', () => {
         );
 
         await row.getByRole('button', { name: 'Edit' }).click();
-        await visible(row.getByRole('button', { name: 'Save service' }), 'edit service row');
+        await visible(
+          row.getByRole('button', { name: 'Save service' }),
+          'edit service row',
+        );
         expect(await row.getByLabel('Name', { exact: true }).inputValue()).toBe(
           'Credit lookup',
         );
@@ -5867,9 +5865,7 @@ describe('dashboard visual', () => {
           '/use',
         );
         await row.getByLabel('Name', { exact: true }).fill('Credit lookup v2');
-        await row
-          .getByLabel('Path', { exact: true })
-          .fill('/lookup?plan=pro');
+        await row.getByLabel('Path', { exact: true }).fill('/lookup?plan=pro');
         await visible(
           row.getByText('https://creator.example/lookup?plan=pro', {
             exact: true,
@@ -6141,9 +6137,7 @@ describe('dashboard visual', () => {
         );
         expect(await form.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
         expect(
-          await form
-            .getByRole('button', { name: 'Go to Server keys' })
-            .count(),
+          await form.getByRole('button', { name: 'Go to Server keys' }).count(),
         ).toBe(0);
         expect(await form.innerText()).not.toContain('Go to Server keys');
         const url = form.getByLabel('URL', { exact: true });
@@ -6167,7 +6161,9 @@ describe('dashboard visual', () => {
           })
           .toBe(0);
         await visible(
-          page.locator('.projval').filter({ hasText: 'https://moved.example/api' }),
+          page
+            .locator('.projval')
+            .filter({ hasText: 'https://moved.example/api' }),
           'saved endpoint URL',
         );
         await visible(
@@ -6176,7 +6172,10 @@ describe('dashboard visual', () => {
         );
 
         await page.getByRole('button', { name: 'Regenerate' }).click();
-        const confirm = page.locator('.sect').filter({ hasText: 'Endpoint secret' }).locator('.confirmq');
+        const confirm = page
+          .locator('.sect')
+          .filter({ hasText: 'Endpoint secret' })
+          .locator('.confirmq');
         await visible(confirm, 'regenerate confirm');
         expect(await text(confirm)).toBe('regenerate the endpoint secret?');
         const regenerate = page.getByRole('button', {
@@ -6186,7 +6185,10 @@ describe('dashboard visual', () => {
         await expect
           .poll(() => regenerate.getAttribute('aria-busy'), { timeout: 15_000 })
           .toBe('true');
-        const pane = page.locator('.sect').filter({ hasText: 'Endpoint secret' }).locator('.pane');
+        const pane = page
+          .locator('.sect')
+          .filter({ hasText: 'Endpoint secret' })
+          .locator('.pane');
         await visible(pane, 'the regenerated endpoint secret pane');
         expect(await page.locator('.sheet').count()).toBe(0);
         expect(await pane.innerText()).toContain('hb_endpoint_secret_rotated');
@@ -6198,9 +6200,7 @@ describe('dashboard visual', () => {
         expect(written.at(-1)?.path).not.toBe('/v1/connections/connection_1');
         const paneText = await pane.innerText();
         expect(paneText).toContain('Secret stored — write-only.');
-        expect(paneText).toContain(
-          'Copy it now — it will not be shown again.',
-        );
+        expect(paneText).toContain('Copy it now — it will not be shown again.');
         expect(paneText).toContain(
           'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your server key.',
         );
@@ -6224,7 +6224,9 @@ describe('dashboard visual', () => {
           .poll(() => page.locator('.pane').count(), { timeout: 15_000 })
           .toBe(0);
         expect(
-          await page.getByText('hb_endpoint_secret_rotated', { exact: true }).count(),
+          await page
+            .getByText('hb_endpoint_secret_rotated', { exact: true })
+            .count(),
         ).toBe(0);
         await visible(
           page.locator('.projval').filter({ hasText: 'Stored — write-only' }),
@@ -6429,9 +6431,7 @@ describe('dashboard visual', () => {
         await page.keyboard.press('Escape');
         expect(await form.innerText()).not.toContain('HUMMINGBIRD_SERVER_KEY');
         expect(
-          await form
-            .getByRole('button', { name: 'Go to Server keys' })
-            .count(),
+          await form.getByRole('button', { name: 'Go to Server keys' }).count(),
         ).toBe(0);
         await generate.click();
         await visible(
@@ -6443,9 +6443,12 @@ describe('dashboard visual', () => {
         await url.fill('http://northline.dev/meta');
         await generate.click();
         await visible(
-          form.getByText('Creator endpoint must be HTTPS without credentials.', {
-            exact: true,
-          }),
+          form.getByText(
+            'Creator endpoint must be HTTPS without credentials.',
+            {
+              exact: true,
+            },
+          ),
           'non-HTTPS endpoint URL error',
         );
         expect(written).toEqual([]);
@@ -6474,9 +6477,7 @@ describe('dashboard visual', () => {
         await visible(secretText, 'the generated endpoint secret once');
         const paneText = await secretPane.innerText();
         expect(paneText).toContain('Secret stored — write-only.');
-        expect(paneText).toContain(
-          'Copy it now — it will not be shown again.',
-        );
+        expect(paneText).toContain('Copy it now — it will not be shown again.');
         expect(paneText).toContain(
           'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your server key.',
         );
@@ -6511,7 +6512,9 @@ describe('dashboard visual', () => {
             .getByText('hb_endpoint_secret_new', { exact: true })
             .count(),
         ).toBe(0);
-        expect(await reopened.innerText()).toContain('Secret stored — write-only');
+        expect(await reopened.innerText()).toContain(
+          'Secret stored — write-only',
+        );
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -8462,10 +8465,9 @@ describe('dashboard visual', () => {
             ),
             `${width}px rail links are visible`,
           ).toBe(true);
-          expect(
-            rail.hitInRail,
-            `${width}px rail stays hit-testable`,
-          ).toBe(true);
+          expect(rail.hitInRail, `${width}px rail stays hit-testable`).toBe(
+            true,
+          );
           expect(
             rail.hitInLayer,
             `${width}px no sheet layer covers the rail`,
@@ -9036,8 +9038,8 @@ describe('dashboard visual', () => {
         await page.keyboard.press('Escape');
         await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
         expect(
-          await page.evaluate(
-            () => document.activeElement?.getAttribute('aria-label'),
+          await page.evaluate(() =>
+            document.activeElement?.getAttribute('aria-label'),
           ),
         ).toBe('About Endpoint secret');
 
@@ -9442,10 +9444,10 @@ describe('dashboard visual', () => {
           'project index payment row',
         );
         expect(await projectPage.page.locator('.quiet-help').count()).toBe(0);
-        const indexText = await projectPage.page
-          .locator('.f-main')
-          .innerText();
-        expect(indexText).toContain('Sandbox: Direct sale · Live: Provider checkout');
+        const indexText = await projectPage.page.locator('.f-main').innerText();
+        expect(indexText).toContain(
+          'Sandbox: Direct sale · Live: Provider checkout',
+        );
         expect(indexText).not.toContain('only you see this');
         expect(indexText).not.toContain('shown on the buy page');
         await projectPage.page

@@ -452,11 +452,7 @@ export function ProjectNamePage({
         <div className="projval">{name}</div>
         {saved === 'name' ? <div className="note">Saved.</div> : null}
         <div className="acts">
-          <button
-            type="button"
-            className="lnk"
-            onClick={() => start('name')}
-          >
+          <button type="button" className="lnk" onClick={() => start('name')}>
             Rename
           </button>
         </div>
@@ -517,11 +513,7 @@ export function ProjectNamePage({
         <div className="projval">{displayName ?? 'Not set'}</div>
         {saved === 'buyer' ? <div className="note">Saved.</div> : null}
         <div className="acts">
-          <button
-            type="button"
-            className="lnk"
-            onClick={() => start('buyer')}
-          >
+          <button type="button" className="lnk" onClick={() => start('buyer')}>
             {displayName ? 'Change name' : 'Add name'}
           </button>
         </div>
@@ -655,11 +647,7 @@ export function ProjectPaymentPage({
           </QuietHelp>
         </div>
         <div className="v">
-          {chosen.length === 0 ? (
-            'Not chosen'
-          ) : (
-            <b>{pathNames(chosen)}</b>
-          )}
+          {chosen.length === 0 ? 'Not chosen' : <b>{pathNames(chosen)}</b>}
         </div>
       </div>
       {(['sandbox', 'live'] as const).map((mode) => {
@@ -727,20 +715,14 @@ export function ProjectPaymentPage({
                         autoComplete="off"
                         placeholder="https://pay.example/checkout"
                         aria-invalid={fieldError ? true : undefined}
-                        aria-describedby={
-                          fieldError ? urlErrorId : undefined
-                        }
+                        aria-describedby={fieldError ? urlErrorId : undefined}
                         onChange={(event) => {
                           setCheckoutUrl(event.target.value);
                           setFieldError(null);
                         }}
                       />
                       {fieldError ? (
-                        <div
-                          className="note err"
-                          id={urlErrorId}
-                          role="alert"
-                        >
+                        <div className="note err" id={urlErrorId} role="alert">
                           {fieldError}
                         </div>
                       ) : null}
@@ -793,9 +775,7 @@ export function ProjectPaymentPage({
               {providerOn ? (
                 <div>Checkout URL: {config.checkout_url ?? 'Not set'}</div>
               ) : null}
-              {savedMode === mode ? (
-                <div className="note">Saved.</div>
-              ) : null}
+              {savedMode === mode ? <div className="note">Saved.</div> : null}
               <div className="acts">
                 <button
                   type="button"
@@ -1013,14 +993,19 @@ function OfferOptionsBody({
     }
   }
 
-  function readValues(key: OptionListKey): { label: string; descriptor: string }[] {
+  function readValues(
+    key: OptionListKey,
+  ): { label: string; descriptor: string }[] {
     if (key === 'currencies')
       return read.currencies.map((value) => ({
         label: value,
         descriptor: 'three-letter code',
       }));
     if (key === 'quota_units')
-      return read.quota_units.map((value) => ({ label: value, descriptor: 'unit' }));
+      return read.quota_units.map((value) => ({
+        label: value,
+        descriptor: 'unit',
+      }));
     if (key === 'validity_presets')
       return read.validity_presets.map((value) => ({
         label: formatDuration(value),
@@ -1044,7 +1029,9 @@ function OfferOptionsBody({
             </p>
             <p>The unit buyers see. Each row is one unit.</p>
             <p>Offers pick one of these access lengths.</p>
-            <p>Each cost comes from the plan. Each row is one operation name.</p>
+            <p>
+              Each cost comes from the plan. Each row is one operation name.
+            </p>
             <p>All four lists are one set that plans and offers draw from.</p>
           </QuietHelp>
         </span>
@@ -1473,9 +1460,7 @@ export function YourServiceIndexPage({
       ? 'No services yet'
       : `${services.length} ${
           services.length === 1 ? 'service' : 'services'
-        } · ${linkedOffers} linked ${
-          linkedOffers === 1 ? 'offer' : 'offers'
-        }`;
+        } · ${linkedOffers} linked ${linkedOffers === 1 ? 'offer' : 'offers'}`;
 
   return (
     <>
@@ -1587,9 +1572,7 @@ export function YourServiceEndpointPage({
 
   const serverConnection = remote.data?.connections.creator_connections[0];
   const connection =
-    override === undefined
-      ? serverConnection
-      : (override ?? undefined);
+    override === undefined ? serverConnection : (override ?? undefined);
   const items: ItemView[] = remote.data?.items ?? [];
   const usedBy = connection
     ? items.filter(
@@ -1727,7 +1710,7 @@ export function YourServiceEndpointPage({
   }
 
   const urlHelp = connection
-    ? 'This is the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it. Each offer also picks one service for the buyer\'s use link.'
+    ? "This is the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it. Each offer also picks one service for the buyer's use link."
     : 'Add the creator service endpoint URL the platform calls to check offer availability. Every offer in this project uses it.';
 
   return (
@@ -1814,7 +1797,10 @@ export function YourServiceEndpointPage({
         <div className="sect first">
           <div className="k">
             Creator endpoint URL
-            <QuietHelp label="Creator endpoint URL" title="Creator endpoint URL">
+            <QuietHelp
+              label="Creator endpoint URL"
+              title="Creator endpoint URL"
+            >
               {urlHelp}
             </QuietHelp>
           </div>
@@ -1945,8 +1931,8 @@ export function YourServiceEndpointPage({
                 </div>
                 <div className="pnote">
                   Hummingbird sends this secret as{' '}
-                  <code>Authorization: Bearer</code> when it calls your
-                  service. Your service checks it. It is not your server key.
+                  <code>Authorization: Bearer</code> when it calls your service.
+                  Your service checks it. It is not your server key.
                 </div>
                 <div className="pacts">
                   <button
@@ -2128,11 +2114,7 @@ function ServiceForm({
   const shownError = nameError ?? pathError;
 
   return (
-    <form
-      className={`sect${first ? ' first' : ''}`}
-      noValidate
-      onSubmit={save}
-    >
+    <form className={`sect${first ? ' first' : ''}`} noValidate onSubmit={save}>
       <div className="k">{title}</div>
       <div className="v">
         <Field
@@ -2182,9 +2164,7 @@ function ServiceForm({
           <span className="mut">Full URL</span>{' '}
           <span className="svc-url">
             {preview ??
-              (origin
-                ? `${origin}/…`
-                : 'Set the Creator endpoint URL first.')}
+              (origin ? `${origin}/…` : 'Set the Creator endpoint URL first.')}
           </span>
         </div>
         {shownError ? (
