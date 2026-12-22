@@ -863,10 +863,15 @@ deadline and response cap as an offer load. It answers
 `200 {"checks": [...]}` with one plain passed or failed result per call:
 availability outcomes `available`, `unavailable`, `not_answering`,
 `endpoint_secret_rejected`, `wrong_status` or `invalid_response`; checkout
-outcomes `answered`, `wrong_status` or `not_answering`. A failed check is
-reported in `checks`, not as an HTTP error. Test writes nothing. The save-time
-probe refuses a 401 or 403 with `422 endpoint_secret_rejected` and message
-`endpoint secret rejected`; any other HTTP answer is reachable.
+outcomes `answered`, `wrong_status` or `not_answering`. Each failed check
+carries a plain `diagnosis`, an optional sanitized `serviceMessage` from the
+bounded response body (query values, Authorization headers and secret-looking
+values removed) and, for no answer, a `cause` (`timeout`, `dns`, `connection`,
+`tls`, `unsafe_host` or `unknown`). A checkout 4xx that asks for the order's
+details is reachable: it passes with outcome `answered` and status 4xx. A failed
+check is reported in `checks`, not as an HTTP error. Test writes nothing. The
+save-time probe refuses a 401 or 403 with `422 endpoint_secret_rejected` and
+message `endpoint secret rejected`; any other HTTP answer is reachable.
 
 ## Creator endpoint contract
 

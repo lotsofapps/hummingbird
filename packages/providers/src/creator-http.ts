@@ -13,8 +13,13 @@ import {
   type CreatorRequestContext,
   type CreatorService,
   type EndpointAvailabilityOutcome,
+  type EndpointFailureCause,
   type EndpointUrlOutcome,
 } from './commerce.js';
+import {
+  bodyServiceMessage,
+  extractServiceMessage,
+} from './creator-service-message.js';
 import {
   type CreatorEndpointAllowlist,
   noCreatorEndpoints,
@@ -36,10 +41,11 @@ type Requester = (
   options: Parameters<typeof httpsRequest>[1] & { lookup: LookupFunction },
   body: object,
 ) => Promise<unknown>;
+type UrlAnswer = { status: number; text?: string | undefined };
 type UrlRequester = (
   url: URL,
   options: Parameters<typeof httpsRequest>[1] & { lookup: LookupFunction },
-) => Promise<number>;
+) => Promise<number | UrlAnswer>;
 
 const timeoutMs = 5_000;
 /**
@@ -116,11 +122,19 @@ function networkFailure(error: unknown): CreatorRequestError {
     error && typeof error === 'object' && 'code' in error
       ? error.code
       : undefined;
+  const detail =
+    typeof code === 'string'
+      ? code
+      : error instanceof Error
+        ? error.message
+        : undefined;
   return new CreatorRequestError(
     'unreachable',
     typeof code === 'string'
       ? `could not reach creator service (${code})`
       : 'could not reach creator service',
+    undefined,
+    detail,
   );
 }
 
@@ -154,6 +168,41 @@ async function resolveAllowedAddresses(
   return addresses;
 }
 
+function readBoundedText(
+  response: IncomingMessage,
+  limit: number,
+): Promise<string> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let length = 0;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      response.removeListener('data', onData);
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    };
+    const onData = (chunk: Buffer | string) => {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const remaining = limit - length;
+      if (remaining > 0) {
+        const part =
+          bytes.length > remaining ? bytes.subarray(0, remaining) : bytes;
+        chunks.push(part);
+        length += part.length;
+      }
+      if (length >= limit) {
+        response.removeListener('data', onData);
+        response.resume();
+        finish();
+      }
+    };
+    response.on('data', onData);
+    response.on('end', finish);
+    response.on('error', finish);
+  });
+}
+
 function readJsonResponse(
   response: IncomingMessage,
   req: ReturnType<typeof httpsRequest>,
@@ -165,16 +214,24 @@ function readJsonResponse(
       response.statusCode >= 300
     ) {
       const status = response.statusCode;
-      response.resume();
-      reject(
-        new CreatorRequestError(
-          'http_status',
-          status === undefined
-            ? 'creator request failed'
-            : `creator request failed with status ${status}`,
-          status,
-        ),
-      );
+      if (status === undefined) {
+        response.resume();
+        reject(
+          new CreatorRequestError('http_status', 'creator request failed'),
+        );
+        return;
+      }
+      void readBoundedText(response, maxResponseBytes).then((text) => {
+        reject(
+          new CreatorRequestError(
+            'http_status',
+            `creator request failed with status ${status}`,
+            status,
+            undefined,
+            text,
+          ),
+        );
+      });
       return;
     }
     const declared = Number(response.headers['content-length']);
@@ -207,13 +264,17 @@ function readJsonResponse(
     });
     response.on('error', reject);
     response.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
+        resolve(JSON.parse(text) as unknown);
       } catch {
         reject(
           new CreatorRequestError(
             'invalid_response',
             'invalid creator response',
+            undefined,
+            undefined,
+            text,
           ),
         );
       }
@@ -282,12 +343,22 @@ const requestJson: Requester = async (url, options, body): Promise<unknown> =>
     req.end(JSON.stringify(body));
   });
 
-const requestUrlStatus: UrlRequester = async (url, options): Promise<number> =>
+const requestUrlStatus: UrlRequester = async (
+  url,
+  options,
+): Promise<UrlAnswer> =>
   new Promise((resolve, reject) => {
     const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
     const req = send(url, options, (response) => {
+      const status = response.statusCode ?? 0;
+      if (status >= 400) {
+        void readBoundedText(response, maxResponseBytes).then((text) =>
+          resolve({ status, ...(text ? { text } : {}) }),
+        );
+        return;
+      }
       response.resume();
-      resolve(response.statusCode ?? 0);
+      resolve({ status });
     });
     req.on('error', (error) => {
       reject(
@@ -435,8 +506,8 @@ async function resolveUrlStatus(
   resolveHost: Resolver,
   request: UrlRequester,
   allowPrivate: boolean,
-): Promise<number> {
-  return withPinnedLookup(
+): Promise<UrlAnswer> {
+  const answer = await withPinnedLookup(
     url,
     allowPrivate,
     resolveHost,
@@ -453,16 +524,78 @@ async function resolveUrlStatus(
         headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
       }),
   );
+  return typeof answer === 'number' ? { status: answer } : answer;
 }
 
-function availabilityFailure(error: unknown): EndpointAvailabilityOutcome {
+function failureCause(error: unknown): EndpointFailureCause {
   if (error instanceof CreatorRequestError) {
-    if (error.kind === 'http_status' && error.status !== undefined)
-      return { outcome: 'status', status: error.status };
-    if (error.kind === 'invalid_response')
-      return { outcome: 'invalid_response' };
+    if (error.kind === 'timeout') return 'timeout';
+    if (error.kind === 'unsafe_host') return 'unsafe_host';
+    if (error.kind === 'unreachable') {
+      const detail = error.causeCode ?? '';
+      if (/timed out|timeout/i.test(detail)) return 'timeout';
+      if (/(?:EAI_|ENOTFOUND)/i.test(detail)) return 'dns';
+      if (
+        /(?:CERT_|ERR_TLS|ERR_SSL|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|EPROTO|certificate|TLS|SSL)/i.test(
+          detail,
+        )
+      )
+        return 'tls';
+      if (/(?:ECONN|EHOST|ENET|EPIPE|socket hang up)/i.test(detail))
+        return 'connection';
+      return 'unknown';
+    }
   }
-  return { outcome: 'not_answering' };
+  const code =
+    error &&
+    typeof error === 'object' &&
+    'code' in error &&
+    typeof error.code === 'string'
+      ? error.code
+      : '';
+  if (code === 'ETIMEDOUT') return 'timeout';
+  if (/(?:EAI_|ENOTFOUND)/i.test(code)) return 'dns';
+  if (
+    /(?:CERT_|ERR_TLS|ERR_SSL|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|EPROTO)/i.test(
+      code,
+    )
+  )
+    return 'tls';
+  if (/(?:ECONN|EHOST|ENET|EPIPE)/i.test(code)) return 'connection';
+  const message = error instanceof Error ? error.message : '';
+  if (/timed out|timeout/i.test(message)) return 'timeout';
+  if (/getaddrinfo|ENOTFOUND|EAI_/i.test(message)) return 'dns';
+  if (/certificate|TLS|SSL/i.test(message)) return 'tls';
+  if (/ECONN|socket hang up/i.test(message)) return 'connection';
+  return 'unknown';
+}
+
+function availabilityFailure(
+  error: unknown,
+  bearerToken: string,
+): EndpointAvailabilityOutcome {
+  if (error instanceof CreatorRequestError) {
+    if (error.kind === 'http_status' && error.status !== undefined) {
+      const serviceMessage = error.responseText
+        ? extractServiceMessage(error.responseText, [bearerToken])
+        : undefined;
+      return {
+        outcome: 'status',
+        status: error.status,
+        ...(serviceMessage ? { serviceMessage } : {}),
+      };
+    }
+    if (error.kind === 'invalid_response') {
+      const serviceMessage = error.responseText
+        ? extractServiceMessage(error.responseText, [bearerToken])
+        : undefined;
+      return {
+        outcome: 'invalid_response',
+        ...(serviceMessage ? { serviceMessage } : {}),
+      };
+    }
+  }
+  return { outcome: 'not_answering', cause: failureCause(error) };
 }
 
 export type CreatorAnswerLog = (line: Record<string, unknown>) => void;
@@ -624,23 +757,38 @@ export function createCreatorService(
           allowlist.allows(url.origin),
           input,
         );
-        availability = { outcome: 'answered', body };
+        const serviceMessage = bodyServiceMessage(body, [input.bearerToken]);
+        availability = {
+          outcome: 'answered',
+          body,
+          ...(serviceMessage ? { serviceMessage } : {}),
+        };
       } catch (error) {
-        availability = availabilityFailure(error);
+        availability = availabilityFailure(error, input.bearerToken);
       }
       const checkoutUrls: EndpointUrlOutcome[] = [];
       for (const rawUrl of input.checkoutUrls ?? []) {
         try {
           const url = safeUrl(rawUrl, 'unsafe checkout url');
-          const status = await resolveUrlStatus(
+          const answer = await resolveUrlStatus(
             url,
             resolveHost,
             urlRequest,
             allowlist.allows(url.origin),
           );
-          checkoutUrls.push({ outcome: 'answered', status });
-        } catch {
-          checkoutUrls.push({ outcome: 'not_answering' });
+          const serviceMessage = answer.text
+            ? extractServiceMessage(answer.text, [input.bearerToken])
+            : undefined;
+          checkoutUrls.push({
+            outcome: 'answered',
+            status: answer.status,
+            ...(serviceMessage ? { serviceMessage } : {}),
+          });
+        } catch (error) {
+          checkoutUrls.push({
+            outcome: 'not_answering',
+            cause: failureCause(error),
+          });
         }
       }
       return { availability, checkoutUrls };

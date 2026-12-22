@@ -1820,6 +1820,8 @@ describe('creator-api server', () => {
           passed: false,
           outcome: 'unavailable',
           message: 'The service answered unavailable: sold out',
+          diagnosis:
+            'The endpoint is reachable. The offer is not on sale: sold out',
           reason: 'sold out',
         },
         {
@@ -1837,6 +1839,8 @@ describe('creator-api server', () => {
           outcome: 'wrong_status',
           status: 404,
           message: 'The live checkout URL returned status 404.',
+          diagnosis:
+            "No checkout page exists at this URL. Check the checkout URL in the project's mode settings.",
         },
       ],
     });
@@ -1890,6 +1894,8 @@ describe('creator-api server', () => {
           passed: false,
           outcome: 'not_answering',
           message: 'The service is not answering.',
+          diagnosis:
+            'The service did not answer. Check that it is running and the endpoint URL is correct.',
         },
       ],
     });

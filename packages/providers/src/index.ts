@@ -15,10 +15,14 @@ export {
   CreatorRequestError,
   type CreatorService,
   type EndpointAvailabilityOutcome,
+  type EndpointFailureCause,
   type EndpointTestOutcome,
   type EndpointUrlOutcome,
   type ReservationService,
   type ReserveInput,
+  bodyServiceMessage,
+  extractServiceMessage,
+  sanitizeServiceMessage,
 } from './commerce.js';
 export {
   type OidcConfig,

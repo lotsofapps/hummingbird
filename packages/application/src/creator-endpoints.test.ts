@@ -273,6 +273,8 @@ describe('creator endpoint guard', () => {
           outcome: 'wrong_status',
           status: 404,
           message: 'The live checkout URL returned status 404.',
+          diagnosis:
+            "No checkout page exists at this URL. Check the checkout URL in the project's mode settings.",
         },
       ],
     });
@@ -466,25 +468,66 @@ describe('endpoint test classifier', () => {
     });
     expect(unavailable.reason).toBe('Sold out');
     expect(unavailable.message).toContain('Sold out');
+    expect(unavailable.diagnosis).toContain('endpoint is reachable');
+    expect(unavailable.diagnosis).toContain('not on sale');
 
-    expect(
-      classifyAvailability('sandbox', {
-        outcome: 'status',
-        status: 401,
-      }).message,
-    ).toContain('Endpoint secret rejected (401)');
-    expect(
-      classifyAvailability('sandbox', {
-        outcome: 'status',
-        status: 404,
-      }).message,
-    ).toContain('no availability route');
-    expect(
-      classifyAvailability('sandbox', {
-        outcome: 'status',
-        status: 500,
-      }).message,
-    ).toContain('service error');
+    const rejected = classifyAvailability('sandbox', {
+      outcome: 'status',
+      status: 401,
+      serviceMessage: 'Bearer secret-token https://x.test/p?token=abc',
+    });
+    expect(rejected.message).toContain('Endpoint secret rejected (401)');
+    expect(rejected.diagnosis).toContain('HUMMINGBIRD_ENDPOINT_SECRET');
+    expect(rejected.diagnosis).toContain('regenerate the endpoint secret');
+    expect(rejected.serviceMessage).not.toContain('secret-token');
+    expect(rejected.serviceMessage).not.toContain('token=abc');
+    expect(rejected.serviceMessage).not.toContain('?token');
+
+    const missing = classifyAvailability('sandbox', {
+      outcome: 'status',
+      status: 404,
+    });
+    expect(missing.message).toContain('no availability route');
+    expect(missing.diagnosis).toContain('endpoint URL path');
+
+    const failed = classifyAvailability('sandbox', {
+      outcome: 'status',
+      status: 500,
+    });
+    expect(failed.message).toContain('service error');
+    expect(failed.diagnosis).toContain('server error');
+  });
+
+  it.each([
+    ['timeout', 'timed out', 'The service did not answer in time.'],
+    ['dns', 'DNS lookup', 'The service host could not be found.'],
+    ['connection', 'connection failed', 'The service could not be reached.'],
+    ['tls', 'TLS certificate', 'The service HTTPS connection failed.'],
+    ['unsafe_host', 'private or unsafe', 'The endpoint host is blocked.'],
+  ] as const)(
+    'names the not-answering cause: %s',
+    (cause, diagnosisText, message) => {
+      const check = classifyAvailability('live', {
+        outcome: 'not_answering',
+        cause,
+      });
+      expect(check.message).toBe(message);
+      expect(check.diagnosis).toContain(diagnosisText);
+      expect(check.cause).toBe(cause);
+    },
+  );
+
+  it('explains an invalid availability answer with the service words', () => {
+    const check = classifyAvailability('live', {
+      outcome: 'answered',
+      body: { available: 'yes' },
+      serviceMessage: 'not an availability answer',
+    });
+    expect(check.outcome).toBe('invalid_response');
+    expect(check.diagnosis).toContain(
+      'answered 200, but the body is not an availability answer',
+    );
+    expect(check.serviceMessage).toBe('not an availability answer');
   });
 
   it.each([
@@ -527,5 +570,98 @@ describe('endpoint test classifier', () => {
       outcome: expected,
     });
     expect(check.message).toContain('live checkout URL');
+  });
+
+  it('treats a checkout page asking for the order details as reachable', () => {
+    const check = classifyCheckout('sandbox', {
+      outcome: 'answered',
+      status: 400,
+      serviceMessage:
+        'Open this page from the store The link was missing the order details.',
+    });
+    expect(check).toMatchObject({
+      kind: 'checkout',
+      mode: 'sandbox',
+      passed: true,
+      outcome: 'answered',
+      status: 400,
+      serviceMessage:
+        'Open this page from the store The link was missing the order details.',
+    });
+    expect(check.message).toContain('reachable');
+    expect(check.message).toContain('order details');
+    expect(check.diagnosis).toContain(
+      "A checkout page only opens with the order's details",
+    );
+  });
+
+  it.each([
+    "The order's details are required",
+    "The order's details are missing",
+    "Please provide the order's details",
+    'The order’s details are required',
+    'The order’s details are missing',
+    'Please provide the order’s details',
+  ])(
+    'treats a 400 asking for the possessive details as reachable: %s',
+    (message) => {
+      const check = classifyCheckout('sandbox', {
+        outcome: 'answered',
+        status: 400,
+        serviceMessage: message,
+      });
+      expect(check).toMatchObject({
+        kind: 'checkout',
+        mode: 'sandbox',
+        passed: true,
+        outcome: 'answered',
+        status: 400,
+        serviceMessage: message,
+      });
+      expect(check.message).toContain('reachable');
+    },
+  );
+
+  it('keeps checkout 404 and 5xx as failures with a diagnosis', () => {
+    const missing = classifyCheckout('live', {
+      outcome: 'answered',
+      status: 404,
+      serviceMessage: 'checkout page missing',
+    });
+    expect(missing.passed).toBe(false);
+    expect(missing.diagnosis).toContain('No checkout page exists');
+    expect(missing.serviceMessage).toBe('checkout page missing');
+
+    const serverError = classifyCheckout('live', {
+      outcome: 'answered',
+      status: 503,
+    });
+    expect(serverError.passed).toBe(false);
+    expect(serverError.diagnosis).toContain('server error');
+
+    const refused = classifyCheckout('sandbox', {
+      outcome: 'answered',
+      status: 403,
+    });
+    expect(refused.passed).toBe(false);
+    expect(refused.diagnosis).toContain('does not need a login');
+  });
+
+  it('names checkout not-answering causes', () => {
+    for (const cause of [
+      'timeout',
+      'dns',
+      'connection',
+      'tls',
+      'unsafe_host',
+    ] as const) {
+      const check = classifyCheckout('live', {
+        outcome: 'not_answering',
+        cause,
+      });
+      expect(check.passed).toBe(false);
+      expect(check.cause).toBe(cause);
+      expect(check.diagnosis).toBeDefined();
+    }
   });
 });
