@@ -69,11 +69,11 @@ async function seed(
       : legacySecretColumn
         ? `INSERT INTO provider_connection
              (creator_id, provider, provider_account_id,
-              api_key_ciphertext, webhook_secret_ciphertext)
+              api_token_ciphertext, webhook_secret_ciphertext)
            VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext', 'seed-ciphertext')
            RETURNING id`
         : `INSERT INTO provider_connection
-             (creator_id, provider, provider_account_id, api_key_ciphertext)
+             (creator_id, provider, provider_account_id, api_token_ciphertext)
            VALUES ($1, 'stripe', 'acct_seed', 'seed-ciphertext')
            RETURNING id`,
     [creatorId],

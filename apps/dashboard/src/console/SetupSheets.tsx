@@ -182,8 +182,8 @@ export function EndpointSheet({
         endpointUrl: url.trim(),
       });
       const info = { id: saved.connection_id, endpoint_url: url.trim() };
-      if ('endpoint_secret' in saved) {
-        setSecret(saved.endpoint_secret);
+      if ('service_secret' in saved) {
+        setSecret(saved.service_secret);
         setPending(info);
       } else {
         onSaved(info);
@@ -201,11 +201,11 @@ export function EndpointSheet({
     setBusy('regenerate');
     setError(null);
     try {
-      const rotated = await api.regenerateCreatorEndpointSecret(
+      const rotated = await api.regenerateCreatorServiceSecret(
         projectId,
         existing.id,
       );
-      setSecret(rotated.endpoint_secret);
+      setSecret(rotated.service_secret);
       onSaved({
         id: rotated.connection_id,
         endpoint_url: existing.endpoint_url,
@@ -235,16 +235,18 @@ export function EndpointSheet({
             <div className="k">Secret</div>
             <div className="v">
               <div className="pane">
-                <div className="plabel">Endpoint secret</div>
+                <div className="plabel">Service secret</div>
                 <div className="pkey">{secret}</div>
                 <div className="pnote">
                   Secret stored — write-only. Copy it now — it will not be shown
                   again.
                 </div>
                 <div className="pnote">
-                  Hummingbird sends this secret as{' '}
-                  <code>Authorization: Bearer</code> when it calls your service.
-                  Your service checks it. It is not your server key.
+                  Set it in your service as{' '}
+                  <code>hummingbird_service_secret</code>. Hummingbird sends
+                  this secret as <code>Authorization: Bearer</code> when it
+                  calls your service. Your service checks it. It is not your API
+                  token.
                 </div>
                 <div className="pacts">
                   <button
@@ -255,6 +257,17 @@ export function EndpointSheet({
                     }}
                   >
                     Copy
+                  </button>
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(
+                        `hummingbird_service_secret=${secret}`,
+                      );
+                    }}
+                  >
+                    Copy env line
                   </button>
                 </div>
               </div>
@@ -292,12 +305,12 @@ export function EndpointSheet({
               />
             </Field>
             <Field
-              label="Endpoint secret"
+              label="Service secret"
               hint={
                 <>
                   Hummingbird sends this secret as{' '}
                   <code>Authorization: Bearer</code> when it calls your service.
-                  Your service checks it. It is not your server key.
+                  Your service checks it. It is not your API token.
                 </>
               }
             >
@@ -309,8 +322,8 @@ export function EndpointSheet({
             </Field>
             <div className="note">
               {existing
-                ? 'Saving a new URL keeps the stored endpoint secret. Regenerate replaces it in place; the old secret stops working at once.'
-                : 'Generate creates the endpoint and its endpoint secret. The secret is shown once. Copy it now — it will not be shown again.'}
+                ? 'Saving a new URL keeps the stored service secret. Regenerate replaces it in place; the old secret stops working at once.'
+                : 'Generate creates the endpoint and its service secret. The secret is shown once. Copy it now — it will not be shown again.'}
             </div>
             <div className="acts">
               <button

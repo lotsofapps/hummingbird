@@ -37,7 +37,7 @@ Identifiers allowed in a line: `order_id`, `item_id`, `claim_id`,
 }
 ```
 
-Never written: claim codes, access secrets, API keys, creator keys, provider
+Never written: claim codes, access secrets, API tokens, service secrets, provider
 keys, webhook secrets, OIDC secrets, passwords, tokens, authorization headers,
 buyer or recovery email addresses, ticket links or ticket tokens, and item
 integration links or tokens. A ticket token appears only in the mint response

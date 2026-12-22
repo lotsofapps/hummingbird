@@ -284,7 +284,7 @@ never listens on a public address.
   that the process answers.
 - **Access.** Put Cloudflare Access in front of the **staging** dashboard only.
   Production creator access is the OIDC sign-in plus the operator-provisioned
-  creator keyed by the provider-verified email, and staging is the environment Access protects by hand. Never
+  keyed by the provider-verified email, and staging is the environment Access protects by hand. Never
   put Access or an interactive challenge on the public buyer paths
   (`/v1/public/*`, `/buy/*`, `/purchase`, `/recover`, `/ticket/*`).
 - **Rate limiting.** Claim redemption, purchase recovery and usage decisions are
@@ -294,7 +294,7 @@ never listens on a public address.
 
 The platform accepts no provider webhook. Each creator's service receives its
 provider's event, verifies it there and calls
-`POST /v1/orders/<order-id>/paid-notice` with the creator API key. Do not route
+`POST /v1/orders/<order-id>/paid-notice` with the API token. Do not route
 any provider webhook to this API.
 
 ## Topology
@@ -381,7 +381,7 @@ names; none is declared here.
 ## Load check
 
 ```bash
-BASE_URL=https://usage.example CREATOR_KEY=<creator-key> \
+BASE_URL=https://usage.example hummingbird_api_token=<API token> \
 ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<access-secret> \
 REQUESTS=1000 CONCURRENCY=100 node scripts/load.mjs
 ```
@@ -435,7 +435,7 @@ read, and what it costs to get it wrong. Deployed processes
 | `PURCHASE_HANDLE_KEY_VERSION`   | `1`                                                       | `1`                                                                                  | Unset: startup throws. A different label stops existing purchase handles from verifying during rotation.                                                                                                                                     |
 | `PURCHASE_HANDLE_KEY`           | 32-byte hex generated for staging                         | A different 32-byte hex                                                              | Unset: startup throws. Wrong: every purchase handle is unverifiable, so buyers cannot recover a purchase.                                                                                                                                    |
 | `PURCHASE_HANDLE_PREVIOUS_KEYS` | unset                                                     | unset                                                                                | Invalid JSON or a non-string value throws at startup. A missing previous key makes handles signed by that version unverifiable during rotation.                                                                                              |
-| `CREATOR_BEARER_TOKEN`          | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input                            | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects availability and legacy confirmation calls.                                                                                       |
+| `hummingbird_service_secret`          | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input                            | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects availability and legacy confirmation calls.                                                                                       |
 | `TRUST_PROXY`                   | `10.231.7.10,10.231.7.12`, the edge's and buyer server's pinned addresses | `10.231.7.10,10.231.7.12`, same                                      | Unset in production: refuses to start. `true`: refused everywhere. `none`: every client is seen as the edge, so one rate-limit bucket is shared and the purchase cookie loses `Secure`.                                                      |
 | `NODE_ENV`                      | `production` under `up`; `development` under `check`      | `production`                                                                         | Anything other than exactly `development` or `test`, including unset, keeps the production rule for the allowlist. The proxy requirement still keys off exactly `production`.                                                                |
 | `CREATOR_ENDPOINT_ALLOWLIST`    | unset                                                     | unset                                                                                | Set unless `NODE_ENV` is exactly `development` or `test`: refuses to start. A non-empty value permits plain HTTP and loopback or private creator endpoints.                                                                                  |
@@ -512,12 +512,12 @@ Local smoke and test scripts (`scripts/buyer-smoke.mjs`, `scripts/load.mjs`,
 | `USAGE_BASE_URL`             | Set to the edge URL for a run; for the fake creator's `/use` page, the origin that proxies `/v1/usage/*`   | not used                                | The metering phase or the fake creator's use face targets the wrong host.                              |
 | `FAKE_PORT`                  | Fake creator port, default `4100`                                                                         | not used                                | The smoke check reaches nothing or the wrong process.                                                   |
 | `HOST`                       | Fake creator bind address; unset means `127.0.0.1`, and `deploy/creator-test/compose.yaml` sets `0.0.0.0` | not used                                | The loopback default answers only inside the container, so a published port reaches nothing.            |
-| `HUMMINGBIRD_SERVER_KEY`     | Fake creator fault and report face bearer, and the key its checkout and use faces present to the platform; unset outside production means `dev-server-key` | not used | The fake rejects the request with 401; unset in production refuses those calls. |
-| `HUMMINGBIRD_ENDPOINT_SECRET` | Fake creator creator face bearer, contract-check bearer and operator-path attach bearer; unset outside production means `dev-endpoint-secret` | not used | Availability answers 401 and the offer shows the seller's service is not answering; unset in production answers 401. |
+| `hummingbird_api_token`     | Fake creator fault and report face bearer, and the token its checkout and use faces present to the platform; unset outside production means `dev-api-token` | not used | The fake rejects the request with 401; unset in production refuses those calls. |
+| `hummingbird_service_secret` | Fake creator creator face bearer, contract-check bearer and operator-path attach bearer; unset outside production means `dev-service-secret` | not used | Availability answers 401 and the offer shows the seller's service is not answering; unset in production answers 401. |
 | `FAKE_USAGE_OPERATION`       | Fake creator use face: the plan operation its `/use` page charges; unset means `answer`                   | not used                                | The Usage API denies the operation, or the fake charges a different plan operation than expected.        |
 | `CREATOR_ENDPOINT`           | Contract-check creator origin                                                                             | not used                                | The contract check calls the wrong endpoint.                                                            |
 | `PRODUCT_REF`                | Contract-check product reference                                                                          | not used                                | The contract check asks availability for an unknown product.                                           |
-| `CREATOR_KEY`                | Load-check creator API key                                                                                | not used                                | The load check receives 401.                                                                            |
+| `hummingbird_api_token`                | Load-check API token                                                                                | not used                                | The load check receives 401.                                                                            |
 | `ENTITLEMENT_ID`             | Load-check entitlement ID                                                                                 | not used                                | The load check spends against nothing.                                                                  |
 | `ACCESS_SECRET`              | Load-check access secret                                                                                  | not used                                | Every hold call is denied.                                                                              |
 | `OPERATION`                  | Load-check operation, default `call`                                                                      | not used                                | The plan may not price the named operation.                                                             |
@@ -553,7 +553,7 @@ price link, and no provider API key, webhook secret, provider account id or
 read key. Checkout appends the order, amount and checkout key to that page. The
 provider notifies the creator service, not the platform: the creator verifies
 the notice with its own notification secret, converts it in its own service and
-sends the paid notice with its creator credentials. The platform accepts no
+sends the paid notice with its API token. The platform accepts no
 provider webhook and stores no provider credential. The paid notice must
 carry the order's checkout key, so a notice for one order cannot complete
 another.
@@ -578,7 +578,7 @@ and the fields are `issuer`, `subject` and `provider`. No email, name or token
 is written. Read that line, then provision the pair with the operator-authenticated
 `POST /creators` request body `{ "issuer": ..., "subject": ..., "email": ... }`.
 The email is normalized to lower case and written as the creator's verified-email
-key in the same transaction as the creator, identity mapping and key; the audit
+key in the same transaction as the creator, identity mapping and API token; the audit
 row is `operator_provisioning_audit`. Omit `email` only when it is not known yet:
 the next verified sign-in with that identity binds the key, and any provider that
 reports the same verified email then reaches the same tenant. To set or change
@@ -600,7 +600,7 @@ send `email_verified: true`. No email is logged.
 
 Provisioning CLI (`bin/creator-provision`):
 `creator-provision creator <creator-id> <actor-id> <project-id> <endpoint-url>`.
-The bearer token comes from `CREATOR_BEARER_TOKEN` or standard input. The
+The bearer token comes from `hummingbird_service_secret` or standard input. The
 command attaches a creator endpoint and carries no provider credential. With
 the API reachable, prefer the operator route in
 [Connection provisioning](#connection-provisioning); the CLI is for a direct
@@ -736,8 +736,8 @@ Dashboard access depends on the creator's `creator_user` mapping. Each request
 reads that mapping again, so removing the mapping ends dashboard access on the
 next request. The signed session cookie stays valid until its 8-hour expiry,
 but it grants nothing without a mapping. V1 has no route that removes a mapping;
-removal is a direct database change. Creator API keys are revoked with the
-operator key route.
+removal is a direct database change. API tokens are revoked with the
+operator API token route.
 
 ## Sign-in cookie rename
 
@@ -767,14 +767,14 @@ sign-in, so there is no notice or sign-out. Keep the `hb_purchase` entry in
 `legacyCookieNames` (`apps/creator-api/src/cookies.ts`) for at least 30 days
 after deploy, then remove it once existing purchase cookies have expired.
 
-## Key and entitlement revocation
+## API token and entitlement revocation
 
-Neither API caches creator keys, entitlement state or access secrets. Every
-usage request reads the key from `creator_key` with `revoked_at IS NULL`, and
+Neither API caches API tokens, entitlement state or access secrets. Every
+usage request reads the API token from `creator_key` with `revoked_at IS NULL`, and
 every ledger transaction reads the entitlement's `revoked_at`, `expires_at` and
 access-secret hash under a row lock. A revocation takes effect on the next
-request. Revoke a creator key with
-the operator key route. Revoke an entitlement with the operator route:
+request. Revoke an API token with
+the operator API token route. Revoke an entitlement with the operator route:
 
 ```
 POST /v1/operator/entitlements/<entitlement-id>/revoke
@@ -852,7 +852,7 @@ the project:
 
 ```
 POST /v1/connections/<connection-id>/test?project_id=<project-id>
-Authorization: Bearer <creator API key or session cookie>
+Authorization: Bearer <API token or session cookie>
 ```
 
 The platform sends `{"product_ref":"probe", ...active mode context}` to
@@ -862,7 +862,7 @@ checkout is enabled. Every call uses the same guard, resolution, 5-second
 deadline and response cap as an offer load. It answers
 `200 {"checks": [...]}` with one plain passed or failed result per call:
 availability outcomes `available`, `unavailable`, `not_answering`,
-`endpoint_secret_rejected`, `wrong_status` or `invalid_response`; checkout
+`service_secret_rejected`, `wrong_status` or `invalid_response`; checkout
 outcomes `answered`, `wrong_status` or `not_answering`. Each failed check
 carries a plain `diagnosis`, an optional sanitized `serviceMessage` from the
 bounded response body (query values, Authorization headers and secret-looking
@@ -870,8 +870,8 @@ values removed) and, for no answer, a `cause` (`timeout`, `dns`, `connection`,
 `tls`, `unsafe_host` or `unknown`). A checkout 4xx that asks for the order's
 details is reachable: it passes with outcome `answered` and status 4xx. A failed
 check is reported in `checks`, not as an HTTP error. Test writes nothing. The
-save-time probe refuses a 401 or 403 with `422 endpoint_secret_rejected` and
-message `endpoint secret rejected`; any other HTTP answer is reachable.
+save-time probe refuses a 401 or 403 with `422 service_secret_rejected` and
+message `service secret rejected`; any other HTTP answer is reachable.
 
 ## Creator endpoint contract
 
@@ -900,7 +900,7 @@ check against a test product on that endpoint:
 
 ```bash
 CREATOR_ENDPOINT=https://creator.example/api \
-HUMMINGBIRD_ENDPOINT_SECRET=<the connection's endpoint secret> \
+hummingbird_service_secret=<the connection's service secret> \
 PRODUCT_REF=<product-ref> \
 node scripts/creator-contract.mjs
 ```
@@ -1087,19 +1087,19 @@ by hand with no laptop awake, no tunnel, and no re-attach after every restart. T
 - Its **creator face is availability only**. `POST /v1/availability` answers
   `{available: true}` for any `product_ref`, including `probe`, and retired
   metadata and reservation paths answer 404. Its bearer is the connection's
-  endpoint secret, `HUMMINGBIRD_ENDPOINT_SECRET`, not the creator's server key.
+  service secret, `hummingbird_service_secret`, not the creator's API token.
   There is no capacity variable to set.
-- Its **fault face is always on, behind the server key**. Every `/fake` route
-  requires `Authorization: Bearer <HUMMINGBIRD_SERVER_KEY>`; a wrong or missing
-  bearer answers 401 without saying whether a key is set. A public host is safe
-  because the key is a secret, not because the routes are absent.
+- Its **fault face is always on, behind the API token**. Every `/fake` route
+  requires `Authorization: Bearer <hummingbird_api_token>`; a wrong or missing
+  bearer answers 401 without saying whether a token is set. A public host is safe
+  because the token is a secret, not because the routes are absent.
 - Its **checkout face completes the buyer path**. A project's mode config names
   `<fake>/checkout` as its Provider checkout page for every offer in that mode;
   the page renders the order from the handoff link. Pay builds a Paddle
   `transaction.completed` notice and signs it with
   `PADDLE_NOTIFICATION_SECRET`; the fake verifies that signature, converts the
   event, and posts the paid notice to the platform with
-  `HUMMINGBIRD_SERVER_KEY`. The platform never receives a Paddle event. No money
+  `hummingbird_api_token`. The platform never receives a Paddle event. No money
   moves.
   The face is off unless both values are set. `HUMMINGBIRD_PLATFORM` names the
   platform: `production` or `staging` (both
@@ -1107,7 +1107,7 @@ by hand with no laptop awake, no tunnel, and no re-attach after every restart. T
   (`http://buyer.localhost:8080`, the default). A Pay uses the handoff's
   `platform_base_url` instead when its origin is the platform's own or one named
   in `FAKE_ALLOWED_PLATFORM_ORIGINS`; any other origin is ignored, so a crafted
-  checkout link cannot make the fake send the server key to a stranger. The
+  checkout link cannot make the fake send the API token to a stranger. The
   buyer returns to the chosen origin's `/purchase`, where the purchase cookie
   lives. Inside a container `127.0.0.1` is the container itself, so a local run
   of this face belongs on the host. The fake never shows or logs a secret or the
@@ -1116,9 +1116,9 @@ by hand with no laptop awake, no tunnel, and no re-attach after every restart. T
   as Provider checkout in both mode configs.
 
 Attach the service URL to a creator once, with the service's
-`HUMMINGBIRD_ENDPOINT_SECRET` as the endpoint bearer. The platform generates
+`hummingbird_service_secret` as the endpoint bearer. The platform generates
 that secret when the connection is created or regenerated and shows it once;
-it is separate from the server key the service holds for the fault face and
+it is separate from the API token the service holds for the fault face and
 its outbound calls. Once attached the endpoint stays attached: a stable host is
 the reason this exists, since a quick tunnel's host changes every run. Instance
 hours accrue only while it is awake, so the cost of this fixture is the time
@@ -1308,7 +1308,7 @@ allows the request. The session cookie therefore stays `SameSite=None; Secure`,
 which is correct and now first-party.
 
 The static site renders the console bundle and the buyer service renders the
-buyer bundle. The creator's API key never reaches the browser. A changed
+buyer bundle. The creator's API token never reaches the browser. A changed
 console setting needs a site rebuild, not a service restart.
 
 `VITE_SUPPORT_URL` is optional. Set it to the support page's URL and the
@@ -1460,7 +1460,7 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
 4. There is no Paddle notification destination to re-point. The platform
    accepts no provider webhook. Configure Paddle's destination in each creator's
    service, not here: that service verifies the event and posts the paid notice
-   with its creator key.
+   with its API token.
 
 5. Prepare the staging fixture with `scripts/stg-fixtures.mjs`; see
    [Staging money-path fixture](#staging-money-path-fixture).
@@ -1540,7 +1540,7 @@ A green run proves:
 
 No real creator endpoint or provider account is needed for this. The wrapper
 runs `apps/fake-creator` as the creator endpoint and checkout page, and
-`scripts/buyer-smoke.mjs` holds the creator key in memory to send the paid
+`scripts/buyer-smoke.mjs` holds the API token in memory to send the paid
 notice. No provider webhook secret is set anywhere.
 
 To drive the same phases by hand, start the pieces yourself.
@@ -1548,8 +1548,8 @@ To drive the same phases by hand, start the pieces yourself.
 checkout and use pages on the loopback interface:
 
 ```bash
-PORT=4100 HUMMINGBIRD_SERVER_KEY=dev-server-key \
-  HUMMINGBIRD_ENDPOINT_SECRET=dev-endpoint-secret \
+PORT=4100 hummingbird_api_token=dev-api-token \
+  hummingbird_service_secret=dev-service-secret \
   USAGE_BASE_URL=http://127.0.0.1:3001 node apps/fake-creator/dist/index.js   # 127.0.0.1:4100
 ```
 
@@ -1625,11 +1625,11 @@ deterministic `slow`, `500` and `429` faults for the next creator calls, and
 `DELETE /fake/fault` clears them. The smoke check
 reuses a fake that already answers on the port and starts one otherwise.
 
-The fault and report face is always served, behind the `HUMMINGBIRD_SERVER_KEY`
-bearer. The creator face requires the connection's endpoint secret instead,
-separate from the server key: the platform sends it as the bearer on `POST
+The fault and report face is always served, behind the `hummingbird_api_token`
+bearer. The creator face requires the connection's service secret instead,
+separate from the API token: the platform sends it as the bearer on `POST
 /v1/availability`, and the smoke scripts attach the endpoint with it. A wrong
-or missing bearer answers 401 without revealing whether a key is set, so a fake
+or missing bearer answers 401 without revealing whether a token is set, so a fake
 reachable through a public tunnel exposes no way to arm a fault or read what it
 saw; the platform stack never starts the fake at all (both sides assert that in
 `stack.test.ts`), and the smoke scripts send both bearers because they need
@@ -1662,7 +1662,7 @@ non-zero and names the step and its cause; the buyer itself never stops the
 stack, so a hand-run fake buyer leaves the stack up.
 
 The fake buyer reads `BASE_URL`, `USAGE_BASE_URL`, `OPERATOR_TOKEN`,
-`CREATOR_ENDPOINT`, `CREATOR_BEARER_TOKEN`, optional `BUYER_URL` (defaults to
+`CREATOR_ENDPOINT`, `hummingbird_service_secret`, optional `BUYER_URL` (defaults to
 the platform buyer origin), optional `JOURNAL_DIR` (default `var/runs`). It refuses to run with
 `NODE_ENV=production`, and no production entrypoint imports it.
 
@@ -1679,7 +1679,7 @@ in both mode configs and, with `--verify`, drives that notice:
 DATABASE_URL=<Neon URL> \
 CREATOR_ENDPOINT=https://creator.example/api \
 FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
-HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
+hummingbird_api_token=<the creator's API token> \
 BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
 ```
 
@@ -1694,23 +1694,23 @@ not create a new numbered `stg-fixture-<runId>` project on each run. A new
 project starts in `sandbox`; the last step promotes it to `live` and needs
 active plan capacity for its one live service.
 
-The creator endpoint's bearer is the connection's endpoint secret, not the
-creator's server key. With `HUMMINGBIRD_SERVER_KEY` (the creator's existing
-server key, passed as an environment variable), the key names the creator, so
+The creator endpoint's bearer is the connection's service secret, not the
+creator's API token. With `hummingbird_api_token` (the creator's existing
+API token, passed as an environment variable), the token names the creator, so
 the run needs no creator id and no operator token, calls no `/v1/operator`
 route, and registers the endpoint through `POST /v1/connections` with the
-creator key. When that call creates the connection the platform generates the
-endpoint secret and returns it once; the script prints it so the fake's
-`HUMMINGBIRD_ENDPOINT_SECRET` can be set to it. Reusing an existing connection
+API token. When that call creates the connection the platform generates the
+service secret and returns it once; the script prints it so the fake's
+`hummingbird_service_secret` can be set to it. Reusing an existing connection
 updates it in place with `PUT /v1/connections/:id`, which keeps the stored
 secret; the script prints a note that the fake must hold that stored secret
-and does not print the secret again. Without `HUMMINGBIRD_SERVER_KEY` the run
-needs `OPERATOR_TOKEN` and `HUMMINGBIRD_ENDPOINT_SECRET` (the fake's endpoint
-secret), provisions or reuses a creator, issues a fresh creator key, and
+and does not print the secret again. Without `hummingbird_api_token` the run
+needs `OPERATOR_TOKEN` and `hummingbird_service_secret` (the fake's service
+secret), provisions or reuses a creator, issues a fresh API token, and
 attaches the endpoint through `POST /v1/operator/creators/:id/endpoint` with
-`HUMMINGBIRD_ENDPOINT_SECRET` as the bearer. It prints a note that the fake's
-`HUMMINGBIRD_SERVER_KEY` must be set to the issued key or its outbound paid
-notice and metering calls answer 401. The creator key is never printed.
+`hummingbird_service_secret` as the bearer. It prints a note that the fake's
+`hummingbird_api_token` must be set to the issued API token or its outbound paid
+notice and metering calls answer 401. The API token is never printed.
 An existing project created before the migration keeps the Provider checkout
 URL backfilled into its live config from its newest non-null legacy plan URL; a
 project with no checkout URL keeps the platform purchase page until its creator
@@ -1745,13 +1745,13 @@ script never runs SQL.
 ### Resetting old fixture projects
 
 `--reset` archives older fixture projects created by previous runs. It uses
-the creator API with the existing creator key and needs `DATABASE_URL` and
-`HUMMINGBIRD_SERVER_KEY` (plus `BASE_URL` on staging); it calls no operator
+the creator API with the existing API token and needs `DATABASE_URL` and
+`hummingbird_api_token` (plus `BASE_URL` on staging); it calls no operator
 route and does not connect to the database:
 
 ```bash
 DATABASE_URL=<Neon URL> \
-HUMMINGBIRD_SERVER_KEY=<the creator's server key> \
+hummingbird_api_token=<the creator's API token> \
 BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --reset
 ```
 
@@ -1771,13 +1771,13 @@ They never touch manually created records such as the `Default` and `test`
 projects, and neither is a server feature.
 
 The fake creator verifies the signed Paddle notice and sends the paid notice
-itself, so its env needs the signing secret, the same creator's server key and
-the connection's endpoint secret:
+itself, so its env needs the signing secret, the same creator's API token and
+the connection's service secret:
 
 ```
 PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
-HUMMINGBIRD_SERVER_KEY=<the creator's server key>
-HUMMINGBIRD_ENDPOINT_SECRET=<the connection's generated endpoint secret>
+hummingbird_api_token=<the creator's API token>
+hummingbird_service_secret=<the connection's generated service secret>
 ```
 
 On staging, the fake creator runs with `HUMMINGBIRD_PLATFORM=production`:
@@ -1790,28 +1790,28 @@ platform, and the script signs nothing.
 
 It prints the creator id on the operator path, the project id, the endpoint
 connection id and the item slug, plus the order id, the claim id and the
-entitlement id under `--verify`. It never prints a creator key. When it creates
-the connection it prints the generated endpoint secret once, because the
+entitlement id under `--verify`. It never prints an API token. When it creates
+the connection it prints the generated service secret once, because the
 platform does not show it again; a reuse run does not print it. A normal run
 refuses to start without `DATABASE_URL`, `CREATOR_ENDPOINT` and
-`FAKE_CHECKOUT_URL`, plus `OPERATOR_TOKEN` and `HUMMINGBIRD_ENDPOINT_SECRET`
-when `HUMMINGBIRD_SERVER_KEY` is unset; `--reset` needs `DATABASE_URL` and
-`HUMMINGBIRD_SERVER_KEY` instead. It names every missing variable in one line.
+`FAKE_CHECKOUT_URL`, plus `OPERATOR_TOKEN` and `hummingbird_service_secret`
+when `hummingbird_api_token` is unset; `--reset` needs `DATABASE_URL` and
+`hummingbird_api_token` instead. It names every missing variable in one line.
 
 `PRODUCT_REF` defaults to `stg-fixture`. `CREATOR_ENDPOINT` names the creator
 service the item calls for availability.
 
 To prove a rerun resumes and reuses the fixture project, run again with the
-same `HUMMINGBIRD_SERVER_KEY`:
+same `hummingbird_api_token`:
 
 ```bash
 BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs
 ```
 
 The second run updates the `stg-fixture` project and item in place and reuses
-or refreshes the creator's existing endpoint, which keeps its stored endpoint
-secret. It issues a key only when `HUMMINGBIRD_SERVER_KEY` is unset, and it
-never prints the key.
+or refreshes the creator's existing endpoint, which keeps its stored service
+secret. It issues an API token only when `hummingbird_api_token` is unset, and it
+never prints the API token.
 
 This fixture is for staging only. `scripts/smoke-local.sh` already covers the
 same money path locally, against a temporary PostgreSQL cluster and

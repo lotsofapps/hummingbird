@@ -234,8 +234,8 @@ export const saveProfileRequest = z.object({
   display_name: z.string().trim().max(120).nullable(),
 });
 
-// The platform generates the endpoint secret for a creator endpoint; a save
-// carries only the URL. A replace keeps the stored endpoint secret.
+// The platform generates the service secret for a creator endpoint; a save
+// carries only the URL. A replace keeps the stored service secret.
 export const saveCreatorEndpointRequest = z.object({
   project_id: projectId,
   endpoint_url: z.string().url().max(2000),
@@ -412,21 +412,21 @@ export type CouponsView = {
 export type ProvisionedCreator = {
   creator_id: string;
   user_id: string;
-  api_key: string;
+  api_token: string;
 };
 
-export type IssuedCreatorKey = {
-  key_id: string;
-  api_key: string;
+export type IssuedApiToken = {
+  token_id: string;
+  api_token: string;
 };
 
-/** A key as the creator may read it back: an id, never the secret. */
-export type CreatorKeyView = {
+/** An API token as the creator may read it back: an id, never the secret. */
+export type ApiTokenView = {
   id: string;
   created_at: string;
   revoked_at: string | null;
 };
 
-export type CreatorKeysView = {
-  keys: CreatorKeyView[];
+export type ApiTokensView = {
+  api_tokens: ApiTokenView[];
 };

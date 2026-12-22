@@ -11,7 +11,7 @@ const options: FakeBuyerOptions = {
   usageApiUrl: 'http://127.0.0.1:3001',
   operatorToken: 'test-operator-token',
   creatorEndpoint: 'http://127.0.0.1:4100',
-  creatorBearerToken: 'test-creator-token',
+  serviceSecret: 'test-creator-token',
 };
 
 const passed: FakeBuyerResult = {

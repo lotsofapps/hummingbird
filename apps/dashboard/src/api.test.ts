@@ -65,11 +65,11 @@ describe('dashboard API client', () => {
     );
   });
 
-  it('saves the endpoint URL and regenerates its endpoint secret', async () => {
+  it('saves the endpoint URL and regenerates its service secret', async () => {
     fetchMock.mockReturnValueOnce(
       json(201, {
         connection_id: 'connection-1',
-        endpoint_secret: 'secret-1',
+        service_secret: 'secret-1',
       }),
     );
     expect(
@@ -77,7 +77,7 @@ describe('dashboard API client', () => {
         projectId: 'project-1',
         endpointUrl: 'https://creator.example/api',
       }),
-    ).toEqual({ connection_id: 'connection-1', endpoint_secret: 'secret-1' });
+    ).toEqual({ connection_id: 'connection-1', service_secret: 'secret-1' });
     expect(fetchMock).toHaveBeenLastCalledWith('/v1/connections', {
       method: 'POST',
       credentials: 'include',
@@ -109,12 +109,12 @@ describe('dashboard API client', () => {
     fetchMock.mockReturnValueOnce(
       json(200, {
         connection_id: 'connection-1',
-        endpoint_secret: 'secret-2',
+        service_secret: 'secret-2',
       }),
     );
     expect(
-      await api.regenerateCreatorEndpointSecret('project-1', 'connection-1'),
-    ).toEqual({ connection_id: 'connection-1', endpoint_secret: 'secret-2' });
+      await api.regenerateCreatorServiceSecret('project-1', 'connection-1'),
+    ).toEqual({ connection_id: 'connection-1', service_secret: 'secret-2' });
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/v1/connections/connection-1/secret?project_id=project-1',
       { method: 'POST', credentials: 'include', headers: {} },

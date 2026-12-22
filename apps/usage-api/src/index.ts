@@ -1,6 +1,6 @@
 import {
   createPool,
-  PostgresCreatorKeyReader,
+  PostgresApiTokenReader,
   PostgresLedger,
   PostgresOperationPolicies,
   PostgresRunEvents,
@@ -12,7 +12,7 @@ import { createServer } from './server.js';
 const pool = createPool();
 const app = createServer(
   new PostgresLedger(pool),
-  new PostgresCreatorKeyReader(pool),
+  new PostgresApiTokenReader(pool),
   new PostgresOperationPolicies(pool),
   async () => {
     await pool.query('SELECT 1');

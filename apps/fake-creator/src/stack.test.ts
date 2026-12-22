@@ -454,7 +454,7 @@ describe('stack contract', () => {
     // tag points at a test double; its probe is liveness, because waking it
     // cheaply is the whole point; and its fault face is safe on a public host
     // only because both faces require their own secret, the fault face the
-    // server key and the creator face the connection's endpoint secret.
+    // API token and the creator face the connection's service secret.
     const fixtures = entries.filter((e) => e.includes('runtime: node'));
     expect(fixtures).toHaveLength(1);
     const fixture = fixtures[0] ?? '';
@@ -468,9 +468,9 @@ describe('stack contract', () => {
       'startCommand: node apps/fake-creator/dist/index.js',
     );
     expect(fixture).toMatch(/- key: HOST\n\s+value: 0\.0\.0\.0/);
-    expect(fixture).toMatch(/- key: HUMMINGBIRD_SERVER_KEY\n\s+sync: false/);
+    expect(fixture).toMatch(/- key: hummingbird_api_token\n\s+sync: false/);
     expect(fixture).toMatch(
-      /- key: HUMMINGBIRD_ENDPOINT_SECRET\n\s+sync: false/,
+      /- key: hummingbird_service_secret\n\s+sync: false/,
     );
     expect(fixture).toMatch(
       /- key: USAGE_BASE_URL\n\s+value: https:\/\/flea-market-dashboard\.onrender\.com/,
@@ -484,7 +484,8 @@ describe('stack contract', () => {
       'FAKE_FAULTS',
       'CAPACITY',
       'CREATOR_TOKEN',
-      'CREATOR_API_KEY',
+      'HUMMINGBIRD_API_TOKEN',
+      'HUMMINGBIRD_SERVICE_SECRET',
       'CHECKOUT_RETURN_URL',
     ])
       expect(fixture).not.toContain(`key: ${retired}`);

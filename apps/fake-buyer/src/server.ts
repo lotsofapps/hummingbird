@@ -53,7 +53,7 @@ export type FakeBuyerOptions = {
   /** The fake creator's contract endpoint, attached as the item endpoint. */
   creatorEndpoint: string;
   /** Bearer token the creator service expects. */
-  creatorBearerToken: string;
+  serviceSecret: string;
   /** Where the run journal is written. Defaults to var/runs. */
   journalDir?: string;
   now?: (() => Date) | undefined;
@@ -355,24 +355,24 @@ export async function runFakeBuyer(
           '/v1/operator/creators',
         );
         const creatorId = stringField(result.payload, 'creator_id');
-        const key = stringField(result.payload, 'api_key');
+        const apiToken = stringField(result.payload, 'api_token');
         const project = accepted(
           await request(options.creatorApiUrl, 'POST', '/v1/projects', {
             body: { name: `fake-buyer-${runId}` },
-            headers: { authorization: `Bearer ${key}` },
+            headers: { authorization: `Bearer ${apiToken}` },
           }),
           'POST',
           '/v1/projects',
         );
         return {
           creatorId,
-          key,
+          apiToken,
           projectId: stringField(project.payload, 'id'),
         };
       },
       (value) => ({ creator_id: value.creatorId }),
     );
-    const creatorAuth = { authorization: `Bearer ${creator.key}` };
+    const creatorAuth = { authorization: `Bearer ${creator.apiToken}` };
     await step('project.promoted', async () => {
       accepted(
         await request(
@@ -422,7 +422,7 @@ export async function runFakeBuyer(
               body: {
                 project_id: creator.projectId,
                 url: options.creatorEndpoint,
-                bearer_token: options.creatorBearerToken,
+                bearer_token: options.serviceSecret,
               },
               headers: operatorAuth,
             },

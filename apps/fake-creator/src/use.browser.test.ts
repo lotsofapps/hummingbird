@@ -104,7 +104,7 @@ function fakeUsage() {
   return {
     usage: {
       baseUrl: 'http://127.0.0.1:3001',
-      serverKey: 'hb_creator_key',
+      apiToken: 'hb_creator_token',
       operation: 'answer',
       fetch,
     } satisfies NonNullable<FakeCreatorOptions['usage']>,
@@ -115,7 +115,7 @@ function fakeUsage() {
 describe('fake-creator use page in a real browser', () => {
   it('reads the hb_use query, verifies it, shows quota and settles', async () => {
     const { usage, calls } = fakeUsage();
-    fake = createFakeCreator({ serverKey: 'fake-token', usage });
+    fake = createFakeCreator({ apiToken: 'fake-token', usage });
     const { url } = await fake.listen();
 
     browser = await chromium.launch({
@@ -168,7 +168,7 @@ describe('fake-creator use page in a real browser', () => {
 
   it('shows the denial and keeps the actions hidden when quota is exhausted', async () => {
     const { usage, calls } = fakeUsage();
-    fake = createFakeCreator({ serverKey: 'fake-token', usage });
+    fake = createFakeCreator({ apiToken: 'fake-token', usage });
     const { url } = await fake.listen();
 
     browser = await chromium.launch({
@@ -192,7 +192,7 @@ describe('fake-creator use page in a real browser', () => {
 
   it('rejects an invalid or revoked code with a 403 page', async () => {
     const { usage, calls } = fakeUsage();
-    fake = createFakeCreator({ serverKey: 'fake-token', usage });
+    fake = createFakeCreator({ apiToken: 'fake-token', usage });
     const { url } = await fake.listen();
 
     browser = await chromium.launch({
@@ -214,7 +214,7 @@ describe('fake-creator use page in a real browser', () => {
 
   it('rejects a missing code without calling the Usage API', async () => {
     const { usage, calls } = fakeUsage();
-    fake = createFakeCreator({ serverKey: 'fake-token', usage });
+    fake = createFakeCreator({ apiToken: 'fake-token', usage });
     const { url } = await fake.listen();
 
     browser = await chromium.launch({

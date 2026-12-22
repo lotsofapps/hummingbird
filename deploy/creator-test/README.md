@@ -23,14 +23,14 @@ podman compose -f deploy/creator-test/compose.yaml up -d
 ```
 
 `GET /health` answers 200 once the container is up. The creator face requires
-the connection's endpoint secret as a bearer; the fault and report face
-requires the server key:
+the connection's service secret as a bearer; the fault and report face
+requires the API token:
 
 ```bash
 curl -fsS http://127.0.0.1:4100/health
-curl -fsS -H 'authorization: Bearer dev-server-key' http://127.0.0.1:4100/fake/report
+curl -fsS -H 'authorization: Bearer dev-api-token' http://127.0.0.1:4100/fake/report
 curl -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4100/fake/report   # 401
-curl -fsS -H 'authorization: Bearer dev-endpoint-secret' \
+curl -fsS -H 'authorization: Bearer dev-service-secret' \
   -H 'content-type: application/json' -d '{}' \
   http://127.0.0.1:4100/v1/availability                                   # 200
 ```
@@ -47,7 +47,7 @@ sees it on `127.0.0.1:4100`; the podman machine must already be running. Inside
 the container the service listens on `HOST=0.0.0.0`, which is what lets a
 published port reach it; the service's own default is loopback, and `.env` can
 change it. The port is published on every interface of the host, so change
-`HUMMINGBIRD_SERVER_KEY` and `HUMMINGBIRD_ENDPOINT_SECRET` before anything but
+`hummingbird_api_token` and `hummingbird_service_secret` before anything but
 a trusted network can reach it.
 
 To stop it and remove the container:
@@ -67,19 +67,19 @@ alone can leave the old build running.
 
 | face     | routes                                                                                                | when                                                              |
 | -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| creator  | `POST /v1/availability`                                                | always; bearer `HUMMINGBIRD_ENDPOINT_SECRET` required             |
-| checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and the server key are set |
-| use      | `GET /use`, `POST /use/settle`, `POST /use/release`                                                  | only when `USAGE_BASE_URL` and the server key are set             |
-| fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `HUMMINGBIRD_SERVER_KEY` required                  |
+| creator  | `POST /v1/availability`                                                | always; bearer `hummingbird_service_secret` required             |
+| checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and the API token are set |
+| use      | `GET /use`, `POST /use/settle`, `POST /use/release`                                                  | only when `USAGE_BASE_URL` and the API token are set             |
+| fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `hummingbird_api_token` required                  |
 | health   | `GET /health`                                                                                         | always; no counters, no auth                                      |
 
-The fault face is always served and requires the server key. The creator face
-requires the connection's endpoint secret, which the platform generates and
-sends on `POST /v1/availability`; it is separate from the server key. A wrong
+The fault face is always served and requires the API token. The creator face
+requires the connection's service secret, which the platform generates and
+sends on `POST /v1/availability`; it is separate from the API token. A wrong
 or missing bearer answers 401 without saying whether a key is set, so a public
 host exposes no way to arm a fault or read what the service saw. Outside
-production the server key falls back to `dev-server-key` and the endpoint
-secret to `dev-endpoint-secret`; in production an unset secret refuses the
+production the API token falls back to `dev-api-token` and the endpoint
+secret to `dev-service-secret`; in production an unset secret refuses the
 calls it guards.
 
 Arm one fault, then read what the service saw. A mode is consumed by the next
@@ -88,11 +88,11 @@ every armed fault.
 
 ```bash
 curl -fsS -X POST http://127.0.0.1:4100/fake/fault \
-  -H 'authorization: Bearer dev-server-key' \
+  -H 'authorization: Bearer dev-api-token' \
   -H 'content-type: application/json' -d '{"mode":"slow","count":1}'
-curl -fsS -H 'authorization: Bearer dev-server-key' http://127.0.0.1:4100/fake/report
+curl -fsS -H 'authorization: Bearer dev-api-token' http://127.0.0.1:4100/fake/report
 curl -fsS -X DELETE http://127.0.0.1:4100/fake/fault \
-  -H 'authorization: Bearer dev-server-key'
+  -H 'authorization: Bearer dev-api-token'
 ```
 
 Every creator call writes one JSON line in the shape `docs/logging.md` states,
@@ -106,14 +106,14 @@ link; `POST /checkout/pay` builds a Paddle `transaction.completed` notice and
 signs it (HMAC-SHA256 over `<ts>:<raw body>`) with Paddle's notification secret.
 The fake then verifies that notice, converts it with
 `convertPaddleWebhook`, and posts the resulting paid notice to the chosen
-platform at `/v1/orders/<order id>/paid-notice` with the server key. The
+platform at `/v1/orders/<order id>/paid-notice` with the API token. The
 platform never receives a Paddle event. The fake chooses the platform:
 `HUMMINGBIRD_PLATFORM=production|staging` names it, and an unset value uses the
 local platform (`http://buyer.localhost:8080`). A Pay uses the handoff's
 `platform_base_url` instead when its origin is the platform's own or one named
 in `FAKE_ALLOWED_PLATFORM_ORIGINS`; the buyer then returns to that origin's
 `/purchase`, where the purchase cookie lives. Any other origin is ignored, so a
-crafted link cannot redirect the server key. No money moves.
+crafted link cannot redirect the API token. No money moves.
 
 Inside this compose container, `127.0.0.1` is the container itself. A local run
 cannot take the paid notice, so Pay answers 502, "The platform could not be
@@ -126,7 +126,7 @@ Set both values to serve the face, or leave either unset:
 
 ```
 PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
-HUMMINGBIRD_SERVER_KEY=<the creator's server key>
+hummingbird_api_token=<the creator's API token>
 HUMMINGBIRD_PLATFORM=<development, staging or production; unset is development>
 FAKE_ALLOWED_PLATFORM_ORIGINS=<extra handoff origins, comma separated>
 ```
@@ -145,7 +145,7 @@ A paid buyer's use link is `<service_url>?hb_use=<secret>`, or
 `<service_url>&hb_use=<secret>` when the service URL already has a query. The
 fake serves a small page at `/use`: its server reads `hb_use` from the buyer
 request, verifies the secret through the Usage API at `USAGE_BASE_URL` with
-`HUMMINGBIRD_SERVER_KEY`, shows the remaining quota, and lets the buyer settle
+`hummingbird_api_token`, shows the remaining quota, and lets the buyer settle
 or release the hold. The operation named by `FAKE_USAGE_OPERATION` (default
 `answer`) is charged. The server renders the result without echoing the code,
 later page requests never include it, and the fake logs neither the secret nor
@@ -158,7 +158,7 @@ Set both values to serve the face, or leave either unset:
 
 ```
 USAGE_BASE_URL=<the Usage API or the platform edge that proxies /v1/usage/*>
-HUMMINGBIRD_SERVER_KEY=<the creator's server key>
+hummingbird_api_token=<the creator's API token>
 FAKE_USAGE_OPERATION=<the plan operation to charge; unset is answer>
 ```
 
@@ -186,13 +186,13 @@ CREATOR_ENDPOINT_ALLOWLIST=http://127.0.0.1:4100
 ```
 
 Provision the creator endpoint. The endpoint URL is the fake's creator face,
-and the bearer token is the container's `HUMMINGBIRD_ENDPOINT_SECRET`, the
-connection's endpoint secret, not the server key. The command reads the
+and the bearer token is the container's `hummingbird_service_secret`, the
+connection's service secret, not the API token. The command reads the
 platform's `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY` and
 `CREATOR_ENDPOINT_ALLOWLIST` like any other provisioning call:
 
 ```bash
-CREATOR_BEARER_TOKEN=<the HUMMINGBIRD_ENDPOINT_SECRET in .env> \
+hummingbird_service_secret=<the hummingbird_service_secret in .env> \
   pnpm --filter @hummingbird/creator-api provision-connection \
   creator <creator-id> <actor-id> <project-id> http://127.0.0.1:4100
 ```
@@ -209,7 +209,7 @@ example:
 
 ```bash
 curl -fsS -X PUT http://127.0.0.1:3000/v1/projects/<project id>/config/live \
-  -H "authorization: Bearer <creator key>" \
+  -H "authorization: Bearer <API token>" \
   -H 'content-type: application/json' \
   -d '{"service_url":null,"payment_paths":["provider_checkout"],"checkout_url":"https://<fake>/checkout","params":{}}'
 ```

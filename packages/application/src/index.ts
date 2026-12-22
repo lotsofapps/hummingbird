@@ -107,8 +107,8 @@ export type Ledger = {
   }): Promise<{ creatorId: string; revokedAt: Date }>;
 };
 
-export type CreatorKeyReader = {
-  findActiveCreatorKey(keyHash: string): Promise<string | null>;
+export type ApiTokenReader = {
+  findActiveApiToken(tokenHash: string): Promise<string | null>;
 };
 
 export function hashIdempotencyKey(value: string): string {

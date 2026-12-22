@@ -46,7 +46,7 @@ Observation, not a defect: no test proves that changing only `recovery_email` ch
 
 Area: `t-954027205734` / dev `t-2dcf25a1f0e70c4a`.
 
-The note (`docs/operations.md:159-166`) matches the code: `sessionCreator` re-reads the `creator_user` mapping on every request (`packages/application/src/session.ts:177-187`; `packages/db/src/reads.ts:65-75`); the session cookie lifetime is 8 hours (`packages/application/src/session.ts:8`); no route removes a mapping, so removal is a direct database change; creator API keys are revoked by the operator key route.
+The note (`docs/operations.md:159-166`) matches the code: `sessionCreator` re-reads the `creator_user` mapping on every request (`packages/application/src/session.ts:177-187`; `packages/db/src/reads.ts:65-75`); the session cookie lifetime is 8 hours (`packages/application/src/session.ts:8`); no route removes a mapping, so removal is a direct database change; API tokens are revoked by the operator API token route.
 
 ## 4. Integration suite fails closed — verified
 

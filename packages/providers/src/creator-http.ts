@@ -294,7 +294,7 @@ const requestReachable: Requester = async (url, options, body): Promise<void> =>
         reject(
           new CreatorRequestError(
             'http_status',
-            'creator endpoint rejected the endpoint secret',
+            'creator endpoint rejected the service secret',
             status,
           ),
         );

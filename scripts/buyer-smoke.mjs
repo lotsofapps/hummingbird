@@ -33,11 +33,11 @@ const usageBaseUrl = (
 ).replace(/\/$/, '');
 const operatorToken = process.env.OPERATOR_TOKEN;
 const fakePort = Number(process.env.FAKE_PORT ?? 4100);
-// The server key guards the fault face and signs outbound platform calls.
-const fakeToken = 'dev-server-key';
-// The creator face requires the connection's endpoint secret, separate from
-// the server key.
-const fakeEndpointSecret = 'dev-endpoint-secret';
+// The API token guards the fault face and signs outbound platform calls.
+const fakeToken = 'dev-api-token';
+// The creator face requires the connection's service secret, separate from
+// the API token.
+const fakeServiceSecret = 'dev-service-secret';
 const fakeCheckoutUrl = `https://127.0.0.1:${fakePort}/checkout`;
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const quota = 100;
@@ -133,7 +133,7 @@ async function fakeReport() {
   });
   if (response.status === 401)
     throw new Error(
-      `fake creator report returned 401; a reused fake must run with HUMMINGBIRD_SERVER_KEY=${fakeToken}`,
+      `fake creator report returned 401; a reused fake must run with hummingbird_api_token=${fakeToken}`,
     );
   if (!response.ok)
     throw new Error(`fake creator report returned ${response.status}`);
@@ -158,8 +158,8 @@ function startFake() {
       env: {
         ...process.env,
         PORT: String(fakePort),
-        HUMMINGBIRD_SERVER_KEY: fakeToken,
-        HUMMINGBIRD_ENDPOINT_SECRET: fakeEndpointSecret,
+        hummingbird_api_token: fakeToken,
+        hummingbird_service_secret: fakeServiceSecret,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -237,7 +237,7 @@ try {
       { authorization: `Bearer ${operatorToken}` },
     )
   ).payload;
-  const creatorAuth = { authorization: `Bearer ${creator.api_key}` };
+  const creatorAuth = { authorization: `Bearer ${creator.api_token}` };
   pass('creator', creator.creator_id);
 
   const project = (
@@ -269,7 +269,7 @@ try {
 
   const creatorConnectionId = provision(
     ['creator', creator.creator_id, 'smoke', project.id, creatorEndpoint],
-    { CREATOR_BEARER_TOKEN: fakeEndpointSecret },
+    { hummingbird_service_secret: fakeServiceSecret },
   );
   pass('creator connection', creatorConnectionId);
 
@@ -524,7 +524,7 @@ try {
     `${issued[0].id} with the plan budget ${issued[0].quota}`,
   );
 
-  const usageAuth = { authorization: `Bearer ${creator.api_key}` };
+  const usageAuth = { authorization: `Bearer ${creator.api_token}` };
   const entitlementId = redemption.entitlement_id;
   const accessSecret = redemption.access_secret;
   const balance = () =>

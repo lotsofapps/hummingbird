@@ -173,7 +173,7 @@ async function startFixtureMock(options: FixtureMockOptions = {}) {
   const newVersionId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
   const itemId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
   const linkId = 'link-fixture';
-  const generatedEndpointSecret = 'generated-endpoint-secret';
+  const generatedServiceSecret = 'generated-service-secret';
   const project = {
     id: projectId,
     name: 'stg-fixture',
@@ -249,7 +249,7 @@ async function startFixtureMock(options: FixtureMockOptions = {}) {
         status: 201,
         body: {
           connection_id: connectionId,
-          endpoint_secret: generatedEndpointSecret,
+          service_secret: generatedServiceSecret,
         },
       };
     }
@@ -257,9 +257,12 @@ async function startFixtureMock(options: FixtureMockOptions = {}) {
       return { body: { connection_id: connectionId } };
     if (
       request.method === 'POST' &&
-      /^\/v1\/operator\/creators\/[^/]+\/keys$/.test(path)
+      /^\/v1\/operator\/creators\/[^/]+\/api-tokens$/.test(path)
     )
-      return { status: 201, body: { key_id: 'key-id', api_key: 'issued-key' } };
+      return {
+        status: 201,
+        body: { token_id: 'token-id', api_token: 'issued-token' },
+      };
     if (
       request.method === 'POST' &&
       /^\/v1\/operator\/creators\/[^/]+\/endpoint$/.test(path)
@@ -321,7 +324,7 @@ async function startFixtureMock(options: FixtureMockOptions = {}) {
     serviceId,
     newVersionId,
     itemId,
-    generatedEndpointSecret,
+    generatedServiceSecret,
   };
 }
 
@@ -358,7 +361,7 @@ describe('stg-fixtures', () => {
     try {
       const result = await runScript('stg-fixtures.mjs', ['--reset'], {
         DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
-        HUMMINGBIRD_SERVER_KEY: 'creator-key',
+        hummingbird_api_token: 'api-token',
         BASE_URL: mock.url,
         CREATOR_ENDPOINT: undefined,
         FAKE_CHECKOUT_URL: undefined,
@@ -379,17 +382,17 @@ describe('stg-fixtures', () => {
       ]);
       expect(
         mock.requests.every(
-          (request) => request.authorization === 'Bearer creator-key',
+          (request) => request.authorization === 'Bearer api-token',
         ),
       ).toBe(true);
 
       const missingKey = await runScript('stg-fixtures.mjs', ['--reset'], {
         DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
-        HUMMINGBIRD_SERVER_KEY: undefined,
+        hummingbird_api_token: undefined,
         BASE_URL: mock.url,
       });
       expect(missingKey.code).toBe(1);
-      expect(missingKey.stderr).toContain('missing HUMMINGBIRD_SERVER_KEY');
+      expect(missingKey.stderr).toContain('missing hummingbird_api_token');
       expect(mock.requests).toHaveLength(3);
     } finally {
       await mock.close();
@@ -412,7 +415,7 @@ describe('stg-fixtures', () => {
         DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
         CREATOR_ENDPOINT: 'https://creator.example/api',
         FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
-        HUMMINGBIRD_SERVER_KEY: 'server-key',
+        hummingbird_api_token: 'api-token',
         BASE_URL: mock.url,
         OPERATOR_TOKEN: undefined,
         PRODUCT_REF: 'stg-fixture',
@@ -475,27 +478,27 @@ describe('stg-fixtures', () => {
         ),
       ).toBe(false);
       expect(result.stdout).toContain(
-        'the existing connection keeps its stored endpoint secret',
+        'the existing connection keeps its stored service secret',
       );
-      expect(result.stdout).not.toContain('generated-endpoint-secret');
-      expect(result.stdout).not.toContain('endpoint   ');
+      expect(result.stdout).not.toContain('generated-service-secret');
+      expect(result.stdout).not.toContain('service    ');
     } finally {
       await mock.close();
     }
   });
 
-  it('prints the generated endpoint secret once when creating the connection', async () => {
-    const { mock, projectId, connectionId, generatedEndpointSecret } =
+  it('prints the generated service secret once when creating the connection', async () => {
+    const { mock, projectId, connectionId, generatedServiceSecret } =
       await startFixtureMock();
     try {
       const result = await runScript('stg-fixtures.mjs', [], {
         DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
         CREATOR_ENDPOINT: 'https://creator.example/api',
         FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
-        HUMMINGBIRD_SERVER_KEY: 'server-key',
+        hummingbird_api_token: 'api-token',
         BASE_URL: mock.url,
         OPERATOR_TOKEN: undefined,
-        HUMMINGBIRD_ENDPOINT_SECRET: undefined,
+        hummingbird_service_secret: undefined,
         PRODUCT_REF: 'stg-fixture',
       });
       expect(result.stderr).toBe('');
@@ -519,18 +522,18 @@ describe('stg-fixtures', () => {
       expect(
         result.stdout
           .split('\n')
-          .filter((line) => line.includes(generatedEndpointSecret)),
-      ).toEqual([`endpoint   ${generatedEndpointSecret}`]);
+          .filter((line) => line.includes(generatedServiceSecret)),
+      ).toEqual([`service    ${generatedServiceSecret}`]);
       expect(result.stdout).toContain(
-        "set the fake's HUMMINGBIRD_ENDPOINT_SECRET to this generated secret",
+        "set the fake's hummingbird_service_secret to this generated secret",
       );
-      expect(result.stdout).toContain('HUMMINGBIRD_ENDPOINT_SECRET');
+      expect(result.stdout).toContain('hummingbird_service_secret');
     } finally {
       await mock.close();
     }
   });
 
-  it('sends HUMMINGBIRD_ENDPOINT_SECRET as the operator attach bearer', async () => {
+  it('sends hummingbird_service_secret as the operator attach bearer', async () => {
     const creatorId = '11111111-1111-4111-8111-111111111111';
     const { mock, projectId, connectionId } = await startFixtureMock();
     try {
@@ -541,9 +544,9 @@ describe('stg-fixtures', () => {
           DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
           CREATOR_ENDPOINT: 'https://creator.example/api',
           FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
-          HUMMINGBIRD_SERVER_KEY: undefined,
+          hummingbird_api_token: undefined,
           OPERATOR_TOKEN: 'operator-token',
-          HUMMINGBIRD_ENDPOINT_SECRET: 'fake-endpoint-secret',
+          hummingbird_service_secret: 'fake-service-secret',
           BASE_URL: mock.url,
           PRODUCT_REF: 'stg-fixture',
         },
@@ -559,31 +562,31 @@ describe('stg-fixtures', () => {
       expect(attach?.body).toEqual({
         project_id: projectId,
         url: 'https://creator.example/api',
-        bearer_token: 'fake-endpoint-secret',
+        bearer_token: 'fake-service-secret',
       });
       expect(
         mock.requests.some((request) => pathOf(request) === '/v1/connections'),
       ).toBe(false);
-      expect(result.stdout).not.toContain('fake-endpoint-secret');
+      expect(result.stdout).not.toContain('fake-service-secret');
       expect(result.stdout).not.toContain('issued-key');
     } finally {
       await mock.close();
     }
   });
 
-  it('requires HUMMINGBIRD_ENDPOINT_SECRET on the operator path', async () => {
+  it('requires hummingbird_service_secret on the operator path', async () => {
     const result = await runScript('stg-fixtures.mjs', [], {
       DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
       CREATOR_ENDPOINT: 'https://creator.example/api',
       FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
-      HUMMINGBIRD_SERVER_KEY: undefined,
+      hummingbird_api_token: undefined,
       OPERATOR_TOKEN: 'operator-token',
-      HUMMINGBIRD_ENDPOINT_SECRET: undefined,
+      hummingbird_service_secret: undefined,
       BASE_URL: 'http://127.0.0.1:1',
       PRODUCT_REF: 'stg-fixture',
     });
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain('missing HUMMINGBIRD_ENDPOINT_SECRET');
+    expect(result.stderr).toContain('missing hummingbird_service_secret');
     expect(result.stdout).toBe('');
   });
 });

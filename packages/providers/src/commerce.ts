@@ -101,7 +101,7 @@ export type CreatorService = ReservationService & {
   /**
    * Save-time reachability read against an endpoint that is not stored yet.
    * Resolves when the candidate answered with a status other than 401 or 403;
-   * throws when it gave none or rejected the endpoint secret.
+   * throws when it gave none or rejected the service secret.
    */
   probeEndpoint(
     input: CreatorRequestContext & {

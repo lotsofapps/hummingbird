@@ -23,7 +23,7 @@ import {
 } from '@hummingbird/providers';
 import {
   createPool,
-  hashCreatorKey,
+  hashApiToken,
   PostgresCommerceStore,
   PostgresConnectionStore,
   PostgresOfferStore,
@@ -44,7 +44,7 @@ const pool = createPool();
 const offers = new PostgresOfferStore(pool);
 const encryption = createAesGcmEncryption('11'.repeat(32));
 const now = new Date('2026-02-01T00:00:00Z');
-const rawKey = 'raw-creator-key';
+const rawToken = 'raw-creator-token';
 
 let creatorId = '';
 let projectId = '';
@@ -101,7 +101,7 @@ function publish() {
   return server!.inject({
     method: 'POST',
     url: `/v1/items/${itemId}/publish?project_id=${projectId}`,
-    headers: { authorization: `Bearer ${rawKey}` },
+    headers: { authorization: `Bearer ${rawToken}` },
   });
 }
 
@@ -202,7 +202,7 @@ async function completePurchase(
   const notice = await server!.inject({
     method: 'POST',
     url: noticeUrl,
-    headers: { authorization: `Bearer ${rawKey}` },
+    headers: { authorization: `Bearer ${rawToken}` },
     payload: noticePayload,
   });
   expect(notice.statusCode).toBe(200);
@@ -240,8 +240,8 @@ async function startHarness(): Promise<void> {
   await pool.query('DELETE FROM platform_user');
 
   fake = createFakeCreator({
-    serverKey: 'fake-token',
-    endpointSecret: 'fake-endpoint-secret',
+    apiToken: 'fake-token',
+    serviceSecret: 'fake-service-secret',
     faults: true,
   });
   const { url } = await fake.listen();
@@ -252,7 +252,7 @@ async function startHarness(): Promise<void> {
   const provisioned = await offers.provisionCreator({
     issuer: 'https://issuer.example',
     subject: `publish-${Date.now()}`,
-    keyHash: hashCreatorKey(rawKey),
+    tokenHash: hashApiToken(rawToken),
     actorId: 'operator-test',
     now,
   });
@@ -281,7 +281,7 @@ async function startHarness(): Promise<void> {
     creatorId,
     projectId,
     endpointUrl: url,
-    bearerToken: 'fake-endpoint-secret',
+    bearerToken: 'fake-service-secret',
     actorId: 'operator-test',
   });
   const service = await offers.createProjectService({
@@ -363,7 +363,7 @@ async function startHarness(): Promise<void> {
     connections,
     handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
     encryption,
-    hashKey: hashCreatorKey,
+    hashToken: hashApiToken,
     creatorEndpoints: allowlist,
     logger: {
       level: 'info',
@@ -529,7 +529,7 @@ suite('creator-api publish integration', () => {
     const repeat = await server!.inject({
       method: 'POST',
       url: purchase.notice.url,
-      headers: { authorization: `Bearer ${rawKey}` },
+      headers: { authorization: `Bearer ${rawToken}` },
       payload: purchase.notice.payload,
     });
     expect(repeat.statusCode).toBe(200);
@@ -569,10 +569,10 @@ suite('creator-api publish integration', () => {
       purchase.claimCode,
       purchase.accessSecret,
       purchase.purchaseHandle,
-      rawKey,
+      rawToken,
       purchase.notice.payload.checkout_key,
       'fake-token',
-      'fake-endpoint-secret',
+      'fake-service-secret',
       email,
     ];
 

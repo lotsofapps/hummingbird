@@ -21,7 +21,7 @@ import type { CreatorReadStore } from '@hummingbird/application/reads';
 import type { CreateOfferView } from '@hummingbird/contracts';
 import {
   createPool,
-  hashCreatorKey,
+  hashApiToken,
   PostgresCommerceStore,
   PostgresConnectionStore,
   PostgresOfferStore,
@@ -40,7 +40,7 @@ import { createServer } from './server.js';
 const databaseUrl = process.env.DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;
 const pool = createPool();
-const rawKey = 'raw-creator-key';
+const rawToken = 'raw-creator-token';
 const now = new Date('2026-02-01T00:00:00Z');
 const endpointUrl = 'https://creator.example/api';
 
@@ -85,7 +85,7 @@ async function request(
   const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: {
-      authorization: `Bearer ${rawKey}`,
+      authorization: `Bearer ${rawToken}`,
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -106,7 +106,7 @@ async function startHarness(): Promise<void> {
   const provisioned = await offers.provisionCreator({
     issuer: 'https://issuer.example',
     subject: `offers-${Date.now()}`,
-    keyHash: hashCreatorKey(rawKey),
+    tokenHash: hashApiToken(rawToken),
     actorId: 'operator-test',
     now,
   });
@@ -190,7 +190,7 @@ async function startHarness(): Promise<void> {
     connections,
     handles: createPurchaseHandleSigner('v1', '22'.repeat(32)),
     encryption,
-    hashKey: hashCreatorKey,
+    hashToken: hashApiToken,
     logger: false,
   });
   await server.ready();

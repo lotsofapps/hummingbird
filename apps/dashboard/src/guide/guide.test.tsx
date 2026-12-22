@@ -17,7 +17,7 @@ describe('public Hummingbird guide', () => {
     expect(html).toContain('Meter usage');
     expect(html).toContain('Direct sale');
     expect(html).toContain('Recover a purchase');
-    expect(html).toContain('Keys and secrets');
+    expect(html).toContain('API tokens and Service secrets');
     expect(html).toContain('Endpoints');
     expect(html).toContain('Errors');
     expect(html).toContain('flea-market-dashboard.onrender.com');
@@ -50,7 +50,7 @@ describe('public Hummingbird guide', () => {
       'use',
       'off',
       'rec',
-      'keys',
+      'credentials',
       'end',
       'err',
     ]);

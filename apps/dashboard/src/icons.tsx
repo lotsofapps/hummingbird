@@ -5,7 +5,7 @@ export type IconName =
   | 'setup'
   | 'project'
   | 'service'
-  | 'keys'
+  | 'token'
   | 'activity'
   | 'claim'
   | 'access'
@@ -75,7 +75,7 @@ export function IconSprite() {
         <path d="M7.2 16.6h6.6" />
         <circle cx="17" cy="16.6" r=".9" />
       </symbol>
-      <symbol id="i-keys" viewBox="0 0 24 24">
+      <symbol id="i-token" viewBox="0 0 24 24">
         <ellipse cx="12" cy="5.9" rx="3.1" ry="3.3" />
         <ellipse cx="12" cy="5.9" rx="1.1" ry="1.2" />
         <path d="M12 9.2v11.4" />

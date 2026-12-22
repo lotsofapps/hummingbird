@@ -19,7 +19,7 @@ import {
 /** The tenant's own endpoint, as a save needs to see it before replacing it. */
 export type StoredCreatorEndpoint = {
   endpointUrl: string;
-  endpointSecret: string;
+  serviceSecret: string;
 };
 
 export type CreatorEndpointRemoval =
@@ -50,14 +50,14 @@ export type CreatorEndpointStore = {
     connectionId?: string | undefined;
     endpointUrl: string;
     /** Present only when attaching a new endpoint; a replace keeps the stored one. */
-    endpointSecret?: string | undefined;
+    serviceSecret?: string | undefined;
   }): Promise<string | null>;
-  regenerateCreatorEndpointSecret(input: {
+  regenerateCreatorServiceSecret(input: {
     creatorId: string;
     projectId: string;
     connectionId: string;
     actorId: string;
-    endpointSecret: string;
+    serviceSecret: string;
   }): Promise<string | null>;
   removeCreatorEndpoint(input: {
     creatorId: string;
@@ -97,11 +97,11 @@ export class CreatorEndpointUnreachableError extends Error {
   }
 }
 
-/** The candidate answered 401 or 403, rejecting the endpoint secret. */
-export class CreatorEndpointSecretRejectedError extends Error {
-  constructor(message = 'endpoint secret rejected') {
+/** The candidate answered 401 or 403, rejecting the service secret. */
+export class CreatorServiceSecretRejectedError extends Error {
+  constructor(message = 'service secret rejected') {
     super(message);
-    this.name = 'CreatorEndpointSecretRejectedError';
+    this.name = 'CreatorServiceSecretRejectedError';
   }
 }
 
@@ -219,11 +219,11 @@ export function classifyAvailability(
         kind: 'availability',
         ...modeField,
         passed: false,
-        outcome: 'endpoint_secret_rejected',
+        outcome: 'service_secret_rejected',
         status,
-        message: `Endpoint secret rejected (${status}).`,
+        message: `Service secret rejected (${status}).`,
         diagnosis:
-          "The creator service rejected the endpoint secret. Its HUMMINGBIRD_ENDPOINT_SECRET is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the endpoint secret in the console and update the service.",
+          "The creator service rejected the service secret. Its hummingbird_service_secret is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the service secret in the console and update the service.",
         ...service,
       };
     }
@@ -259,7 +259,7 @@ export function classifyAvailability(
       outcome: 'wrong_status',
       status,
       message: `Wrong status ${status}.`,
-      diagnosis: `The service answered with status ${status}. Check that the endpoint URL path serves POST /v1/availability and accepts the endpoint secret.`,
+      diagnosis: `The service answered with status ${status}. Check that the endpoint URL path serves POST /v1/availability and accepts the service secret.`,
       ...service,
     };
   }
@@ -466,7 +466,7 @@ export function createCreatorEndpointUseCases({
   return {
     /**
      * Save the creator's own endpoint. The candidate is asked before anything
-     * is written. A new endpoint gets a generated endpoint secret that is
+     * is written. A new endpoint gets a generated service secret that is
      * returned once; a replace probes with the stored secret and keeps it.
      */
     async save(input: {
@@ -476,8 +476,8 @@ export function createCreatorEndpointUseCases({
       connectionId?: string | undefined;
       endpointUrl: string;
       runId?: string | undefined;
-    }): Promise<{ id: string; endpointSecret?: string }> {
-      let endpointSecret: string;
+    }): Promise<{ id: string; serviceSecret?: string }> {
+      let serviceSecret: string;
       let generated = false;
       if (input.connectionId) {
         const stored = await store.forCreatorEndpoint(
@@ -486,9 +486,9 @@ export function createCreatorEndpointUseCases({
           input.connectionId,
         );
         if (!stored) throw new CreatorEndpointNotFoundError();
-        endpointSecret = stored.endpointSecret;
+        serviceSecret = stored.serviceSecret;
       } else {
-        endpointSecret = newSecret();
+        serviceSecret = newSecret();
         generated = true;
       }
       const context =
@@ -496,20 +496,20 @@ export function createCreatorEndpointUseCases({
       try {
         await creator.probeEndpoint({
           endpointUrl: input.endpointUrl,
-          bearerToken: endpointSecret,
+          bearerToken: serviceSecret,
           ...requestContext(context),
           runId: input.runId,
         });
       } catch (error) {
         // The reason is the caller's to name, never the secret, and the store
         // is untouched: nothing is written when the candidate does not answer
-        // or rejects the endpoint secret.
+        // or rejects the service secret.
         if (
           error instanceof CreatorRequestError &&
           error.kind === 'http_status' &&
           (error.status === 401 || error.status === 403)
         )
-          throw new CreatorEndpointSecretRejectedError();
+          throw new CreatorServiceSecretRejectedError();
         throw new CreatorEndpointUnreachableError();
       }
       const id = await store.saveCreatorEndpoint({
@@ -518,14 +518,14 @@ export function createCreatorEndpointUseCases({
         actorId: input.actorId,
         ...(input.connectionId ? { connectionId: input.connectionId } : {}),
         endpointUrl: input.endpointUrl,
-        ...(generated ? { endpointSecret } : {}),
+        ...(generated ? { serviceSecret } : {}),
       });
       if (!id) throw new CreatorEndpointNotFoundError();
-      return generated ? { id, endpointSecret } : { id };
+      return generated ? { id, serviceSecret } : { id };
     },
 
     /**
-     * Generate a new endpoint secret for a stored endpoint and keep the stored
+     * Generate a new service secret for a stored endpoint and keep the stored
      * URL. The old secret stops being sent at once; the new one is returned
      * once. No probe runs because the stored endpoint is already reachable.
      */
@@ -534,17 +534,17 @@ export function createCreatorEndpointUseCases({
       projectId: string;
       connectionId: string;
       actorId: string;
-    }): Promise<{ id: string; endpointSecret: string }> {
-      const endpointSecret = newSecret();
-      const id = await store.regenerateCreatorEndpointSecret({
+    }): Promise<{ id: string; serviceSecret: string }> {
+      const serviceSecret = newSecret();
+      const id = await store.regenerateCreatorServiceSecret({
         creatorId: input.creatorId,
         projectId: input.projectId,
         connectionId: input.connectionId,
         actorId: input.actorId,
-        endpointSecret,
+        serviceSecret,
       });
       if (!id) throw new CreatorEndpointNotFoundError();
-      return { id, endpointSecret };
+      return { id, serviceSecret };
     },
 
     /**
@@ -565,7 +565,7 @@ export function createCreatorEndpointUseCases({
 
     /**
      * Test every platform call this project makes: availability with the
-     * stored endpoint secret and active mode context, plus each configured
+     * stored service secret and active mode context, plus each configured
      * Provider checkout URL. Every answer is reported as a plain check.
      */
     async test(input: {
@@ -585,7 +585,7 @@ export function createCreatorEndpointUseCases({
       const checkoutTargets = context.checkoutUrls ?? [];
       const outcome = await creator.testEndpoint({
         endpointUrl: stored.endpointUrl,
-        bearerToken: stored.endpointSecret,
+        bearerToken: stored.serviceSecret,
         ...requestContext(context),
         checkoutUrls: checkoutTargets.map((target) => target.url),
         runId: input.runId,

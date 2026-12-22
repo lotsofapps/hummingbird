@@ -89,8 +89,8 @@ describe('console loading states', () => {
       true,
     ],
     [
-      { place: 'setup', view: 'server-keys' },
-      'Back · Setup / Server keys',
+      { place: 'setup', view: 'api-tokens' },
+      'Back · Setup / API tokens',
       '/setup',
       true,
     ],
