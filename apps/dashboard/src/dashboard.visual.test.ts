@@ -2773,9 +2773,7 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page
-          .getByLabel('Display name', { exact: true })
-          .fill('Demo service');
+        await page.getByLabel('Name', { exact: true }).fill('Demo service');
         const productRefField = page.getByLabel('Product reference', {
           exact: true,
         });
@@ -2840,6 +2838,12 @@ describe('dashboard visual', () => {
             slug: 'demo-service',
             service_id: 'service_1',
           });
+        const firstWrite = written.find(
+          (entry) => entry.path === '/v1/items' && entry.method === 'POST',
+        )?.body as {
+          display_metadata?: { name?: string };
+        };
+        expect(firstWrite.display_metadata).not.toHaveProperty('name');
         await expect
           .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
           .toBe('/offers/item_new');
@@ -2897,9 +2901,7 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page
-          .getByLabel('Display name', { exact: true })
-          .fill('Demo service');
+        await page.getByLabel('Name', { exact: true }).fill('Demo service');
         await page
           .getByLabel('Product reference', { exact: true })
           .fill('prod_demo_new');
@@ -2999,9 +3001,7 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page
-          .getByLabel('Display name', { exact: true })
-          .fill('Kept offer');
+        await page.getByLabel('Name', { exact: true }).fill('Kept offer');
         await page
           .getByLabel('Description', { exact: true })
           .fill('Kept description');
@@ -3035,7 +3035,7 @@ describe('dashboard visual', () => {
           .toBe('service_new');
         expect(new URL(page.url()).pathname).toBe('/offers');
         expect(
-          await page.getByLabel('Display name', { exact: true }).inputValue(),
+          await page.getByLabel('Name', { exact: true }).inputValue(),
         ).toBe('Kept offer');
         expect(
           await page.getByLabel('Description', { exact: true }).inputValue(),
@@ -3102,7 +3102,6 @@ describe('dashboard visual', () => {
               product_ref: 'prod_kept',
               service_id: 'service_new',
               display_metadata: {
-                name: 'Kept offer',
                 description: 'Kept description',
               },
             },
@@ -3165,6 +3164,9 @@ describe('dashboard visual', () => {
         await visible(editSheet, 'edit sheet');
         await editSheet
           .getByRole('textbox', { name: 'Name', exact: true })
+          .fill('kept-offer');
+        await editSheet
+          .getByRole('textbox', { name: 'Display name', exact: true })
           .fill('Kept name');
         await editSheet
           .getByLabel('Description', { exact: true })
@@ -3198,6 +3200,11 @@ describe('dashboard visual', () => {
           await editSheet
             .getByRole('textbox', { name: 'Name', exact: true })
             .inputValue(),
+        ).toBe('kept-offer');
+        expect(
+          await editSheet
+            .getByRole('textbox', { name: 'Display name', exact: true })
+            .inputValue(),
         ).toBe('Kept name');
         expect(
           await editSheet
@@ -3217,6 +3224,7 @@ describe('dashboard visual', () => {
           )
           .toMatchObject({
             project_id: project.id,
+            slug: 'kept-offer',
             service_id: 'service_new',
             display_metadata: {
               name: 'Kept name',
@@ -3317,9 +3325,7 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page
-          .getByLabel('Display name', { exact: true })
-          .fill('Endpoint offer');
+        await page.getByLabel('Name', { exact: true }).fill('Endpoint offer');
         await page
           .getByLabel('Description', { exact: true })
           .fill('Kept description');
@@ -3366,7 +3372,7 @@ describe('dashboard visual', () => {
         );
         expect(new URL(page.url()).pathname).toBe('/offers');
         expect(
-          await page.getByLabel('Display name', { exact: true }).inputValue(),
+          await page.getByLabel('Name', { exact: true }).inputValue(),
         ).toBe('Endpoint offer');
         expect(
           await page.getByLabel('Description', { exact: true }).inputValue(),
@@ -3421,7 +3427,6 @@ describe('dashboard visual', () => {
             product_ref: 'prod_endpoint',
             service_id: 'service_new',
             display_metadata: {
-              name: 'Endpoint offer',
               description: 'Kept description',
             },
           });
@@ -3566,7 +3571,7 @@ describe('dashboard visual', () => {
         expect(await editProductRef.inputValue()).toBe('prod_demo_1');
         expect(await sheet.locator('.help-mark').count()).toBe(0);
         expect(await sheet.locator('.help-text').count()).toBe(0);
-        expect(await sheet.locator('button.quiet-help').count()).toBe(10);
+        expect(await sheet.locator('button.quiet-help').count()).toBe(11);
         const layoutHelp = sheet.getByRole('button', { name: 'About Layout' });
         expect(await layoutHelp.getAttribute('aria-expanded')).toBe('false');
         await layoutHelp.click();
@@ -3616,7 +3621,96 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'repoints an item from the editor through a confirmed plan version change',
+    'edits the offer name slug and shows the slug when display name is blank',
+    { timeout: 120_000 },
+    async () => {
+      let currentItem: unknown = item;
+      const renamed = {
+        ...item,
+        slug: 'renamed-offer',
+        service_id: service.id,
+        service_name: service.name,
+        service_url: service.service_url,
+        display_metadata: {
+          description: item.display_metadata.description,
+          image_url: item.display_metadata.image_url,
+        },
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          written,
+          bodies: { '/v1/items': () => [currentItem] },
+          replies: {
+            '/v1/items/item_1': { status: 200, body: renamed },
+          },
+        },
+      );
+      page.on('request', (request) => {
+        if (
+          request.method() === 'PATCH' &&
+          new URL(request.url()).pathname === '/v1/items/item_1'
+        ) {
+          currentItem = renamed;
+        }
+      });
+      try {
+        await page.getByRole('link', { name: 'Edit' }).click();
+        const sheet = page.locator('.sheet.wide');
+        await visible(sheet, 'edit sheet');
+        const nameField = sheet.getByRole('textbox', {
+          name: 'Name',
+          exact: true,
+        });
+        const displayField = sheet.getByRole('textbox', {
+          name: 'Display name',
+          exact: true,
+        });
+        expect(await nameField.inputValue()).toBe('demo-item');
+        expect(await displayField.inputValue()).toBe('Demo item');
+        await nameField.fill('renamed-offer');
+        await displayField.fill('');
+        await sheet
+          .getByLabel('Service', { exact: true })
+          .selectOption(service.id);
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        await expect
+          .poll(() => written.at(-1)?.body, { timeout: 15_000 })
+          .toMatchObject({
+            slug: 'renamed-offer',
+            service_id: service.id,
+            display_metadata: {
+              description: item.display_metadata.description,
+              image_url: item.display_metadata.image_url,
+            },
+          });
+        const body = written.at(-1)?.body as {
+          display_metadata: Record<string, unknown>;
+        };
+        expect(body.display_metadata).not.toHaveProperty('name');
+        await sheet.waitFor({ state: 'detached' });
+        await expect
+          .poll(() => page.locator('.o-name').textContent(), {
+            timeout: 15_000,
+          })
+          .toBe('renamed-offer');
+        const savedDisplay = page.locator('.kv .v', {
+          hasText: 'saved on this offer',
+        });
+        expect(await savedDisplay.textContent()).toContain('renamed-offer');
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
+    'keeps one option for the current plan using the offer version',
     { timeout: 120_000 },
     async () => {
       const starterOlder = {
@@ -3645,9 +3739,17 @@ describe('dashboard visual', () => {
           written,
           overrides: {
             '/v1/plans': [starterCurrent, starterOlder],
+            '/v1/items?project_id=project_1': [
+              {
+                ...item,
+                plan_version_id: starterOlder.id,
+              },
+            ],
+          },
+          replies: {
             '/v1/items/item_1': {
-              ...item,
-              plan_version_id: starterCurrent.id,
+              status: 200,
+              body: { ...item, plan_version_id: starterOlder.id },
             },
           },
         },
@@ -3661,16 +3763,9 @@ describe('dashboard visual', () => {
           .selectOption(service.id);
         const planSelect = sheet.getByLabel('Plan', { exact: true });
         expect(await planSelect.inputValue()).toBe('plan_version_1');
-        expect(
-          await planSelect
-            .locator('optgroup')
-            .evaluateAll((groups) =>
-              groups.map((group) => group.getAttribute('label')),
-            ),
-        ).toEqual(['Starter']);
+        expect(await planSelect.locator('optgroup').count()).toBe(0);
         expect(await planSelect.locator('option').allTextContents()).toEqual([
-          'v2 · 35.00 USD · 250 requests · current',
-          'v1 · 20.00 USD · 100 requests',
+          'Starter v1 · 20.00 USD · 100 requests',
         ]);
         const planHelp = sheet.getByRole('button', { name: 'About Plan' });
         expect(await planHelp.getAttribute('aria-expanded')).toBe('false');
@@ -3688,33 +3783,18 @@ describe('dashboard visual', () => {
         );
         await page.keyboard.press('Escape');
         await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
-        await planSelect.selectOption('plan_version_2');
         await sheet.getByRole('button', { name: 'Save' }).click();
-        const confirm = sheet.locator('.confirm');
-        await visible(confirm, 'plan change confirm');
-        const confirmText = (await confirm.innerText()).toLowerCase();
-        expect(confirmText).toContain('confirm plan change');
-        expect(confirmText).toContain('20.00 usd -> 35.00 usd');
-        expect(confirmText).toContain('100 -> 250');
-        expect(confirmText).toContain('open checkouts keep their price');
-        expect(written).toEqual([]);
-        await confirm.getByRole('button', { name: 'Cancel' }).click();
-        await confirm.waitFor({ state: 'detached' });
-        expect(await planSelect.inputValue()).toBe('plan_version_2');
-        await sheet.getByRole('button', { name: 'Save' }).click();
-        await visible(sheet.locator('.confirm'), 'plan change confirm again');
-        await sheet
-          .getByRole('button', { name: 'Confirm plan change' })
-          .click();
         await expect.poll(() => written.length, { timeout: 15_000 }).toBe(1);
         expect(written[0]).toMatchObject({
           path: '/v1/items/item_1',
           method: 'PATCH',
           body: {
             project_id: project.id,
-            plan_version_id: 'plan_version_2',
+            slug: 'demo-item',
+            service_id: service.id,
           },
         });
+        expect(written[0]!.body).not.toHaveProperty('plan_version_id');
         expect(failures).toEqual([]);
       } finally {
         await page.context().close();
@@ -3778,9 +3858,17 @@ describe('dashboard visual', () => {
           written,
           overrides: {
             '/v1/plans': [starterV1, growthV1, starterV3, growthV2, starterV2],
+            '/v1/items?project_id=project_1': [
+              {
+                ...item,
+                plan_version_id: growthV1.id,
+              },
+            ],
+          },
+          replies: {
             '/v1/items/item_1': {
-              ...item,
-              plan_version_id: growthV1.id,
+              status: 200,
+              body: { ...item, plan_version_id: 'plan_version_3' },
             },
           },
         },
@@ -3793,30 +3881,29 @@ describe('dashboard visual', () => {
           .getByLabel('Service', { exact: true })
           .selectOption(service.id);
         const planSelect = sheet.getByLabel('Plan', { exact: true });
-        expect(await planSelect.inputValue()).toBe('plan_version_1');
-        expect(
-          await planSelect
-            .locator('optgroup')
-            .evaluateAll((groups) =>
-              groups.map((group) => group.getAttribute('label')),
-            ),
-        ).toEqual(['Growth', 'Starter']);
+        expect(await planSelect.inputValue()).toBe('growth_version_1');
+        expect(await planSelect.locator('optgroup').count()).toBe(0);
         expect(await planSelect.locator('option').allTextContents()).toEqual([
-          'v2 · 50.00 USD · 500 requests · current',
-          'v1 · 40.00 USD · 400 requests',
-          'v3 · 35.00 USD · 250 requests · current',
-          'v2 · 30.00 USD · 200 requests',
-          'v1 · 20.00 USD · 100 requests',
+          'Growth v1 · 40.00 USD · 400 requests',
+          'Starter v3 · 35.00 USD · 250 requests · current',
         ]);
-        await planSelect.selectOption('growth_version_1');
+        await planSelect.selectOption('plan_version_3');
         await sheet.getByRole('button', { name: 'Save' }).click();
         const confirm = sheet.locator('.confirm');
         await visible(confirm, 'plan switch confirm');
         const confirmText = (await confirm.innerText()).toLowerCase();
-        expect(confirmText).toContain('change to growth v1');
-        expect(confirmText).toContain('20.00 usd -> 40.00 usd');
-        expect(confirmText).toContain('100 -> 400');
-        await sheet
+        expect(confirmText).toContain('change to starter v3');
+        expect(confirmText).toContain('40.00 usd -> 35.00 usd');
+        expect(confirmText).toContain('400 -> 250');
+        expect(confirmText).toContain('open checkouts keep their price');
+        expect(written).toEqual([]);
+        await confirm.getByRole('button', { name: 'Cancel' }).click();
+        await confirm.waitFor({ state: 'detached' });
+        expect(await planSelect.inputValue()).toBe('plan_version_3');
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        const confirmAgain = sheet.locator('.confirm');
+        await visible(confirmAgain, 'plan switch confirm again');
+        await confirmAgain
           .getByRole('button', { name: 'Confirm plan change' })
           .click();
         await expect
@@ -3826,7 +3913,7 @@ describe('dashboard visual', () => {
             method: 'PATCH',
             body: {
               project_id: project.id,
-              plan_version_id: 'growth_version_1',
+              plan_version_id: 'plan_version_3',
             },
           });
         expect(written).toHaveLength(1);
@@ -3870,9 +3957,7 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        await page
-          .getByLabel('Display name', { exact: true })
-          .fill('Demo item');
+        await page.getByLabel('Name', { exact: true }).fill('Demo item');
         await page
           .getByLabel('Product reference', { exact: true })
           .fill('prod_demo_new');
@@ -9486,6 +9571,8 @@ describe('dashboard visual', () => {
             background: style.backgroundColor,
             border: style.borderTopWidth,
             raised: markRect.top < button.top,
+            markCenter: markRect.top + markRect.height / 2,
+            buttonCenter: button.top + button.height / 2,
             hitWidth: after.width,
             hitTop: after.top,
           };
@@ -9493,7 +9580,10 @@ describe('dashboard visual', () => {
         expect(closed.color).toBe('rgb(242, 107, 33)');
         expect(closed.background).toBe('rgba(0, 0, 0, 0)');
         expect(closed.border).toBe('0px');
-        expect(closed.raised).toBe(true);
+        expect(closed.raised).toBe(false);
+        expect(
+          Math.abs(closed.markCenter - closed.buttonCenter),
+        ).toBeLessThanOrEqual(2);
         expect(closed.hitWidth).toBe('44px');
         expect(closed.hitTop).toBe('0px');
 
@@ -9663,16 +9753,19 @@ describe('dashboard visual', () => {
           const mark = node.querySelector('.quiet-help-mark')!;
           const field = node.closest('.field')!;
           const span = node.parentElement!;
+          const label = span.querySelector('label')!;
           const input = field.querySelector('input')!;
           const button = node.getBoundingClientRect();
           const markRect = mark.getBoundingClientRect();
+          const labelRect = label.getBoundingClientRect();
           const spanRect = span.getBoundingClientRect();
           const inputRect = input.getBoundingClientRect();
           const after = getComputedStyle(node, '::after');
           return {
             button,
             markTop: markRect.top,
-            buttonTop: button.top,
+            markCenter: markRect.top + markRect.height / 2,
+            labelCenter: labelRect.top + labelRect.height / 2,
             buttonHeight: button.height,
             hitWidth: after.width,
             hitHeight: after.height,
@@ -9680,7 +9773,12 @@ describe('dashboard visual', () => {
             gap: inputRect.top - spanRect.bottom,
           };
         });
-        expect(geometry.markTop).toBeLessThan(geometry.buttonTop);
+        expect(geometry.markTop).toBeGreaterThanOrEqual(
+          geometry.button.top - 1,
+        );
+        expect(
+          Math.abs(geometry.markCenter - geometry.labelCenter),
+        ).toBeLessThanOrEqual(2);
         expect(parseFloat(geometry.hitWidth)).toBe(44);
         expect(parseFloat(geometry.hitHeight)).toBeLessThanOrEqual(
           geometry.buttonHeight + 0.5,
@@ -9764,15 +9862,23 @@ describe('dashboard visual', () => {
 
         const pathGeom = await pathHelp.evaluate((node) => {
           const mark = node.querySelector('.quiet-help-mark')!;
+          const label = node.parentElement!.querySelector('label')!;
           const button = node.getBoundingClientRect();
+          const markRect = mark.getBoundingClientRect();
+          const labelRect = label.getBoundingClientRect();
           return {
-            raised: mark.getBoundingClientRect().top < button.top,
+            raised: markRect.top < button.top,
+            markCenter: markRect.top + markRect.height / 2,
+            labelCenter: labelRect.top + labelRect.height / 2,
             hitWidth: getComputedStyle(node, '::after').width,
             hitHeight: parseFloat(getComputedStyle(node, '::after').height),
             buttonHeight: button.height,
           };
         });
-        expect(pathGeom.raised).toBe(true);
+        expect(pathGeom.raised).toBe(false);
+        expect(
+          Math.abs(pathGeom.markCenter - pathGeom.labelCenter),
+        ).toBeLessThanOrEqual(2);
         expect(parseFloat(pathGeom.hitWidth)).toBe(44);
         expect(pathGeom.hitHeight).toBeLessThanOrEqual(
           pathGeom.buttonHeight + 0.5,
@@ -9800,11 +9906,14 @@ describe('dashboard visual', () => {
         await visible(editSheet, 'edit sheet');
         expect(await editSheet.locator('.help-mark').count()).toBe(0);
         expect(await editSheet.locator('.help-text').count()).toBe(0);
-        expect(await editSheet.locator('button.quiet-help').count()).toBe(10);
+        expect(await editSheet.locator('button.quiet-help').count()).toBe(11);
+        const nameHint =
+          'the offer title in the console and part of the link. use lowercase letters, digits, and hyphens.';
+        const displayHint =
+          'optional. the buyer sees this name on the offer page. leave blank to show the name.';
         const editText = await editSheet.innerText();
-        expect(editText).not.toContain(
-          'the buyer sees this name on the offer page.',
-        );
+        expect(editText).not.toContain(nameHint);
+        expect(editText).not.toContain(displayHint);
         expect(editText).not.toContain('A square image shown beside the name.');
         expect(editText).not.toContain(
           'Up to 5 more images for the offer page.',
@@ -9821,9 +9930,21 @@ describe('dashboard visual', () => {
           exact: true,
         });
         await visible(namePop, 'edit Name popover');
-        expect(await text(namePop)).toContain(
-          'the buyer sees this name on the offer page.',
-        );
+        expect(await text(namePop)).toContain(nameHint);
+
+        const displayHelp = editSheet.getByRole('button', {
+          name: 'About Display name',
+          exact: true,
+        });
+        await displayHelp.click();
+        expect(await page.locator('.qhelp-pop').count()).toBe(1);
+        expect(await namePop.count()).toBe(0);
+        const displayPop = page.getByRole('dialog', {
+          name: 'Display name',
+          exact: true,
+        });
+        await visible(displayPop, 'edit Display name popover');
+        expect(await text(displayPop)).toContain(displayHint);
 
         await editSheet
           .getByRole('button', { name: 'About Layout', exact: true })
@@ -9913,21 +10034,21 @@ describe('dashboard visual', () => {
           page.getByRole('heading', { level: 3, name: 'Service' }),
           'service step',
         );
-        expect(await wizard.locator('button.quiet-help').count()).toBe(5);
+        expect(await wizard.locator('button.quiet-help').count()).toBe(6);
         expect(await wizard.locator('.help-mark').count()).toBe(0);
         expect(await wizard.locator('.help-text').count()).toBe(0);
-        const displayHelp = wizard.getByRole('button', {
+        const wizardDisplayHelp = wizard.getByRole('button', {
           name: 'About Display name',
           exact: true,
         });
-        await displayHelp.click();
-        const displayPop = page.getByRole('dialog', {
+        await wizardDisplayHelp.click();
+        const wizardDisplayPop = page.getByRole('dialog', {
           name: 'Display name',
           exact: true,
         });
-        await visible(displayPop, 'wizard Display name popover');
-        expect(await text(displayPop)).toContain(
-          'the buyer sees this name on the offer page.',
+        await visible(wizardDisplayPop, 'wizard Display name popover');
+        expect(await text(wizardDisplayPop)).toContain(
+          'optional. the buyer sees this name on the offer page. leave blank to show the name.',
         );
         await page.keyboard.press('Escape');
         await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);

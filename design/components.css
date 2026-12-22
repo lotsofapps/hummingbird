@@ -1418,7 +1418,7 @@ a.f-who[aria-current]:hover { background: var(--hb-orange-2); }
 .trail.offer-trail a, .trail.offer-trail .now { white-space: nowrap; }
 .trail a { text-underline-offset: 3px; }
 
-/* quiet ? explanations: raised orange mark, 44px tap area, paper popover (as shipped) */
+/* quiet ? explanations: orange mark on the label line, 44px tap area, paper popover (as shipped) */
 .frame button.quiet-help {
   position: relative; display: inline-block; height: 1.45em; min-height: 0;
   line-height: 1.45em; vertical-align: top; margin: 0 0 0 3px; padding: 0;
@@ -1430,7 +1430,7 @@ a.f-who[aria-current]:hover { background: var(--hb-orange-2); }
 .quiet-help-mark {
   display: inline-block; padding: 1px 3px; margin: -1px -3px;
   color: var(--hb-orange); background: transparent; font: inherit; line-height: 1;
-  letter-spacing: 0; text-transform: none; transform: translateY(-0.34em);
+  letter-spacing: 0; text-transform: none;
 }
 .deck .quiet-help-mark, .pane .quiet-help-mark { color: var(--hb-orange-2); }
 .frame button.quiet-help:hover .quiet-help-mark,

@@ -518,6 +518,12 @@ function planView(plan: PlanRecord): PlanView {
   };
 }
 
+function offerName(metadata: { name?: string }, slug: string): string {
+  return metadata.name && metadata.name.trim().length > 0
+    ? metadata.name
+    : slug;
+}
+
 function itemView(
   item: ItemRecord,
   onSale: OnSaleView = { on_sale: true },
@@ -1407,12 +1413,12 @@ export function createOfferUseCases({
           throw new CommerceError('conflict', 'The offer is archived.');
       }
       const at = now();
+      const nextSlug = rawChanges.slug ?? existing?.slug ?? '';
       const changes: ItemChanges = {
         ...rawChanges,
         ...(rawChanges.product_ref !== undefined
           ? {
-              product_ref:
-                rawChanges.product_ref.trim() || (existing?.slug ?? ''),
+              product_ref: rawChanges.product_ref.trim() || nextSlug,
             }
           : {}),
       };
@@ -1606,7 +1612,7 @@ export function createOfferUseCases({
         : { on_sale: true as const };
       return {
         slug: item.slug,
-        name: item.displayMetadata.name,
+        name: offerName(item.displayMetadata, item.slug),
         description: item.displayMetadata.description,
         image_url: item.displayMetadata.image_url,
         presentation: item.presentation,

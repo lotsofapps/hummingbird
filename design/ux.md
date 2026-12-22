@@ -1,4 +1,4 @@
-<!-- design:locked:fc853ee 2026-12-22 -->
+<!-- design:locked:adbb49b 2026-12-23 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -6,7 +6,9 @@ Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function m
 verified-email creator accounts (owner decision 2026-12-10), the SDK section of the
 Your service guide (owner decision 2026-12-12) and the flat header band (owner decision
 2026-12-12). Re-locked 2026-12-22 to split Setup / Project and Setup / Your service into an
-index and topic pages, like Account. The owner approved the three
+index and topic pages, like Account. Re-locked 2026-12-22 to make the offer Name
+the editable slug with an optional Display name, list one option per plan in the
+offer editor, and put every quiet `?` on the label line. The owner approved the three
 places, the login landing, the sale pane and its actions and Plans under Offers.
 Every console page here is drawn in this folder (open `index.html`). The earlier one-page
 mocks were retired and removed; git history holds them.
@@ -136,7 +138,11 @@ A new creator sees:
 - A short index: one row per offer with name, `$12.00 · 500 credits · valid 30 days`, and one
   state word (`live`, `draft`). `New offer` and `Plans` sit under the list.
 - An offer page holds its whole offer: name and state, the price, quota and validity, the
-  plan it reads, the endpoint and display facts. It opens with the
+  plan it reads, the endpoint and display facts. The offer title, list row and link text
+  are the item slug (Name); the edit sheet edits Name as the slug, unique in the project,
+  and offers an optional Display name whose hint says a blank value shows Name to buyers.
+  Console lists, confirm dialogs, Sales and the buyer page show the Display name when set
+  and the slug when blank. It opens with the
   trail `← Back · Offers / xA568`; `Back` steps through history and is disabled on a first
   page.
 - The buy link (`hmb.sh/xA568`) with `Copy` is the one live pane on the page: one link for
@@ -157,8 +163,11 @@ A new creator sees:
   issued code is shown once with `Copy` and states the payment code it is bound to.
 - **Plans** is its own page under Offers, one row per plan with its live version, live price
   and the count of offers that use it.
-  - A plan has one active version. Every offer points to one plan version, and the offer editor
-    can move it to any version of any plan in the project.
+  - A plan has one active version. Every offer points to one plan version. The offer editor
+    shows one option per plan in the project: the offer's own version for its current plan,
+    so an older pinned version stays selected, and the plan's current version for every other
+    plan; the chosen option shows that version's price and quota, and the confirm flow stays
+    when the chosen version differs from the offer's version.
   - A project may name one HTTPS checkout page in Setup → Project. Every offer in the
     project uses it; when it is not set, the platform purchase page is used.
   - Adding a version or rolling back moves every offer using the plan.
@@ -502,7 +511,9 @@ A new creator sees:
   orange `?` on the text it explains. NOTICE, status, errors, and archive and
   consequence warnings stay visible. The two Account helper sentences stay
   visible on their topic pages. The one interaction rule for every quiet
-  `?`, desktop and mobile, is in [`explanations.md`](explanations.md). On the
+  `?`, desktop and mobile, is in [`explanations.md`](explanations.md). The `?` sits on the same line as its
+label text, not raised, with its 44 px tap area inside the label row and not
+covering inputs, buttons or links; row height does not change. On the
   Project and Your service topic pages the `?` sits on: Name, Buyer-facing name;
   Payment paths, the mode heading, Provider checkout, Direct sale, Checkout URL;
   Lists and each list label; Creator endpoint URL, Service secret, Name, Path;
@@ -608,6 +619,10 @@ A new creator sees:
   the server icon. Adds the quiet `?` marks, the option list editor, the path row and preview,
   the error and done notes, and text-action buttons to `components.css`, and nine kit pages
   (`<!-- design:locked:87ad93b 2026-12-22 -->`).
+- Re-locked again on 2026-12-22 to make the offer Name the editable slug with an optional
+  Display name defaulting to the slug, show one option per plan in the offer editor using
+  the offer's own version for its current plan, and place quiet `?` marks on the label line
+  (`<!-- design:locked:60f08a4 2026-12-22 -->`).
 - Re-locked again on 2026-12-22 to name the two credentials API token and Service secret:
   Setup → API tokens lives at `/setup/api-tokens`, the issue sheet and show-once panes show
   `hummingbird_api_token` and `hummingbird_service_secret` with `Copy env line`, and the help

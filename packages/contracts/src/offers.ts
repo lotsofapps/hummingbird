@@ -82,8 +82,10 @@ export const renamePlanRequest = z.object({
   name: z.string(),
 });
 
+const itemSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/);
+
 const displayMetadata = z.object({
-  name: z.string().min(1).max(200),
+  name: z.string().max(200).optional(),
   description: z.string().max(4000),
   image_url: z.string().url().max(2000),
 });
@@ -139,7 +141,7 @@ export function presentationView(value: unknown): ItemPresentation {
 
 export const createItemRequest = z.object({
   project_id: projectId,
-  slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/),
+  slug: itemSlug,
   plan_version_id: z.string().uuid(),
   product_ref: z.string().trim().max(255).optional(),
   service_id: z.string().uuid(),
@@ -165,6 +167,7 @@ export const createOfferRequest = z.object({
 
 export const updateItemRequest = z.object({
   project_id: projectId,
+  slug: itemSlug.optional(),
   plan_version_id: z.string().uuid().optional(),
   product_ref: z.string().trim().max(255).optional(),
   service_id: z.string().uuid().optional(),
@@ -354,7 +357,7 @@ export type ItemView = {
   service_url: string | null;
   creator_connection_id: string | null;
   display_metadata: {
-    name: string;
+    name?: string;
     description: string;
     image_url: string;
   };

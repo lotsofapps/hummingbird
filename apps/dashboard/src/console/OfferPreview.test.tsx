@@ -67,4 +67,23 @@ describe('offer preview', () => {
     expect(html).toContain('Starter draft');
     expect(html).toContain('Willow Labs');
   });
+
+  it('uses the slug when the display name is missing or blank', () => {
+    for (const name of [undefined, '   ']) {
+      const display_metadata: ItemView['display_metadata'] = {
+        ...draft.display_metadata,
+      };
+      if (name === undefined) delete display_metadata.name;
+      else display_metadata.name = name;
+      const html = renderToStaticMarkup(
+        <OfferPreview
+          item={{ ...draft, display_metadata }}
+          plan={plan}
+          sellerName="Willow Labs"
+        />,
+      );
+      expect(html).toContain('item-one');
+      expect(html).not.toContain('undefined');
+    }
+  });
 });

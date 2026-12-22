@@ -18,7 +18,13 @@ import type {
 } from '@hummingbird/contracts';
 import { ordersInView } from './consoleView';
 import { api } from '../api';
-import { buyLink, formatMoney, majorToMinor, shortId } from '../format';
+import {
+  buyLink,
+  formatMoney,
+  majorToMinor,
+  offerName,
+  shortId,
+} from '../format';
 import { useRemote } from '../useRemote';
 import {
   BackTrail,
@@ -218,7 +224,7 @@ function MintSheet({
             >
               {items.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.slug} · {item.display_metadata.name}
+                  {item.slug} · {offerName(item.display_metadata, item.slug)}
                 </option>
               ))}
             </select>

@@ -59,6 +59,17 @@ type OrderRow = {
   created_at: Date;
 };
 
+function orderDisplayMetadata(
+  metadata: OrderRow['display_metadata'],
+  slug: string,
+): OrderRow['display_metadata'] {
+  const name =
+    typeof metadata?.name === 'string' && metadata.name.trim().length > 0
+      ? metadata.name
+      : slug;
+  return { ...metadata, name };
+}
+
 function orderRecord(row: OrderRow): OrderRecord {
   return {
     id: row.id,
@@ -77,7 +88,7 @@ function orderRecord(row: OrderRow): OrderRecord {
     quotaUnit: row.quota_unit,
     validitySeconds: Number(row.validity_seconds),
     productRef: row.product_ref,
-    displayMetadata: row.display_metadata,
+    displayMetadata: orderDisplayMetadata(row.display_metadata, row.slug),
     source: row.source,
     mode: row.mode,
     paymentCode: row.payment_code,

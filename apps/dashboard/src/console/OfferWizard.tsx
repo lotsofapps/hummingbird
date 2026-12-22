@@ -77,6 +77,7 @@ export function OfferWizard({
   const [validity, setValidity] = useState(
     String(options.validity_presets[0] ?? 2_592_000),
   );
+  const [offerName, setOfferName] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState(
@@ -90,7 +91,7 @@ export function OfferWizard({
   const [setupOpen, setSetupOpen] = useState(false);
 
   const service = services.find((entry) => entry.id === serviceId);
-  const offerSlug = uniqueSlug(slugify(displayName), items);
+  const offerSlug = uniqueSlug(slugify(offerName), items);
   const selectedPlan = livePlans.find((plan) => plan.name === planName);
 
   function next(event: FormEvent) {
@@ -111,7 +112,7 @@ export function OfferWizard({
       return;
     }
     if (step === 2) {
-      if (!displayName.trim()) return setInline('Name the offer.');
+      if (!offerName.trim()) return setInline('Name the offer.');
       if (!service) return setInline('Choose a service.');
       setStep(3);
       return;
@@ -130,7 +131,7 @@ export function OfferWizard({
         service_id: service!.id,
         ...(productRef.trim() ? { product_ref: productRef.trim() } : {}),
         display_metadata: {
-          name: displayName.trim(),
+          ...(displayName.trim() ? { name: displayName.trim() } : {}),
           description: description.trim(),
           image_url: imageUrl,
         },
@@ -314,13 +315,23 @@ export function OfferWizard({
               <div className="k">Service</div>
               <div className="v">
                 <Field
+                  label="Name"
+                  hint="The offer title in the console and part of the offer link. Buyers see this name when Display name is blank."
+                >
+                  <input
+                    value={offerName}
+                    onChange={(event) => setOfferName(event.target.value)}
+                    placeholder="Credit lookup"
+                  />
+                </Field>
+                <Field
                   label="Display name"
-                  hint="The buyer sees this name on the offer page."
+                  hint="Optional. The buyer sees this name on the offer page. Leave blank to show the Name."
                 >
                   <input
                     value={displayName}
                     onChange={(event) => setDisplayName(event.target.value)}
-                    placeholder="Credit lookup"
+                    placeholder="Blank shows the Name"
                   />
                 </Field>
                 <Field
@@ -359,7 +370,7 @@ export function OfferWizard({
                     value={productRef}
                     onChange={(event) => setProductRef(event.target.value)}
                     placeholder={
-                      displayName.trim()
+                      offerName.trim()
                         ? `Defaults to ${offerSlug}`
                         : 'Defaults to the offer slug'
                     }
@@ -406,7 +417,7 @@ export function OfferWizard({
               <div className="sect first">
                 <div className="k">Offer</div>
                 <div className="v">
-                  {displayName}{' '}
+                  {offerName.trim()}{' '}
                   <span className="mut">· draft until published</span>
                 </div>
               </div>
@@ -442,7 +453,7 @@ export function OfferWizard({
               <div className="sect">
                 <div className="k">Display</div>
                 <div className="v">
-                  {displayName}
+                  {displayName.trim() || offerSlug}
                   {description ? (
                     <div className="mut">{description}</div>
                   ) : null}
