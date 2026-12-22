@@ -1443,7 +1443,7 @@ a.f-who[aria-current]:hover { background: var(--hb-orange-2); }
 .deck button.quiet-help:focus-visible .quiet-help-mark,
 .pane button.quiet-help:focus-visible .quiet-help-mark { outline-color: var(--hb-cream); }
 .qhelp-pop {
-  position: fixed; z-index: 60; width: min(420px, calc(100vw - 24px));
+  position: fixed; z-index: 60; width: min(420px, calc(100vw - 32px));
   padding: 12px 14px 13px; background: var(--hb-paper); color: var(--hb-ink);
   border: 1px solid var(--hb-ink); border-radius: 0; box-shadow: 4px 4px 0 var(--hb-ink);
   font-family: var(--hb-ui); font-size: 15px; line-height: 1.45; box-sizing: border-box; visibility: hidden;
@@ -1543,8 +1543,7 @@ button.lnk.quiet, button.lnk.quiet:disabled { border-bottom-color: rgba(25, 26, 
 .proj .sect .v .note { margin-top: 6px; padding: 0; border: 0; }
 .proj .sect .v .field .note { margin-top: 0; }
 .proj .note.err { color: var(--hb-rust); font-weight: 600; }
-.proj .acts:has(> .confirmq) { column-gap: 6px; }
-.proj .acts:has(> .confirmq) > button:not(:last-of-type) { margin-right: 16px; }
+.proj .confirmq { margin-right: 6px; font-family: var(--hb-ui); font-size: 15px; color: var(--hb-ink-2); }
 .proj button.lnk.dngr:disabled { color: var(--hb-muted); border-bottom-color: var(--hb-rule); }
 .proj input:focus-visible { outline: 2px solid var(--hb-ink); outline-offset: 2px; }
 .proj .sect .v .pane { margin-top: 10px; max-width: 560px; }
@@ -1572,7 +1571,7 @@ button.lnk.quiet, button.lnk.quiet:disabled { border-bottom-color: rgba(25, 26, 
   .proj .mode-ack input { margin-top: 0; width: 20px; height: 20px; }
   .proj .field input, .proj .opt-row input { min-height: 44px; }
   .field .path-row { flex-wrap: wrap; }
-  .field .path-row .path-base { max-width: 100%; border-right: 1px solid var(--hb-rule); }
+  .field .path-row .path-base { width: 100%; max-width: 100%; border-right: 1px solid var(--hb-rule); }
   .field .path-row input { flex-basis: 100%; }
   .error-note { margin-top: 14px; padding: 12px 14px; }
   .proj .sect .v .error-note { margin-top: 14px; padding: 12px 14px; }

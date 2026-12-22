@@ -272,9 +272,12 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 5. Text actions are `button.lnk` as shipped: Barlow Condensed 600, 15 px inside `.acts`,
    uppercase, letter-spacing .06em, no box, 2 px orange underline, padding `0 0 3px`. Hover
    underline is rust (`--hb-rust-line`). Disabled is muted (`--hb-muted`) with a `--hb-rule`
-   underline and `cursor: not-allowed`. A destructive action (`Remove`, `Archive project`,
-   `Regenerate`) is ink with a rust underline; inside `.danger` the first action is rust and
-   the quiet cancel is `rgba(25,26,27,.45)`.
+   underline and `cursor: not-allowed`. A destructive action is ink with a rust underline: the
+   Endpoint row Remove, the Services row Remove, Archive project, Unarchive project,
+   Regenerate, and every confirm button in rule 13; inside `.danger` the first action is rust
+   and the quiet cancel is `rgba(25,26,27,.45)`. The offer options editor row Remove is not
+   destructive: it is a plain `button.lnk` with the orange underline, like the Add actions,
+   because it only edits the draft list until Save offer options.
 6. A quiet action or hint (`.quiet` inside `.acts` or `.listacts`) is Barlow 400 at 14 px,
    `--hb-muted`, mixed case, letter-spacing 0. It is the `Cancel`, `Keep …` or
    `The project is archived.` text beside the actions.
@@ -292,9 +295,12 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 
 **Confirm in place**
 
-12. A destructive action asks once on its row: a Barlow 15 px sentence (`.confirmq`,
-    `--hb-ink-2`, 6 px right of the buttons) followed by the destructive `button.lnk` and the
-    quiet cancel. The row's read actions are replaced, not added to.
+12. A destructive action asks once on its row. A Barlow 15 px sentence comes first
+    (`.confirmq`, `--hb-ink-2`, margin-right 6 px), then the destructive `button.lnk`, then the
+    quiet cancel. On one line the sentence sits 28 px left of the destructive button (22 px gap
+    plus 6 px margin) and the two buttons are 22 px apart. When the row wraps, the sentence
+    takes the first line and the buttons drop below it, 16 px apart. The row read actions are
+    replaced, not added to.
 13. Confirm texts: `Archive <name>` / `Keep project`; `Unarchive <name>` / `Keep archived`;
     `Remove endpoint` / `Keep endpoint`; `Regenerate secret` / `Keep secret`;
     `Remove service` / `Keep service`.
@@ -352,7 +358,7 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
     box, no border. Hover or open fills orange with ink text; on a deck or pane it is
     `--hb-orange-2`. Focus draws a 2 px ink outline (cream on charcoal) at 2 px offset on the
     mark. The invisible tap area is 44 px wide and the full height of the label row.
-24. The popover `.qhelp-pop` is fixed, `min(420px, 100vw - 24px)` wide, paper, 1 px ink
+24. The popover `.qhelp-pop` is fixed, `min(420px, calc(100vw - 32px))` wide, paper, 1 px ink
     border, square, shadow `4px 4px 0` ink, padding `12px 14px 13px`, Barlow 15 px, line-height
     1.45. Its title is mono 13 px, 600, letter-spacing .12em, uppercase, `--hb-ink-2`, 6 px
     over the body; paragraphs are 8 px apart. A 10 px square arrow points at the `?`; the
