@@ -266,7 +266,8 @@ A new creator sees:
     the confirm the new secret shows in a charcoal pane in the row, never in a sheet, with
     `Copy` (changes to `Copied`) and `Close`. `Used by` lists the offers (`<names> · N
     offers`, or `No offer uses this endpoint yet.`); `Changed` shows the time and `by you`, or
-    `—`.
+    `—`. While the project is archived, `Test` stays available; `Replace`, `Remove` and
+    `Regenerate` are disabled and the rows print `The project is archived.` as a quiet hint.
   - Services (`/services`): each service is a row under the quiet `?` note `Picked by
     offers`: its full URL in bold, its linked offers (`1 linked offer`, `no linked offers`),
     and `Edit` and `Remove`. The Add row holds `Add service` and the visible note `Removal is

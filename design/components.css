@@ -1448,6 +1448,7 @@ a.f-who[aria-current]:hover { background: var(--hb-orange-2); }
   border: 1px solid var(--hb-ink); border-radius: 0; box-shadow: 4px 4px 0 var(--hb-ink);
   font-family: var(--hb-ui); font-size: 15px; line-height: 1.45; box-sizing: border-box; visibility: hidden;
 }
+.qhelp-pop[data-open="true"] { visibility: visible; }
 .qhelp-pop *, .qhelp-pop *::before, .qhelp-pop *::after { box-sizing: border-box; }
 .qhelp-title { margin: 0 0 6px; font-family: var(--hb-mono); font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--hb-ink-2); }
 .qhelp-body p { margin: 0; }
@@ -1482,15 +1483,20 @@ button.lnk:disabled, button.lnk[disabled] { color: var(--hb-muted); border-botto
 button.lnk.dngr, button.lnk.orow-act, button.dngr, button.lnk.quiet.dngr { color: var(--hb-ink); border-bottom-color: var(--hb-rust-line); }
 button.lnk.quiet, button.lnk.quiet:disabled { border-bottom-color: rgba(25, 26, 27, .45); }
 .deck button.lnk { color: var(--hb-on-char); }
-.sect .v .acts button.lnk, .sheet .acts button.lnk, .danger .acts button.lnk, .conn .cacts button.lnk,
+.sect .v .acts button.lnk, .listacts button.lnk, .sheet .acts button.lnk, .danger .acts button.lnk, .conn .cacts button.lnk,
 .sect .v .acts button, .sheet .acts button, .danger .acts button {
   font-family: var(--hb-cond); font-weight: 600; font-size: 15px; letter-spacing: .06em; text-transform: uppercase;
 }
 .danger .acts button.lnk:first-child { border-bottom-color: var(--hb-rust-line); }
-.danger .acts button.lnk:last-child { border-bottom-color: rgba(25, 26, 27, .45); }
+.danger .acts button.lnk.quiet { border-bottom-color: rgba(25, 26, 27, .45); }
 .danger .dhead { letter-spacing: .04em; }
 /* quiet actions and hints (as shipped): UI font, muted, no caps */
-.listacts .quiet, .sect .v .acts .quiet { font-family: var(--hb-ui); font-size: 14px; color: var(--hb-muted); text-transform: none; letter-spacing: 0; }
+.listacts .quiet, .sect .v .acts .quiet, .danger .acts .quiet,
+.sect .v .acts button.lnk.quiet, .danger .acts button.lnk.quiet,
+.listacts button.lnk.quiet, .listacts button.quiet {
+  font-family: var(--hb-ui); font-weight: 400; font-size: 14px;
+  color: var(--hb-muted); text-transform: none; letter-spacing: 0;
+}
 
 /* pane action buttons on charcoal, as shipped (kit base .pane .pacts only styles links) */
 .pane .pacts button {
@@ -1537,15 +1543,17 @@ button.lnk.quiet, button.lnk.quiet:disabled { border-bottom-color: rgba(25, 26, 
 .proj .sect .v .note { margin-top: 6px; padding: 0; border: 0; }
 .proj .sect .v .field .note { margin-top: 0; }
 .proj .note.err { color: var(--hb-rust); font-weight: 600; }
-.proj .confirmq { margin-right: 6px; font-family: var(--hb-ui); font-size: 15px; color: var(--hb-ink-2); }
+.proj .acts:has(> .confirmq) { column-gap: 6px; }
+.proj .acts:has(> .confirmq) > button:not(:last-of-type) { margin-right: 16px; }
 .proj button.lnk.dngr:disabled { color: var(--hb-muted); border-bottom-color: var(--hb-rule); }
 .proj input:focus-visible { outline: 2px solid var(--hb-ink); outline-offset: 2px; }
 .proj .sect .v .pane { margin-top: 10px; max-width: 560px; }
 .proj .sect .v .done-note, .proj .sect .v .error-note { margin-top: 10px; max-width: 560px; }
-.proj .sect .v .path-preview { margin-top: 2px; }
+.proj .sect .v .path-preview { margin-top: 6px; }
 .proj .sect .v .path-preview .mut { font-size: 14px; }
 .proj .olist .orow { grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: baseline; }
 .proj .olist .orow .p { font-family: var(--hb-ui); font-size: 14px; color: var(--hb-muted); text-align: right; }
+.proj .olist .orow .n { font-size: 18px; }
 .proj .sect .v .olist .orow { padding: 12px 0; border-bottom: 1px solid var(--hb-rule-soft); }
 .proj .sect .v .olist .orow:last-child { border-bottom: 0; }
 .proj .sect .v .opt-list { margin-top: 0; border-top: 0; }
@@ -1556,6 +1564,7 @@ button.lnk.quiet, button.lnk.quiet:disabled { border-bottom-color: rgba(25, 26, 
   background-color: var(--hb-paper); border: 1px solid var(--hb-rule); border-radius: 0; padding: 10px 12px;
 }
 .proj .opt-field .acts { margin-top: 6px; }
+.proj .listacts { padding-top: 6px; }
 .proj .listacts .lnk { margin: 0; }
 
 @media (max-width: 760px) {
@@ -1566,4 +1575,5 @@ button.lnk.quiet, button.lnk.quiet:disabled { border-bottom-color: rgba(25, 26, 
   .field .path-row .path-base { max-width: 100%; border-right: 1px solid var(--hb-rule); }
   .field .path-row input { flex-basis: 100%; }
   .error-note { margin-top: 14px; padding: 12px 14px; }
+  .proj .sect .v .error-note { margin-top: 14px; padding: 12px 14px; }
 }

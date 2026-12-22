@@ -8,7 +8,7 @@
 
 Locked with `design-system.md` and `ux.md` on 2026-12-11.
 This folder holds the three locked documents, the approved function map and the parts they
-name, ready to use: tokens, CSS, an icon set, twenty-two page mocks, four documentation pages and a
+name, ready to use: tokens, CSS, an icon set, twenty-one page mocks, four documentation pages and a
 sheet of components. `explanations.md` is the approved quiet-explanation record; the three
 locked documents point at it and carry the lock.
 
