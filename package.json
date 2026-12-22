@@ -12,7 +12,7 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,yaml,yml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,yaml,yml}\"",
     "lint": "eslint . --max-warnings 0",
-    "test": "pnpm -r --if-present test",
+    "test": "pnpm -r --if-present --no-bail test",
     "test:integration": "pnpm --filter @hummingbird/db test:integration && pnpm --filter @hummingbird/creator-api test:integration && pnpm --filter @hummingbird/fake-buyer test:integration",
     "typecheck": "pnpm -r --if-present typecheck",
     "deadcode": "DATABASE_URL=postgresql://knip:knip@127.0.0.1:1/knip knip --no-progress",
