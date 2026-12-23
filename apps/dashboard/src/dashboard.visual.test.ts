@@ -3913,6 +3913,63 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'shows an offer rename refusal from the API in the edit sheet save alert',
+    { timeout: 120_000 },
+    async () => {
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const reason = 'an item with this name already exists in this project';
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          written,
+          replies: {
+            '/v1/items/item_1': {
+              status: 409,
+              body: {
+                code: 'conflict',
+                message: reason,
+                request_id: 'req-edit-1',
+              },
+            },
+          },
+        },
+      );
+      try {
+        await page.getByRole('link', { name: 'Edit' }).click();
+        const sheet = page.locator('.sheet.wide');
+        await visible(sheet, 'edit sheet');
+        await sheet
+          .getByRole('textbox', { name: 'Name', exact: true })
+          .fill('spring-sale');
+        await sheet
+          .getByLabel('Service', { exact: true })
+          .selectOption(service.id);
+        await sheet.getByRole('button', { name: 'Save' }).click();
+        const alert = sheet.locator('.error-note');
+        await visible(alert, 'offer rename refusal alert');
+        expect(await alert.getAttribute('role')).toBe('alert');
+        const alertText = await alert.innerText();
+        expect(alertText.toLowerCase()).toContain('could not save');
+        expect(alertText).toContain(`${reason} (request req-edit-1)`);
+        expect(alertText).not.toContain('Invalid request');
+        expect(written.at(-1)).toMatchObject({
+          path: '/v1/items/item_1',
+          method: 'PATCH',
+          body: { slug: 'spring-sale' },
+        });
+        expect(failures.filter((failure) => !failure.includes('409'))).toEqual(
+          [],
+        );
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'keeps one option for the current plan using the offer version',
     { timeout: 120_000 },
     async () => {

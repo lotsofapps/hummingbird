@@ -3907,6 +3907,12 @@ describe('creator-api server', () => {
       },
     });
     expect(plaintext.statusCode).toBe(400);
+    expect(plaintext.json()).toEqual({
+      code: 'endpoint_not_allowed',
+      message:
+        'Creator endpoint must be an HTTPS URL with no username or password.',
+      request_id: expect.any(String),
+    });
     expect(plaintext.body).not.toContain('creator-bearer-fixture');
 
     const unknownCreator = await server.inject({
@@ -4730,7 +4736,12 @@ describe('creator-api server', () => {
       payload: { project_id: projectId, slug: 'Bad Slug' },
     });
     expect(invalidSlug.statusCode).toBe(400);
-    expect(invalidSlug.json()).toMatchObject({ code: 'invalid_request' });
+    expect(invalidSlug.json()).toMatchObject({
+      code: 'invalid_request',
+      message:
+        'Offer name can use only lowercase letters, numbers, and hyphens, and must start with a letter or number.',
+      request_id: expect.any(String),
+    });
     expect(store.updateItem).toHaveBeenCalledTimes(1);
 
     vi.mocked(store.updateItem).mockRejectedValueOnce(
@@ -5213,6 +5224,196 @@ describe('creator API error envelope', () => {
     expect(response.json()).toEqual({
       code: 'unavailable',
       message: 'Service unavailable',
+      request_id: expect.any(String),
+    });
+    expect(response.body).not.toContain('database password');
+  });
+});
+
+describe('creator API meaningful errors', () => {
+  const headers = { authorization: 'Bearer creator-token' };
+
+  it('explains an invalid project name or config value', async () => {
+    const store = offers();
+    server = app(store);
+    const projectName = await server.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers,
+      payload: { name: '   ' },
+    });
+    expect(projectName.statusCode).toBe(400);
+    expect(projectName.json()).toEqual({
+      code: 'invalid_request',
+      message: 'Project name is required.',
+      request_id: expect.any(String),
+    });
+    const mode = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/config/production`,
+      headers,
+      payload: {
+        service_url: null,
+        payment_paths: [],
+        checkout_url: null,
+        params: {},
+      },
+    });
+    expect(mode.statusCode).toBe(400);
+    expect(mode.json()).toMatchObject({
+      code: 'invalid_request',
+      message: 'Mode must be "sandbox" or "live".',
+    });
+    const serviceUrl = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/config/live`,
+      headers,
+      payload: {
+        service_url: 'http://creator.example/api',
+        payment_paths: [],
+        checkout_url: null,
+        params: {},
+      },
+    });
+    expect(serviceUrl.statusCode).toBe(400);
+    expect(serviceUrl.json()).toMatchObject({
+      code: 'invalid_request',
+      message:
+        'Service URL must be an HTTPS URL with no username, password, or fragment.',
+    });
+    expect(store.saveProjectConfig).not.toHaveBeenCalled();
+  });
+
+  it('explains invalid plan, coupon and connection fields', async () => {
+    const store = offers();
+    server = app(store);
+    const planName = await server.inject({
+      method: 'POST',
+      url: '/v1/plans',
+      headers,
+      payload: {
+        project_id: projectId,
+        name: '',
+        price_minor: 500,
+        currency: 'USD',
+        quota: 100,
+        quota_unit: 'credits',
+        validity_seconds: 86_400,
+        operations: {},
+      },
+    });
+    expect(planName.statusCode).toBe(400);
+    expect(planName.json()).toEqual({
+      code: 'invalid_request',
+      message: 'Plan name is required.',
+      request_id: expect.any(String),
+    });
+    const coupon = await server.inject({
+      method: 'POST',
+      url: '/v1/coupons',
+      headers,
+      payload: {
+        sellable_item_id: projectId,
+        code: '',
+        discount_type: 'percent',
+      },
+    });
+    expect(coupon.statusCode).toBe(400);
+    expect(coupon.json()).toEqual({
+      code: 'invalid_request',
+      message: 'Coupon code is required.',
+      request_id: expect.any(String),
+    });
+    const endpoint = await server.inject({
+      method: 'POST',
+      url: '/v1/connections',
+      headers,
+      payload: {
+        project_id: projectId,
+        endpoint_url: 'not a url',
+      },
+    });
+    expect(endpoint.statusCode).toBe(400);
+    expect(endpoint.json()).toEqual({
+      code: 'invalid_request',
+      message: 'Endpoint URL must be a full URL.',
+      request_id: expect.any(String),
+    });
+    expect(store.createPlan).not.toHaveBeenCalled();
+    expect(store.addPlanVersion).not.toHaveBeenCalled();
+  });
+
+  it('explains a missing or malformed request body', async () => {
+    server = app(offers());
+    const missing = await server.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers,
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json()).toEqual({
+      code: 'invalid_request',
+      message: 'The request body is required.',
+      request_id: expect.any(String),
+    });
+    const invalidJson = await server.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload: '{"name":',
+    });
+    expect(invalidJson.statusCode).toBe(400);
+    expect(invalidJson.json()).toEqual({
+      code: 'invalid_request',
+      message: 'The request body is not valid JSON.',
+      request_id: expect.any(String),
+    });
+    const wrongType = await server.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers: { ...headers, 'content-type': 'application/xml' },
+      payload: '<name>Project</name>',
+    });
+    expect(wrongType.statusCode).toBe(415);
+    expect(wrongType.json()).toEqual({
+      code: 'invalid_request',
+      message: 'The request body must be JSON.',
+      request_id: expect.any(String),
+    });
+  });
+
+  it('passes an existing business error through unchanged', async () => {
+    const store = offers();
+    vi.mocked(store.createProject).mockRejectedValueOnce(
+      new CommerceError('project_archived', 'The project is archived.'),
+    );
+    server = app(store);
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers,
+      payload: { name: 'Renamed' },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({
+      code: 'project_archived',
+      message: 'The project is archived.',
+      request_id: expect.any(String),
+    });
+  });
+
+  it('returns an unknown validation body type as a plain message', async () => {
+    server = app(offers());
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/projects',
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload: '"text"',
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      code: 'invalid_request',
+      message: 'The request body must be a JSON object.',
       request_id: expect.any(String),
     });
   });

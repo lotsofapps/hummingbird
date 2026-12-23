@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Loading } from '../components';
+import { ApiError } from '../api';
 import { SignIn } from '../SignIn';
 import { Console } from './Console';
 import type { Route } from '../route';
@@ -254,5 +255,27 @@ describe('console loading states', () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain('Could not read offers');
     expect(html).toContain('nope');
+  });
+
+  it('shows the API business reason and request id in a save alert', () => {
+    const html = renderToStaticMarkup(
+      <ErrorNote
+        error={
+          new ApiError({
+            status: 400,
+            code: 'invalid_request',
+            message:
+              'Offer name can use only lowercase letters, numbers, and hyphens, and must start with a letter or number.',
+            requestId: 'req-edit-1',
+          })
+        }
+      />,
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('Could not save');
+    expect(html).toContain(
+      'Offer name can use only lowercase letters, numbers, and hyphens, and must start with a letter or number. (request req-edit-1)',
+    );
+    expect(html).not.toContain('Invalid request');
   });
 });

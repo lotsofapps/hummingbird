@@ -2317,11 +2317,11 @@ a buyer email list and is not used for buyer recovery.
 
 | Status | Code | When | Remedy |
 | --- | --- | --- | --- |
-| `400` | `invalid_request` | Missing or malformed `project_id`, `limit`, path id, or body. | Send a UUID `project_id`, `limit` 1-100, and the exact query or body shape. |
+| `400` | `invalid_request` | Missing or malformed `project_id`, `limit`, path id, or body. The `message` names the field and rule. | Send a UUID `project_id`, `limit` 1-100, and the exact query or body shape; read `message` for the exact problem. |
 | `401` | `unauthorized` | Missing, malformed, or revoked API token or session. | Check `Authorization: Bearer` or sign in again. |
 | `404` | `not_found` | Project missing or foreign; order, entitlement, claim, or balance unknown or outside the project; malformed path UUID. | Verify the id and project under the same creator; re-read the list. |
-| `500` | `misconfigured` | Server configuration or unexpected failure. | Treat as fail closed; report the `request_id` to the operator. |
-| `503` | `unavailable` | Store temporarily unavailable or feature unavailable. | Retry with backoff; reads are safe to retry. |
+| `500` | `misconfigured` | Server configuration is missing or a fail-closed guard refused the operation. | Treat as fail closed; report the `request_id` to the operator. |
+| `503` | `unavailable` | Store temporarily unavailable, feature unavailable, or an unexpected failure (generic message). | Retry with backoff; reads are safe to retry. Report the `request_id` for an unexpected failure. |
 
 ## API reference
 
@@ -2339,23 +2339,41 @@ Error responses have `code`, `message`, and `request_id`:
 ```json
 {
   "code": "invalid_request",
-  "message": "Invalid request",
+  "message": "Offer name can use only lowercase letters, numbers, and hyphens, and must start with a letter or number.",
   "request_id": "req-..."
 }
 ```
 
+`message` is one plain sentence about the refusal. A Creator API validation
+failure names the field and the rule, such as `Offer name can use only lowercase
+letters, numbers, and hyphens, and must start with a letter or number.`,
+`Price must be at least 0.`, or `The request includes an unknown field: extra.
+Remove it.`. A business refusal keeps its code and reason, such as `409
+conflict` with `an item with this name already exists in this project`. A body
+that cannot be read answers `400 invalid_request` with `The request body is
+required.`, `The request body is not valid JSON.`, or `The request body must be
+a JSON object.`; an unsupported content type answers `415 invalid_request`
+with `The request body must be JSON.`; and an oversized body answers `413
+invalid_request` with `The request body is too large.`. Unexpected failures
+answer `503 unavailable` with `Service unavailable`. The console shows `message`
+and appends `(request <request_id>)`, and it never shows a stack trace, SQL, or
+a secret. Keep the `request_id` when reporting a failure.
+
 | Status | Typical code | Meaning | Remedy |
 | --- | --- | --- | --- |
-| `400` | `invalid_request` | Body failed validation, strict route saw extra fields, or invalid transition input. | Read `message`, match the schema, use minor-unit integers and three-letter uppercase currency. Do not send extra fields to strict routes. |
+| `400` | `invalid_request` | Body or query failed validation, strict route saw extra fields, or a business rule refused the input. `message` names the field and rule or the business reason. | Read `message`, match the schema, use minor-unit integers and three-letter uppercase currency. Do not send extra fields to strict routes. |
+| `400` | `endpoint_not_allowed` | Operator attach endpoint is not HTTPS or includes a username or password. | Use a public HTTPS URL with no credentials. |
 | `401` | `unauthorized` | Missing, malformed, or revoked API token or session. | Recheck `Authorization: Bearer` or sign-in cookie; issue a new API token in the console if revoked. |
 | `403` | `forbidden` | Cross-origin unsafe request, wrong checkout key, bad access secret, unknown operation, or session-only route called with an API token. | Use same-origin browser calls, the correct checkout key, valid access secret and operation, or the dashboard session for API token management. |
 | `404` | `not_found` | Resource does not exist in this tenant, project is foreign/archived, or token/handle/ticket/integration link/claim is unknown, revoked, spent or redeemed (often deliberately generic). | Verify ids and tenant, use the item's `link_id` for buy links, do not guess expired tokens. Refresh reads. |
-| `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, hold already closed, duplicate service path or name, deleting a service with linked offers, or deleting a plan that offers or stored records still reference. Service-plan refusals use `over_live_slots`, `service_plan_restricted` or `sandbox_limit` with a reason and fix link where applicable. | Read current state; reuse the same idempotency key when retrying the original operation; follow the plan fix link to upgrade. |
+| `409` | `conflict` | State conflict: order already closed, late paid notice, spent/expired ticket, hold already closed, duplicate service path or name, deleting a service with linked offers, or deleting a plan that offers or stored records still reference. Service-plan refusals use `over_live_slots`, `service_plan_restricted` or `sandbox_limit` with a reason and fix link where applicable. | Read current state and `message`; reuse the same idempotency key when retrying the original operation; follow the plan fix link to upgrade. |
+| `413` | `invalid_request` | Request body is larger than the route allows. | Send a smaller body. |
+| `415` | `invalid_request` | Request content type is not JSON. | Send `Content-Type: application/json`. |
 | `422` | `endpoint_unreachable` | Creator endpoint did not answer the save-time probe within the deadline. | Check HTTPS public host, DNS/TLS, route and service secret; wake a sleeping staging service; then retry save. For Test, read the failed check in `checks`. |
 | `422` | `service_secret_rejected` | Creator endpoint answered the save-time probe with 401 or 403. | Copy the current service secret from Setup → Your service into the service (Regenerate if lost), then retry save. For Test, read the failed check in `checks`. |
 | `429` | `rate_limited` | Public claim preview, ticket or integration-link route exceeded 60 requests per minute per IP, or a locked operation rained in. | Wait and retry with backoff. Do not parallelize guesses. |
-| `500` | `misconfigured` | Server configuration or unexpected internal failure. | Treat as fail closed; retry only after backoff for transient paths, and report the `request_id` to the operator. |
-| `503` | `unavailable` | Dependency unavailable, ledger timeout, or feature disabled in this build. | Retry idempotently; for usage and endpoint calls fail closed. |
+| `500` | `misconfigured` | Server configuration is missing or a fail-closed guard refused the operation. | Treat as fail closed; retry only after backoff for transient paths, and report the `request_id` to the operator. |
+| `503` | `unavailable` | Dependency unavailable, ledger timeout, feature disabled in this build, or an unexpected failure with generic message `Service unavailable`. | Retry idempotently; for usage and endpoint calls fail closed. Report the `request_id` for an unexpected failure. |
 
 The platform also rejects unsafe browser requests without a Bearer token when
 the request has a cookie and is not same-origin, answering `403 forbidden
@@ -2633,7 +2651,9 @@ Enabled only when `OPERATOR_TOKEN` is set. Require `Authorization: Bearer
 | `POST /v1/operator/orders/:orderId/support-handle` | Issue a fresh purchase handle for a paid unredeemed order with `{reason}`; `201 {purchase_handle}`. Audited. |
 
 Operator routes return the standard error envelope. `401` means a missing or
-wrong operator token; `404` unknown/malformed ids; `400` invalid body.
+wrong operator token; `404` unknown/malformed ids; `400` invalid body with `message`
+naming the field and rule; `400 endpoint_not_allowed` means an attach endpoint is
+not HTTPS or includes a username or password.
 
 ### Health and metrics
 
@@ -2784,7 +2804,7 @@ production use different databases and keys.
 | Buyer paid but order still pending | Payment webhook not delivered, signature not verified, or paid notice not sent or rejected. | Check creator service logs and the paid notice response; inspect `GET /v1/orders/:id`; resend a valid paid notice inside the 30-minute window. A browser redirect is not enough. |
 | Order `expired` | The buyer did not pay within the 30-minute payment window. | The order is closed; the buyer can buy again. A late paid notice answers `409`; refund through the checkout page. |
 | Offer shows unavailable | `POST /v1/availability` answered false, failed, timed out, or returned an invalid body. | Check the creator service logs; an unreachable service shows `the seller's service is not answering`. |
-| `400 invalid_request` | Missing field, wrong type, uppercase/lowercase currency, extra field on strict body. | Match the exact schema; amounts are positive integer minor units; remove unknown fields from strict routes. |
+| `400 invalid_request` | Missing field, wrong type, uppercase/lowercase currency, extra field on strict body, or a business rule refusal. | Read `message`; it names the field and rule or the business reason. Match the exact schema; amounts are positive integer minor units; remove unknown fields from strict routes. |
 | `409` on claim code or ticket retry | The idempotency key was already spent or expired, or an earlier request completed. | For the same sale reuse the original key only while resolving a failed response; for a new sale use a new key. Check orders/claims. |
 | `503` on a ticket, claim-code or integration-link call | A platform dependency is unavailable; no code was written. | Retry with the same idempotency key after the dependency recovers. |
 | Usage `decision: "denied"` | Expired/revoked entitlement, insufficient remaining budget, or hold consumed budget. | Read `GET /v1/entitlements/:id/balance`; ask buyer to purchase or wait for the hold to settle/expire. Never ignore `denied`. |
