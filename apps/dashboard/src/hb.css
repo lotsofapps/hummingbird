@@ -753,6 +753,9 @@
 .hb .sect .v .note, .hb .sheet .note, .hb .ver + .note, .hb .v .note {
   padding: 8px 0 0; border-bottom: 0; display: block;
 }
+.hb .sect .v .field .note.err {
+  margin: 0; padding: 0; color: var(--hb-rust); font-weight: 600;
+}
 .hb .empty {
   position: static; overflow: visible;
   padding: 16px 32px;
@@ -1625,8 +1628,9 @@ body:has(.hb) { padding-bottom: 0; }
 .hb .field select { padding-right: 30px; }
 .hb .field textarea { min-height: 80px; resize: vertical; }
 .hb .field .mut { font-size: 14px; text-transform: none; letter-spacing: 0; }
-/* Guards against the legacy sheet's global label and form input rules. */
-.hb .proj .field > span:first-child label {
+/* Guards against the legacy sheet's global label and form input rules,
+   inside sheets as well as on the project topic pages. */
+.hb .field > span:first-child label {
   display: inline; margin: 0; color: inherit;
   font: inherit; letter-spacing: inherit; text-transform: inherit;
 }

@@ -3241,6 +3241,207 @@ describe('dashboard visual', () => {
   );
 
   it(
+    'lines up the quiet help marks on the offer edit sheet and shows a field message for a bad Name',
+    { timeout: 120_000 },
+    async () => {
+      let currentItem = {
+        ...item,
+        service_id: service.id,
+        service_name: service.name,
+        service_url: service.service_url,
+      };
+      const written: { path: string; method: string; body: unknown }[] = [];
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/offers/item_1',
+        {
+          written,
+          bodies: { '/v1/items': () => [currentItem] },
+          replies: {
+            '/v1/items/item_1': { status: 200, body: currentItem },
+          },
+        },
+      );
+      page.on('request', (request) => {
+        if (
+          request.method() === 'PATCH' &&
+          new URL(request.url()).pathname === '/v1/items/item_1'
+        ) {
+          currentItem = { ...currentItem, slug: 'spring-sale' };
+        }
+      });
+      try {
+        await page.getByRole('link', { name: 'Edit', exact: true }).click();
+        const editSheet = page.locator('.sheet.wide');
+        await visible(editSheet, 'edit sheet');
+
+        const helpGeometry = await editSheet.evaluate((sheet) =>
+          [...sheet.querySelectorAll('button.quiet-help')].map((button) => {
+            const name = button.getAttribute('aria-label') ?? '?';
+            const mark = button.querySelector('.quiet-help-mark');
+            const row = button.parentElement;
+            const label = row?.querySelector('label') ?? null;
+            if (!mark || !row) {
+              return {
+                name,
+                broken: true,
+                raised: true,
+                centerDelta: 999,
+                sideBySide: false,
+                insideRow: false,
+                hitWidth: 0,
+                hitHeight: 0,
+                buttonHeight: 0,
+              };
+            }
+            let textRect: DOMRect;
+            if (label) {
+              textRect = label.getBoundingClientRect();
+            } else {
+              const textNode = [...row.childNodes].find(
+                (node) =>
+                  node.nodeType === Node.TEXT_NODE &&
+                  Boolean(node.textContent?.trim()),
+              );
+              if (!textNode) {
+                return {
+                  name,
+                  broken: true,
+                  raised: true,
+                  centerDelta: 999,
+                  sideBySide: false,
+                  insideRow: false,
+                  hitWidth: 0,
+                  hitHeight: 0,
+                  buttonHeight: 0,
+                };
+              }
+              const range = document.createRange();
+              range.selectNodeContents(textNode);
+              textRect = range.getBoundingClientRect();
+            }
+            const style = getComputedStyle(button, '::after');
+            const buttonRect = button.getBoundingClientRect();
+            const markRect = mark.getBoundingClientRect();
+            const rowRect = row.getBoundingClientRect();
+            return {
+              name,
+              broken: false,
+              raised: markRect.top < buttonRect.top - 0.5,
+              centerDelta: Math.abs(
+                markRect.top +
+                  markRect.height / 2 -
+                  (textRect.top + textRect.height / 2),
+              ),
+              sideBySide: markRect.left >= textRect.right - 1,
+              insideRow:
+                buttonRect.top >= rowRect.top - 1 &&
+                buttonRect.bottom <= rowRect.bottom + 1,
+              hitWidth: Number.parseFloat(style.width),
+              hitHeight: Number.parseFloat(style.height),
+              buttonHeight: buttonRect.height,
+            };
+          }),
+        );
+        expect(helpGeometry).toHaveLength(11);
+        for (const geometry of helpGeometry) {
+          expect(geometry.broken, geometry.name).toBe(false);
+          expect(geometry.raised, geometry.name).toBe(false);
+          expect(geometry.centerDelta, geometry.name).toBeLessThanOrEqual(2);
+          expect(geometry.sideBySide, geometry.name).toBe(true);
+          expect(geometry.insideRow, geometry.name).toBe(true);
+          expect(geometry.hitWidth, geometry.name).toBe(44);
+          expect(geometry.hitHeight, geometry.name).toBeLessThanOrEqual(
+            geometry.buttonHeight + 0.5,
+          );
+        }
+
+        const nameHelp = editSheet.getByRole('button', {
+          name: 'About Name',
+          exact: true,
+        });
+        const nameGeometry = await nameHelp.evaluate((node) => {
+          const mark = node.querySelector('.quiet-help-mark');
+          const row = node.parentElement;
+          const field = node.closest('.field');
+          const label = row?.querySelector('label');
+          const input = field?.querySelector('input');
+          if (!mark || !row || !field || !label || !input) return null;
+          const markRect = mark.getBoundingClientRect();
+          const rowRect = row.getBoundingClientRect();
+          const labelRect = label.getBoundingClientRect();
+          const inputRect = input.getBoundingClientRect();
+          return {
+            gap: inputRect.top - rowRect.bottom,
+            centerDelta: Math.abs(
+              markRect.top +
+                markRect.height / 2 -
+                (labelRect.top + labelRect.height / 2),
+            ),
+          };
+        });
+        if (!nameGeometry) throw new Error('Name field geometry is missing');
+        expect(nameGeometry.centerDelta).toBeLessThanOrEqual(2);
+        expect(nameGeometry.gap).toBeGreaterThanOrEqual(0);
+        expect(nameGeometry.gap).toBeLessThanOrEqual(7);
+
+        const nameInput = editSheet.getByRole('textbox', {
+          name: 'Name',
+          exact: true,
+        });
+        await nameInput.fill('Spring Sale');
+        await editSheet.getByRole('button', { name: 'Save' }).click();
+        const nameError = editSheet.locator('.field .note.err');
+        await visible(nameError, 'Name field error');
+        expect(await nameError.innerText()).toContain(
+          'lowercase letters, digits, and hyphens',
+        );
+        expect(await nameError.getAttribute('role')).toBe('alert');
+        expect(await nameInput.getAttribute('aria-invalid')).toBe('true');
+        expect(await editSheet.locator('.error-note').count()).toBe(0);
+        expect(
+          written.filter((entry) => entry.path === '/v1/items/item_1'),
+        ).toEqual([]);
+
+        await nameInput.fill('spring-sale');
+        expect(await editSheet.locator('.field .note.err').count()).toBe(0);
+        await editSheet.getByRole('button', { name: 'Save' }).click();
+        await expect
+          .poll(
+            () =>
+              written.find(
+                (entry) =>
+                  entry.path === '/v1/items/item_1' && entry.method === 'PATCH',
+              )?.body,
+            { timeout: 15_000 },
+          )
+          .toMatchObject({
+            project_id: project.id,
+            slug: 'spring-sale',
+            service_id: service.id,
+            display_metadata: {
+              name: 'Demo item',
+              description: item.display_metadata.description,
+              image_url: item.display_metadata.image_url,
+            },
+          });
+        await editSheet.waitFor({ state: 'detached' });
+        await expect
+          .poll(() => page.locator('.o-name').textContent(), {
+            timeout: 15_000,
+          })
+          .toBe('spring-sale');
+        expect(await page.locator('.error-note').count()).toBe(0);
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
+  it(
     'keeps the offer wizard values while adding a missing endpoint and service',
     { timeout: 120_000 },
     async () => {
@@ -10101,6 +10302,10 @@ describe('dashboard visual', () => {
         });
         await visible(codePop, 'coupon Code popover');
         expect(await text(codePop)).toContain('not case sensitive');
+        // The open popover now sits over the Type help mark, because the label
+        // rows are a single line. Escape closes it before the next help.
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
         await couponSheet
           .getByRole('button', { name: 'About Type', exact: true })
           .click();

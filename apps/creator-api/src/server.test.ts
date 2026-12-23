@@ -4752,6 +4752,100 @@ describe('creator-api server', () => {
     });
   });
 
+  it('saves a renamed offer from the edit form payload and rejects a bad name', async () => {
+    const store = offers();
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    const serviceId = '33333333-3333-4333-8333-333333333333';
+    const planVersionId = '55555555-5555-4555-8555-555555555555';
+    const presentation = {
+      layout: 'poster' as const,
+      icon_url: 'https://creator.example/icon.png',
+      hero_url: null,
+      gallery_urls: ['https://creator.example/one.png'],
+    };
+    const displayMetadata = {
+      name: 'Spring sale',
+      description: 'A starter item',
+      image_url: 'https://creator.example/image.png',
+    };
+    vi.mocked(store.updateItem).mockImplementation(async (input) => ({
+      id: itemId,
+      projectId,
+      slug: input.changes.slug ?? 'item-one',
+      linkId: 'link-one',
+      planVersionId,
+      productRef: input.changes.product_ref ?? 'product-1',
+      endpointUrl: 'https://creator.example/api',
+      serviceId,
+      serviceName: 'Credit lookup',
+      serviceUrl: 'https://creator.example/use',
+      withinLiveSlots: true,
+      creatorConnectionId: null,
+      displayMetadata: input.changes.display_metadata
+        ? {
+            name: input.changes.display_metadata.name ?? 'Spring sale',
+            description: input.changes.display_metadata.description,
+            image_url: input.changes.display_metadata.image_url,
+          }
+        : displayMetadata,
+      presentation: input.changes.presentation ?? {
+        layout: 'classic' as const,
+        icon_url: null,
+        hero_url: null,
+        gallery_urls: [],
+      },
+      stage: 'draft' as const,
+      publishedAt: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    }));
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-token' };
+    const payload = {
+      project_id: projectId,
+      slug: 'spring-sale',
+      display_metadata: displayMetadata,
+      presentation,
+      product_ref: 'product-1',
+      service_id: serviceId,
+    };
+
+    const renamed = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload,
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toMatchObject({
+      slug: 'spring-sale',
+      display_metadata: displayMetadata,
+      presentation,
+      service_id: serviceId,
+    });
+    expect(store.updateItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        itemId,
+        changes: {
+          slug: 'spring-sale',
+          display_metadata: displayMetadata,
+          presentation,
+          product_ref: 'product-1',
+          service_id: serviceId,
+        },
+      }),
+    );
+
+    const badName = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: { ...payload, slug: 'Spring Sale' },
+    });
+    expect(badName.statusCode).toBe(400);
+    expect(badName.json()).toMatchObject({ code: 'invalid_request' });
+    expect(store.updateItem).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a slug change on an archived offer', async () => {
     const store = offers();
     const itemId = '22222222-2222-4222-8222-222222222222';

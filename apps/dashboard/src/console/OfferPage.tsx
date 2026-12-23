@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useState,
   type SyntheticEvent,
@@ -104,6 +105,15 @@ function priceText(minor: number, currency: string): string {
   )} ${currency}`;
 }
 
+const offerNamePattern = /^[a-z0-9][a-z0-9-]{0,127}$/;
+
+function nameProblem(value: string): string | null {
+  if (!value) return 'Enter a name.';
+  if (!offerNamePattern.test(value))
+    return 'Use lowercase letters, digits, and hyphens, starting with a letter or digit.';
+  return null;
+}
+
 function planChoices(
   plans: PlanView[],
   currentVersionId: string,
@@ -155,6 +165,9 @@ function OfferEditSheet({
   onSaved: () => void;
 }) {
   const [slug, setSlug] = useState(item.slug);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const nameInputId = useId();
+  const nameErrorId = `${nameInputId}-error`;
   const [displayName, setDisplayName] = useState(
     item.display_metadata.name ?? '',
   );
@@ -182,7 +195,14 @@ function OfferEditSheet({
   const planChanged =
     planVersionId !== item.plan_version_id && selectedPlan !== undefined;
 
+  function checkName(): boolean {
+    const problem = nameProblem(slug);
+    setNameError(problem);
+    return problem === null;
+  }
+
   async function send() {
+    if (!checkName()) return;
     setConfirmPlan(false);
     setBusy(true);
     setError(null);
@@ -216,6 +236,10 @@ function OfferEditSheet({
 
   async function save(event: SyntheticEvent) {
     event.preventDefault();
+    if (!checkName()) {
+      setError(null);
+      return;
+    }
     if (!serviceId) {
       setError(
         new Error(
@@ -254,12 +278,26 @@ function OfferEditSheet({
             <Field
               label="Name"
               hint="The offer title in the console and part of the link. Use lowercase letters, digits, and hyphens."
+              controlId={nameInputId}
             >
-              <input
-                value={slug}
-                onChange={(event) => setSlug(event.target.value)}
-                maxLength={128}
-              />
+              <>
+                <input
+                  id={nameInputId}
+                  value={slug}
+                  onChange={(event) => {
+                    setSlug(event.target.value);
+                    if (nameError) setNameError(null);
+                  }}
+                  maxLength={128}
+                  aria-invalid={nameError ? true : undefined}
+                  aria-describedby={nameError ? nameErrorId : undefined}
+                />
+                {nameError ? (
+                  <div className="note err" id={nameErrorId} role="alert">
+                    {nameError}
+                  </div>
+                ) : null}
+              </>
             </Field>
             <Field
               label="Display name"
