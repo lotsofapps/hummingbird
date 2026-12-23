@@ -126,6 +126,8 @@ import {
 } from './purchase-cookie.js';
 import { forwardedForIgnoredMetric, type TrustProxy } from './deployment.js';
 import type { DashboardAuth, DashboardSignInProvider } from './sign-in.js';
+import { validationMessage } from './validation-error.js';
+import type { ValidationContext, ValidationIssue } from './validation-error.js';
 
 export type { DashboardAuth } from './sign-in.js';
 
@@ -999,7 +1001,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = mintTicketRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     try {
       return await commerce.mintTicket(
         parsed.data,
@@ -1026,7 +1028,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       const parsed = issueClaimCodeRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       try {
         return await commerce.issueClaimCode(
           { ...parsed.data, sellable_item_id: request.params.id },
@@ -1049,7 +1051,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       const parsed = createIntegrationLinkRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1079,7 +1081,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1107,7 +1109,7 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'integration link');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1156,7 +1158,7 @@ export function createServer({
         new CommerceError('unavailable', 'Service plan unavailable'),
       );
     const parsed = servicePlanCheckoutRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     try {
       return await servicePlan.startCheckout(creatorId, parsed.data);
     } catch (error) {
@@ -1176,7 +1178,7 @@ export function createServer({
         new CommerceError('unavailable', 'Service plan unavailable'),
       );
     const parsed = servicePlanChangeRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     try {
       return await servicePlan.changePlan(creatorId, parsed.data);
     } catch (error) {
@@ -1284,7 +1286,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = createProjectRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues, 'Project');
     try {
       return await reply
         .code(201)
@@ -1305,7 +1307,8 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'project');
       const parsed = renameProjectRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success)
+        return invalid(reply, parsed.error.issues, 'Project');
       try {
         return await offersUseCases.renameProject(
           creatorId,
@@ -1329,9 +1332,10 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'project');
       const mode = request.params.mode;
-      if (mode !== 'sandbox' && mode !== 'live') return invalid(reply);
+      if (mode !== 'sandbox' && mode !== 'live')
+        return invalid(reply, 'Mode must be "sandbox" or "live".');
       const parsed = saveProjectConfigRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, request.params.id)))
         return notFound(reply, 'project');
       try {
@@ -1423,7 +1427,7 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'project');
       const parsed = saveOfferOptionsRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, request.params.id)))
         return notFound(reply, 'project');
       try {
@@ -1447,7 +1451,7 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1468,7 +1472,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = createProjectServiceRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues, 'Service');
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
@@ -1497,7 +1501,8 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'service');
       const parsed = updateProjectServiceRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success)
+        return invalid(reply, parsed.error.issues, 'Service');
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1524,7 +1529,7 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'service');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1546,7 +1551,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = createPlanRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues, 'Plan');
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
@@ -1571,7 +1576,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = projectQuery.safeParse(request.query);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
@@ -1591,7 +1596,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'plan');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1615,10 +1620,11 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = createPlanVersionRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues, 'Plan');
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
-      if (request.params.name.length > 200) return invalid(reply);
+      if (request.params.name.length > 200)
+        return invalid(reply, 'Plan name must be 200 characters or fewer.');
       try {
         return await reply
           .code(201)
@@ -1645,10 +1651,11 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = rollbackPlanRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues, 'Plan');
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
-      if (request.params.name.length > 200) return invalid(reply);
+      if (request.params.name.length > 200)
+        return invalid(reply, 'Plan name must be 200 characters or fewer.');
       try {
         return await offersUseCases.rollbackPlan(
           creatorId,
@@ -1671,10 +1678,11 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = renamePlanRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues, 'Plan');
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
-      if (request.params.name.length > 200) return invalid(reply);
+      if (request.params.name.length > 200)
+        return invalid(reply, 'Plan name must be 200 characters or fewer.');
       try {
         return await offersUseCases.renamePlan(
           creatorId,
@@ -1698,10 +1706,11 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = projectQuery.safeParse(request.query);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
-    if (request.params.name.length > 200) return invalid(reply);
+    if (request.params.name.length > 200)
+      return invalid(reply, 'Plan name must be 200 characters or fewer.');
     try {
       return await offersUseCases.deletePlan(
         creatorId,
@@ -1720,7 +1729,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = createOfferRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
@@ -1745,7 +1754,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = createItemRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
@@ -1770,7 +1779,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = projectQuery.safeParse(request.query);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
@@ -1790,7 +1799,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       const parsed = itemDetailQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       const projectId = parsed.data.project_id ?? null;
       if (projectId && !(await projectExists(creatorId, projectId)))
         return notFound(reply, 'project');
@@ -1816,7 +1825,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1841,7 +1850,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       const parsed = updateItemRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1867,7 +1876,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1892,7 +1901,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1917,7 +1926,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'item');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -1952,7 +1961,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = createCouponRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues, 'Coupon');
     try {
       return await reply
         .code(201)
@@ -1973,7 +1982,7 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'coupon');
       const parsed = updateCouponRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues, 'Coupon');
       try {
         return await offersUseCases.updateCoupon(
           creatorId,
@@ -2016,7 +2025,7 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = projectListQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2041,7 +2050,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'order');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2068,7 +2077,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'order');
       const parsed = paidNoticeRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       const source = bearer(request.headers.authorization)
         ? 'service'
         : 'dashboard';
@@ -2102,7 +2111,7 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = projectListQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2126,7 +2135,7 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = projectListQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2157,7 +2166,7 @@ export function createServer({
       if (!creatorId) return unauthorized(reply, 'API token');
       if (!uuidPattern.test(request.params.id)) return notFound(reply, 'claim');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2186,7 +2195,7 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'entitlement');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2214,7 +2223,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = saveCreatorEndpointRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     if (!(await projectExists(creatorId, parsed.data.project_id)))
       return notFound(reply, 'project');
     try {
@@ -2244,7 +2253,7 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'creator endpoint');
       const parsed = saveCreatorEndpointRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2273,7 +2282,7 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'creator endpoint');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2300,7 +2309,7 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'creator endpoint');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2326,7 +2335,7 @@ export function createServer({
       if (!uuidPattern.test(request.params.id))
         return notFound(reply, 'creator endpoint');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2353,7 +2362,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = saveProfileRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     try {
       return await creatorEndpointUseCases.setDisplayName({
         creatorId,
@@ -2373,7 +2382,7 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = projectQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2396,7 +2405,7 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = projectListQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2420,7 +2429,7 @@ export function createServer({
       );
       if (!creatorId) return unauthorized(reply, 'API token');
       const parsed = projectListQuery.safeParse(request.query);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       if (!(await projectExists(creatorId, parsed.data.project_id)))
         return notFound(reply, 'project');
       try {
@@ -2457,7 +2466,7 @@ export function createServer({
     );
     if (!creatorId) return unauthorized(reply, 'API token');
     const parsed = updateNotificationRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     try {
       return await notifications.set(creatorId, parsed.data.email);
     } catch (error) {
@@ -2477,7 +2486,7 @@ export function createServer({
 
         operator.post('/creators', async (request, reply) => {
           const parsed = provisionCreatorRequest.safeParse(request.body);
-          if (!parsed.success) return invalid(reply);
+          if (!parsed.success) return invalid(reply, parsed.error.issues);
           try {
             const created = await offersUseCases.provisionCreator(
               parsed.data.issuer,
@@ -2501,7 +2510,7 @@ export function createServer({
             const parsed = setCreatorVerifiedEmailRequest.safeParse(
               request.body,
             );
-            if (!parsed.success) return invalid(reply);
+            if (!parsed.success) return invalid(reply, parsed.error.issues);
             try {
               await offersUseCases.setCreatorVerifiedEmail(
                 request.params.creatorId,
@@ -2541,10 +2550,11 @@ export function createServer({
             if (!uuidPattern.test(request.params.creatorId))
               return notFound(reply, 'creator');
             const parsed = attachCreatorEndpointRequest.safeParse(request.body);
-            if (!parsed.success) return invalid(reply);
+            if (!parsed.success)
+              return invalid(reply, parsed.error.issues, 'Endpoint');
             const endpoint = new URL(parsed.data.url);
             if (!isAllowedCreatorEndpoint(endpoint, creatorEndpoints))
-              return invalid(reply);
+              return endpointNotAllowed(reply);
             if (
               !(await offersUseCases.getProject(
                 request.params.creatorId,
@@ -2624,7 +2634,7 @@ export function createServer({
             if (!uuidPattern.test(request.params.orderId))
               return notFound(reply, 'order');
             const parsed = supportHandleRequest.safeParse(request.body);
-            if (!parsed.success) return invalid(reply);
+            if (!parsed.success) return invalid(reply, parsed.error.issues);
             try {
               const issued = await commerce.issueSupportHandle({
                 orderId: request.params.orderId,
@@ -2654,7 +2664,7 @@ export function createServer({
 
   app.post('/v1/public/checkouts', async (request, reply) => {
     const parsed = checkoutRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     try {
       const checkout = await commerce.checkout(parsed.data, runLogFor(request));
       setPurchaseHandleCookie(
@@ -2688,7 +2698,7 @@ export function createServer({
 
   app.post('/v1/public/coupons/quote', async (request, reply) => {
     const parsed = couponQuoteRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues, 'Coupon');
     try {
       return await commerce.quoteCoupon(parsed.data, runLogFor(request));
     } catch (error) {
@@ -2707,7 +2717,7 @@ export function createServer({
       if (!ticketTokenPattern.test(request.params.token))
         return integrationRefused(reply);
       const parsed = integrationClaimCodeRequest.safeParse(request.body);
-      if (!parsed.success) return invalid(reply);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
       try {
         return await commerce.claimCodeWithIntegrationLink(
           request.params.token,
@@ -2807,7 +2817,7 @@ export function createServer({
         .code(429)
         .send({ code: 'rate_limited', message: 'Too many requests' });
     const parsed = claimRedemption.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     try {
       return await commerce.previewClaim(parsed.data.claim_code);
     } catch (error) {
@@ -2819,7 +2829,7 @@ export function createServer({
 
   app.post('/v1/public/claims/redeem', async (request, reply) => {
     const parsed = claimRedemption.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     try {
       const result = await commerce.redeemClaim(
         parsed.data,
@@ -2844,7 +2854,7 @@ export function createServer({
 
   app.post('/v1/public/purchase-recovery', async (request, reply) => {
     const parsed = recoveryRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     try {
       await commerce.requestRecovery(parsed.data, request.ip);
     } catch (error) {
@@ -2855,7 +2865,7 @@ export function createServer({
 
   app.post('/v1/public/purchase-recovery/verify', async (request, reply) => {
     const parsed = recoveryVerify.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues, 'Recovery');
     try {
       return await commerce.verifyRecovery(parsed.data, request.ip);
     } catch (error) {
@@ -2875,7 +2885,7 @@ export function createServer({
 
   app.post('/v1/public/purchase-recovery/handle', async (request, reply) => {
     const parsed = recoveryHandleRequest.safeParse(request.body);
-    if (!parsed.success) return invalid(reply);
+    if (!parsed.success) return invalid(reply, parsed.error.issues);
     const session = bearer(request.headers.authorization);
     if (!session) return notFound(reply, 'recovery session');
     try {
@@ -2964,13 +2974,14 @@ export function createServer({
       status,
       cause: causeOf(error),
     });
-    return reply
-      .code(status)
-      .send(
-        status === 503
-          ? { code: 'unavailable', message: 'Service unavailable' }
-          : { code: 'invalid_request', message: 'Invalid request' },
-      );
+    return reply.code(status).send(
+      status === 503
+        ? { code: 'unavailable', message: 'Service unavailable' }
+        : {
+            code: 'invalid_request',
+            message: clientErrorMessage(error, status),
+          },
+    );
   });
 
   app.setNotFoundHandler((request, reply) =>
@@ -3328,12 +3339,48 @@ function isSameOrigin(options: {
   }
 }
 
-function invalid(reply: {
+function invalid(
+  reply: { code: (status: number) => { send: (body: object) => unknown } },
+  problem: string | readonly ValidationIssue[],
+  context?: string | ValidationContext,
+) {
+  const message =
+    typeof problem === 'string'
+      ? problem
+      : validationMessage(
+          problem,
+          typeof context === 'string' ? { noun: context } : context,
+        );
+  return reply.code(400).send({ code: 'invalid_request', message });
+}
+
+function endpointNotAllowed(reply: {
   code: (status: number) => { send: (body: object) => unknown };
 }) {
-  return reply
-    .code(400)
-    .send({ code: 'invalid_request', message: 'Invalid request' });
+  return reply.code(400).send({
+    code: 'endpoint_not_allowed',
+    message:
+      'Creator endpoint must be an HTTPS URL with no username or password.',
+  });
+}
+
+function clientErrorMessage(error: unknown, status: number): string {
+  const errorCode =
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string'
+      ? error.code
+      : '';
+  if (status === 413 || errorCode === 'FST_ERR_CTP_BODY_TOO_LARGE')
+    return 'The request body is too large.';
+  if (status === 415 || errorCode === 'FST_ERR_CTP_INVALID_MEDIA_TYPE')
+    return 'The request body must be JSON.';
+  if (errorCode === 'FST_ERR_CTP_INVALID_JSON_BODY')
+    return 'The request body is not valid JSON.';
+  if (errorCode === 'FST_ERR_CTP_EMPTY_JSON_BODY')
+    return 'The request body is required.';
+  return 'The request could not be read.';
 }
 
 function unauthorized(
