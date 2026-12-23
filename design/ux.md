@@ -1,4 +1,4 @@
-<!-- design:locked:STAMP 2026-12-24 -->
+<!-- design:locked:de0c264 2026-12-24 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -634,7 +634,7 @@ covering inputs, buttons or links; row height does not change. On the
 - Re-locked again on 2026-12-24 to show the complete integration request in the offer's
   integration link sheet: `POST`, the real link URL, `Content-Type: application/json`, the
   JSON body with the offer's actual values and a fresh `idempotency_key`, optional fields
-  marked optional, and `Copy curl` (`<!-- design:locked:STAMP 2026-12-24 -->`).
+  marked optional, and `Copy curl` (`<!-- design:locked:de0c264 2026-12-24 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,

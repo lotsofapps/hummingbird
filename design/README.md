@@ -1,4 +1,4 @@
-<!-- design:locked:STAMP 2026-12-24 -->
+<!-- design:locked:de0c264 2026-12-24 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -127,7 +127,7 @@ Open `index.html` in a browser to see the pack.
   the JSON body with the offer's actual values and a fresh `idempotency_key`, optional
   `payment_code` and `channel` marked optional with placeholders, and `Copy curl`. Adds
   `.request-code` to `components.css` and redraws the sheet in `offer.html`
-  (`<!-- design:locked:STAMP 2026-12-24 -->`).
+  (`<!-- design:locked:de0c264 2026-12-24 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).
