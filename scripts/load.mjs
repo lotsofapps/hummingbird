@@ -2,7 +2,7 @@
 // Load check for the Usage API hold path.
 //
 //   BASE_URL=http://127.0.0.1:3001 \
-//   hummingbird_api_token=<key> ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<secret> \
+//   HUMMINGBIRD_API_TOKEN=<key> ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<secret> \
 //   UNITS=1 REQUESTS=200 CONCURRENCY=50 node scripts/load.mjs
 //
 // Exits non-zero when any request fails. The entitlement needs enough quota
@@ -12,7 +12,7 @@ const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3001').replace(
   /\/$/,
   '',
 );
-const apiToken = process.env.hummingbird_api_token;
+const apiToken = process.env.HUMMINGBIRD_API_TOKEN;
 const entitlementId = process.env.ENTITLEMENT_ID;
 const accessSecret = process.env.ACCESS_SECRET;
 const operation = process.env.OPERATION ?? 'call';
@@ -20,7 +20,7 @@ const requests = Number(process.env.REQUESTS ?? 200);
 const concurrency = Number(process.env.CONCURRENCY ?? 50);
 const units = Number(process.env.UNITS ?? 1);
 
-if (!apiToken) throw new Error('hummingbird_api_token is required');
+if (!apiToken) throw new Error('HUMMINGBIRD_API_TOKEN is required');
 if (!entitlementId) throw new Error('ENTITLEMENT_ID is required');
 if (!accessSecret) throw new Error('ACCESS_SECRET is required');
 if (!Number.isInteger(requests) || requests < 1)

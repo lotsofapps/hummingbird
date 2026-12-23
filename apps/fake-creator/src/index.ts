@@ -6,14 +6,14 @@
 //   node apps/fake-creator/dist/index.js
 //
 // Environment: PORT (4100), HOST (127.0.0.1; set 0.0.0.0 in a container so a
-// published port can reach it), hummingbird_api_token (dev-api-token outside
-// production) and hummingbird_service_secret (dev-service-secret outside
+// published port can reach it), HUMMINGBIRD_API_TOKEN (dev-api-token outside
+// production) and HUMMINGBIRD_SERVICE_SECRET (dev-service-secret outside
 // production). The API token is the bearer the fault face requires and the
 // key the checkout and use faces present to the platform; the service secret
 // is the bearer the creator face requires, the connection's generated secret.
 // The two are separate values.
 //
-// Checkout face: set PADDLE_NOTIFICATION_SECRET and hummingbird_api_token to
+// Checkout face: set PADDLE_NOTIFICATION_SECRET and HUMMINGBIRD_API_TOKEN to
 // serve /checkout. Unset, the routes answer 404. The fake verifies the provider
 // notice with the notification secret and sends the paid notice with the
 // API token. HUMMINGBIRD_PLATFORM names the platform whose checkout links the
@@ -22,7 +22,7 @@
 // the allowlist, which is the platform's own origin plus any comma-separated
 // origin in FAKE_ALLOWED_PLATFORM_ORIGINS.
 //
-// Use face: set USAGE_BASE_URL and hummingbird_api_token to serve /use. Unset,
+// Use face: set USAGE_BASE_URL and HUMMINGBIRD_API_TOKEN to serve /use. Unset,
 // the routes answer 404. The server reads the use link's `hb_use` query
 // parameter on GET /use and checks it with the Usage API using the API token.
 // FAKE_USAGE_OPERATION names the operation (default answer).
@@ -73,7 +73,7 @@ const host = process.env.HOST ?? '127.0.0.1';
 // no fallback, so an unset key fails closed; local development keeps the old
 // default.
 const apiToken =
-  text('hummingbird_api_token') ??
+  text('HUMMINGBIRD_API_TOKEN') ??
   (process.env.NODE_ENV === 'production' ? undefined : 'dev-api-token');
 
 // The service secret the connection stores. The platform sends it as the
@@ -81,7 +81,7 @@ const apiToken =
 // Production has no fallback, so an unset secret answers 401; local
 // development keeps a fixed default.
 const serviceSecret =
-  text('hummingbird_service_secret') ??
+  text('HUMMINGBIRD_SERVICE_SECRET') ??
   (process.env.NODE_ENV === 'production' ? undefined : 'dev-service-secret');
 
 const notificationSecret = text('PADDLE_NOTIFICATION_SECRET');

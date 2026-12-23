@@ -48,7 +48,7 @@ export async function provisionConnection(
     if (!projectId) throw new Error('creator project ID is required');
     if (!endpointUrl) throw new Error('creator endpoint URL is required');
     const bearerToken = await dependencies.readSecret(
-      'hummingbird_service_secret',
+      'HUMMINGBIRD_SERVICE_SECRET',
     );
     if (!bearerToken) throw new Error('service secret is required');
     const id = await dependencies.connections.provisionCreator({

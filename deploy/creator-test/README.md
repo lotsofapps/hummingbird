@@ -47,7 +47,7 @@ sees it on `127.0.0.1:4100`; the podman machine must already be running. Inside
 the container the service listens on `HOST=0.0.0.0`, which is what lets a
 published port reach it; the service's own default is loopback, and `.env` can
 change it. The port is published on every interface of the host, so change
-`hummingbird_api_token` and `hummingbird_service_secret` before anything but
+`HUMMINGBIRD_API_TOKEN` and `HUMMINGBIRD_SERVICE_SECRET` before anything but
 a trusted network can reach it.
 
 To stop it and remove the container:
@@ -67,10 +67,10 @@ alone can leave the old build running.
 
 | face     | routes                                                                                                | when                                                              |
 | -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| creator  | `POST /v1/availability`                                                | always; bearer `hummingbird_service_secret` required             |
+| creator  | `POST /v1/availability`                                                | always; bearer `HUMMINGBIRD_SERVICE_SECRET` required             |
 | checkout | `GET /checkout`, `POST /checkout/pay`                                                                 | only when `PADDLE_NOTIFICATION_SECRET` and the API token are set |
 | use      | `GET /use`, `POST /use/settle`, `POST /use/release`                                                  | only when `USAGE_BASE_URL` and the API token are set             |
-| fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `hummingbird_api_token` required                  |
+| fault    | `POST /fake/fault`, `DELETE /fake/fault`, `GET /fake/report`                                          | always; bearer `HUMMINGBIRD_API_TOKEN` required                  |
 | health   | `GET /health`                                                                                         | always; no counters, no auth                                      |
 
 The fault face is always served and requires the API token. The creator face
@@ -126,7 +126,7 @@ Set both values to serve the face, or leave either unset:
 
 ```
 PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
-hummingbird_api_token=<the creator's API token>
+HUMMINGBIRD_API_TOKEN=<the creator's API token>
 HUMMINGBIRD_PLATFORM=<development, staging or production; unset is development>
 FAKE_ALLOWED_PLATFORM_ORIGINS=<extra handoff origins, comma separated>
 ```
@@ -145,7 +145,7 @@ A paid buyer's use link is `<service_url>?hb_use=<secret>`, or
 `<service_url>&hb_use=<secret>` when the service URL already has a query. The
 fake serves a small page at `/use`: its server reads `hb_use` from the buyer
 request, verifies the secret through the Usage API at `USAGE_BASE_URL` with
-`hummingbird_api_token`, shows the remaining quota, and lets the buyer settle
+`HUMMINGBIRD_API_TOKEN`, shows the remaining quota, and lets the buyer settle
 or release the hold. The operation named by `FAKE_USAGE_OPERATION` (default
 `answer`) is charged. The server renders the result without echoing the code,
 later page requests never include it, and the fake logs neither the secret nor
@@ -158,7 +158,7 @@ Set both values to serve the face, or leave either unset:
 
 ```
 USAGE_BASE_URL=<the Usage API or the platform edge that proxies /v1/usage/*>
-hummingbird_api_token=<the creator's API token>
+HUMMINGBIRD_API_TOKEN=<the creator's API token>
 FAKE_USAGE_OPERATION=<the plan operation to charge; unset is answer>
 ```
 
@@ -186,13 +186,13 @@ CREATOR_ENDPOINT_ALLOWLIST=http://127.0.0.1:4100
 ```
 
 Provision the creator endpoint. The endpoint URL is the fake's creator face,
-and the bearer token is the container's `hummingbird_service_secret`, the
+and the bearer token is the container's `HUMMINGBIRD_SERVICE_SECRET`, the
 connection's service secret, not the API token. The command reads the
 platform's `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY` and
 `CREATOR_ENDPOINT_ALLOWLIST` like any other provisioning call:
 
 ```bash
-hummingbird_service_secret=<the hummingbird_service_secret in .env> \
+HUMMINGBIRD_SERVICE_SECRET=<the HUMMINGBIRD_SERVICE_SECRET in .env> \
   pnpm --filter @hummingbird/creator-api provision-connection \
   creator <creator-id> <actor-id> <project-id> http://127.0.0.1:4100
 ```

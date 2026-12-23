@@ -2,7 +2,7 @@
 // Creator endpoint contract check for the availability protocol.
 //
 //   CREATOR_ENDPOINT=https://creator.example/api \
-//   hummingbird_service_secret=<service-secret> \
+//   HUMMINGBIRD_SERVICE_SECRET=<service-secret> \
 //   PRODUCT_REF=<product-ref> \
 //   node scripts/creator-contract.mjs
 //
@@ -14,15 +14,15 @@
 //
 //   PORT=4100 node apps/fake-creator/dist/index.js
 //   CREATOR_ENDPOINT=http://127.0.0.1:4100 \
-//   hummingbird_service_secret=dev-service-secret PRODUCT_REF=product-1 \
+//   HUMMINGBIRD_SERVICE_SECRET=dev-service-secret PRODUCT_REF=product-1 \
 //   node scripts/creator-contract.mjs
 
 const endpoint = (process.env.CREATOR_ENDPOINT ?? '').replace(/\/$/, '');
-const token = process.env.hummingbird_service_secret;
+const token = process.env.HUMMINGBIRD_SERVICE_SECRET;
 const productRef = process.env.PRODUCT_REF;
 
 if (!endpoint) throw new Error('CREATOR_ENDPOINT is required');
-if (!token) throw new Error('hummingbird_service_secret is required');
+if (!token) throw new Error('HUMMINGBIRD_SERVICE_SECRET is required');
 if (!productRef) throw new Error('PRODUCT_REF is required');
 
 const failures = [];

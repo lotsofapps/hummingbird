@@ -133,7 +133,7 @@ async function fakeReport() {
   });
   if (response.status === 401)
     throw new Error(
-      `fake creator report returned 401; a reused fake must run with hummingbird_api_token=${fakeToken}`,
+      `fake creator report returned 401; a reused fake must run with HUMMINGBIRD_API_TOKEN=${fakeToken}`,
     );
   if (!response.ok)
     throw new Error(`fake creator report returned ${response.status}`);
@@ -158,8 +158,8 @@ function startFake() {
       env: {
         ...process.env,
         PORT: String(fakePort),
-        hummingbird_api_token: fakeToken,
-        hummingbird_service_secret: fakeServiceSecret,
+        HUMMINGBIRD_API_TOKEN: fakeToken,
+        HUMMINGBIRD_SERVICE_SECRET: fakeServiceSecret,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -269,7 +269,7 @@ try {
 
   const creatorConnectionId = provision(
     ['creator', creator.creator_id, 'smoke', project.id, creatorEndpoint],
-    { hummingbird_service_secret: fakeServiceSecret },
+    { HUMMINGBIRD_SERVICE_SECRET: fakeServiceSecret },
   );
   pass('creator connection', creatorConnectionId);
 

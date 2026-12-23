@@ -97,7 +97,7 @@ describe('creator endpoint contract check (AC-15)', () => {
     try {
       const result = await runContractCheck({
         CREATOR_ENDPOINT: fixture.endpoint,
-        hummingbird_service_secret: 'token',
+        HUMMINGBIRD_SERVICE_SECRET: 'token',
         PRODUCT_REF: 'product-1',
       });
 
@@ -116,7 +116,7 @@ describe('creator endpoint contract check (AC-15)', () => {
     try {
       const result = await runContractCheck({
         CREATOR_ENDPOINT: fixture.endpoint,
-        hummingbird_service_secret: 'token',
+        HUMMINGBIRD_SERVICE_SECRET: 'token',
         PRODUCT_REF: 'product-1',
       });
 

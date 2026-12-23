@@ -223,7 +223,7 @@ export function classifyAvailability(
         status,
         message: `Service secret rejected (${status}).`,
         diagnosis:
-          "The creator service rejected the service secret. Its hummingbird_service_secret is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the service secret in the console and update the service.",
+          "The creator service rejected the service secret. Its HUMMINGBIRD_SERVICE_SECRET is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the service secret in the console and update the service.",
         ...service,
       };
     }

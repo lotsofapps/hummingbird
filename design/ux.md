@@ -290,7 +290,7 @@ A new creator sees:
     in place; the old secret stops working at once.` `Regenerate` asks once in place:
     `Regenerate the service secret?` with `Regenerate secret` (rust) and `Keep secret`. After
     the confirm the new secret shows in a charcoal pane in the row, never in a sheet, with
-    `Set it in your service as hummingbird_service_secret. Hummingbird sends this secret as
+    `Set it in your service as HUMMINGBIRD_SERVICE_SECRET. Hummingbird sends this secret as
     Authorization: Bearer when it calls your service. Your service checks it. It is not your
     API token.`, `Copy` (changes to `Copied`), `Copy env line` and `Close`. `Used by` lists the offers (`<names> · N
     offers`, `1 offer`, or `No offer uses this endpoint yet.`); `Changed` shows the time and
@@ -323,10 +323,10 @@ A new creator sees:
     `Markdown` and `llms.txt`. The long guide does not live on the page.
 - API tokens (`/setup/api-tokens`): token id, created time and state, with `Issue token` and
   `Revoke`, and a plain statement that the token goes in the service's
-  `hummingbird_api_token`. The quiet `?` on `Where it goes` says `set it in your service; your
+  `HUMMINGBIRD_API_TOKEN`. The quiet `?` on `Where it goes` says `set it in your service; your
   service sends it to the platform. It is not the service secret.`, and the row shows
-  `hummingbird_api_token` with `Copy env line`. A new token is shown once, in a sheet with
-  `Copy`, `Copy env line`, the env var `hummingbird_api_token`, and the help `It is not the
+  `HUMMINGBIRD_API_TOKEN` with `Copy env line`. A new token is shown once, in a sheet with
+  `Copy`, `Copy env line`, the env var `HUMMINGBIRD_API_TOKEN`, and the help `It is not the
   service secret.`; closing the sheet ends the only view. There is no last-use column and no
   rotate button; two active tokens coexist on purpose.
 - Activity: the audit log for the project, with a limit control and one sheet per entry.
@@ -625,7 +625,7 @@ covering inputs, buttons or links; row height does not change. On the
   (`<!-- design:locked:60f08a4 2026-12-22 -->`).
 - Re-locked again on 2026-12-22 to name the two credentials API token and Service secret:
   Setup → API tokens lives at `/setup/api-tokens`, the issue sheet and show-once panes show
-  `hummingbird_api_token` and `hummingbird_service_secret` with `Copy env line`, and the help
+  `HUMMINGBIRD_API_TOKEN` and `HUMMINGBIRD_SERVICE_SECRET` with `Copy env line`, and the help
   notes that each is not the other (`<!-- design:locked:fc853ee 2026-12-22 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
