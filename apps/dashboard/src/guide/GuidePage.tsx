@@ -437,8 +437,8 @@ export function GuidePage() {
                 secret at once. A token is shown once. Revoking it stops the
                 next call, with no grace period. Token routes accept only the
                 session cookie, so a leaked API token cannot issue or revoke API
-                tokens. Your service reads them as hummingbird_api_token and
-                hummingbird_service_secret.
+                tokens. Your service reads them as HUMMINGBIRD_API_TOKEN and
+                HUMMINGBIRD_SERVICE_SECRET.
               </p>
               <h2 className="sec" style={{ marginTop: 28 }}>
                 Never log or expose

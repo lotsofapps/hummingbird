@@ -468,9 +468,9 @@ describe('stack contract', () => {
       'startCommand: node apps/fake-creator/dist/index.js',
     );
     expect(fixture).toMatch(/- key: HOST\n\s+value: 0\.0\.0\.0/);
-    expect(fixture).toMatch(/- key: hummingbird_api_token\n\s+sync: false/);
+    expect(fixture).toMatch(/- key: HUMMINGBIRD_API_TOKEN\n\s+sync: false/);
     expect(fixture).toMatch(
-      /- key: hummingbird_service_secret\n\s+sync: false/,
+      /- key: HUMMINGBIRD_SERVICE_SECRET\n\s+sync: false/,
     );
     expect(fixture).toMatch(
       /- key: USAGE_BASE_URL\n\s+value: https:\/\/flea-market-dashboard\.onrender\.com/,
@@ -484,8 +484,8 @@ describe('stack contract', () => {
       'FAKE_FAULTS',
       'CAPACITY',
       'CREATOR_TOKEN',
-      'HUMMINGBIRD_API_TOKEN',
-      'HUMMINGBIRD_SERVICE_SECRET',
+      'hummingbird_api_token',
+      'hummingbird_service_secret',
       'CHECKOUT_RETURN_URL',
     ])
       expect(fixture).not.toContain(`key: ${retired}`);

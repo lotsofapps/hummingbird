@@ -4,7 +4,7 @@
 // is gated by SMOKE_TOKEN and must run with NODE_ENV other than production.
 //
 //   SMOKE_TOKEN=... BASE_URL=... USAGE_BASE_URL=... OPERATOR_TOKEN=... \
-//   CREATOR_ENDPOINT=... hummingbird_service_secret=... \
+//   CREATOR_ENDPOINT=... HUMMINGBIRD_SERVICE_SECRET=... \
 //   node apps/fake-buyer/dist/web.js
 //
 // Environment: PORT (3002), HOST (0.0.0.0), SMOKE_TOKEN (required, 16+ chars),
@@ -274,7 +274,7 @@ const requiredNames = [
   'USAGE_BASE_URL',
   'OPERATOR_TOKEN',
   'CREATOR_ENDPOINT',
-  'hummingbird_service_secret',
+  'HUMMINGBIRD_SERVICE_SECRET',
 ] as const;
 
 function failStart(message: string): void {
@@ -301,7 +301,7 @@ function smokeOptions(): FakeBuyerOptions {
     usageApiUrl: process.env.USAGE_BASE_URL ?? '',
     operatorToken: process.env.OPERATOR_TOKEN ?? '',
     creatorEndpoint: process.env.CREATOR_ENDPOINT ?? '',
-    serviceSecret: process.env.hummingbird_service_secret ?? '',
+    serviceSecret: process.env.HUMMINGBIRD_SERVICE_SECRET ?? '',
     requestTimeoutMs: integer('SMOKE_REQUEST_TIMEOUT_MS', 75_000),
   };
   const journalDir = process.env.JOURNAL_DIR;

@@ -6570,7 +6570,7 @@ describe('dashboard visual', () => {
           'Saving a new URL keeps the stored service secret.',
         );
         expect(await form.innerText()).not.toContain(
-          'hummingbird_service_secret',
+          'HUMMINGBIRD_SERVICE_SECRET',
         );
         expect(
           await form.getByRole('button', { name: 'Go to API tokens' }).count(),
@@ -6638,7 +6638,7 @@ describe('dashboard visual', () => {
         expect(paneText).toContain('Secret stored — write-only.');
         expect(paneText).toContain('Copy it now — it will not be shown again.');
         expect(paneText).toContain(
-          'Set it in your service as hummingbird_service_secret.',
+          'Set it in your service as HUMMINGBIRD_SERVICE_SECRET.',
         );
         expect(paneText).toContain(
           'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your API token.',
@@ -6660,7 +6660,7 @@ describe('dashboard visual', () => {
         );
         await pane.getByRole('button', { name: 'Copy env line' }).click();
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-          'hummingbird_service_secret=hb_service_secret_rotated',
+          'HUMMINGBIRD_SERVICE_SECRET=hb_service_secret_rotated',
         );
         await pane.getByRole('button', { name: 'Close' }).click();
         await expect
@@ -6924,7 +6924,7 @@ describe('dashboard visual', () => {
                     status: 401,
                     message: 'Service secret rejected (401).',
                     diagnosis:
-                      "The creator service rejected the service secret. Its hummingbird_service_secret is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the service secret in the console and update the service.",
+                      "The creator service rejected the service secret. Its HUMMINGBIRD_SERVICE_SECRET is unset or different from the secret saved on this connection. Make them match: set the service's env var to the saved secret, or regenerate the service secret in the console and update the service.",
                     serviceMessage: 'invalid service secret',
                   },
                   {
@@ -6968,7 +6968,9 @@ describe('dashboard visual', () => {
         );
         const alertText = await text(page.locator('.error-note').first());
         expect(alertText).toContain('availability · live · failed');
-        expect(alertText).toContain('hummingbird_service_secret');
+        expect(await page.locator('.error-note').first().innerText()).toContain(
+          'HUMMINGBIRD_SERVICE_SECRET',
+        );
         expect(alertText).toContain('service said: “invalid service secret”');
 
         const done = page.locator('.done-note');
@@ -7061,7 +7063,7 @@ describe('dashboard visual', () => {
         expect(secretNote).toContain('it is not your api token.');
         await page.keyboard.press('Escape');
         expect(await form.innerText()).not.toContain(
-          'hummingbird_service_secret',
+          'HUMMINGBIRD_SERVICE_SECRET',
         );
         expect(
           await form.getByRole('button', { name: 'Go to API tokens' }).count(),
@@ -7112,7 +7114,7 @@ describe('dashboard visual', () => {
         expect(paneText).toContain('Secret stored — write-only.');
         expect(paneText).toContain('Copy it now — it will not be shown again.');
         expect(paneText).toContain(
-          'Set it in your service as hummingbird_service_secret.',
+          'Set it in your service as HUMMINGBIRD_SERVICE_SECRET.',
         );
         expect(paneText).toContain(
           'Hummingbird sends this secret as Authorization: Bearer when it calls your service. Your service checks it. It is not your API token.',
@@ -7129,7 +7131,7 @@ describe('dashboard visual', () => {
         );
         await secretPane.getByRole('button', { name: 'Copy env line' }).click();
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-          'hummingbird_service_secret=hb_service_secret_new',
+          'HUMMINGBIRD_SERVICE_SECRET=hb_service_secret_new',
         );
         await secretPane.getByRole('button', { name: 'Close' }).click();
         await expect
@@ -7318,13 +7320,13 @@ describe('dashboard visual', () => {
         expect(await sheet.innerText()).toContain(
           'This is the only time the console shows it.',
         );
-        expect(await sheet.innerText()).toContain('hummingbird_api_token');
+        expect(await sheet.innerText()).toContain('HUMMINGBIRD_API_TOKEN');
         expect(await sheet.innerText()).toContain(
           'It is not the service secret.',
         );
         await sheet.getByRole('button', { name: 'Copy env line' }).click();
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-          'hummingbird_api_token=hb_creator_token_shown_once',
+          'HUMMINGBIRD_API_TOKEN=hb_creator_token_shown_once',
         );
         await sheet.getByRole('button', { name: 'Close' }).first().click();
         await expect

@@ -27,16 +27,16 @@ describe('fake creator exposure', () => {
 
   it('uses separate API token and service secret in the local smoke run', () => {
     const smoke = script('smoke-local.sh');
-    expect(smoke).toMatch(/hummingbird_api_token=dev-api-token/);
-    expect(smoke).toMatch(/hummingbird_service_secret=dev-service-secret/);
-    expect(smoke).toMatch(/hummingbird_service_secret=dev-service-secret/);
+    expect(smoke).toMatch(/HUMMINGBIRD_API_TOKEN=dev-api-token/);
+    expect(smoke).toMatch(/HUMMINGBIRD_SERVICE_SECRET=dev-service-secret/);
+    expect(smoke).toMatch(/HUMMINGBIRD_SERVICE_SECRET=dev-service-secret/);
     expect(smoke).toMatch(/\/health" "the fake creator"/);
     expect(smoke).not.toMatch(/FAKE_FAULTS/);
 
     const buyer = script('buyer-smoke.mjs');
-    expect(buyer).toContain('hummingbird_api_token: fakeToken');
-    expect(buyer).toContain('hummingbird_service_secret: fakeServiceSecret');
-    expect(buyer).toContain('hummingbird_service_secret: fakeServiceSecret');
+    expect(buyer).toContain('HUMMINGBIRD_API_TOKEN: fakeToken');
+    expect(buyer).toContain('HUMMINGBIRD_SERVICE_SECRET: fakeServiceSecret');
+    expect(buyer).toContain('HUMMINGBIRD_SERVICE_SECRET: fakeServiceSecret');
     expect(buyer).toContain('Bearer ${fakeToken}');
     expect(buyer).not.toMatch(/FAKE_FAULTS/);
   });

@@ -33,7 +33,7 @@ function runContractCheck(endpoint: string): Promise<{
         env: {
           ...process.env,
           CREATOR_ENDPOINT: endpoint,
-          hummingbird_service_secret: token,
+          HUMMINGBIRD_SERVICE_SECRET: token,
           PRODUCT_REF: 'product-1',
         },
         timeout: 20_000,

@@ -1,4 +1,4 @@
-<!-- design:locked:adbb49b 2026-12-23 -->
+<!-- design:locked:05fe197 2026-12-23 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -117,11 +117,11 @@ Open `index.html` in a browser to see the pack.
   one-option-per-plan offer editor picker, and the new offer wizard Name and Display name
   labels. No kit HTML page was redrawn (`<!-- design:locked:60f08a4 2026-12-22 -->`).
 - Re-locked on 2026-12-22 to rename the two platform credentials: API tokens at
-  `/setup/api-tokens` (Setup → API tokens), issued once with `hummingbird_api_token` and a
-  `Copy env line` action, and Service secrets with `hummingbird_service_secret` and
+  `/setup/api-tokens` (Setup → API tokens), issued once with `HUMMINGBIRD_API_TOKEN` and a
+  `Copy env line` action, and Service secrets with `HUMMINGBIRD_SERVICE_SECRET` and
   `Copy env line`. Renames the Setup page file to `api-tokens.html`, the icon to `token`, and
   the band and table parts to `band-tokens` and `tokenshead`
-  (`<!-- design:locked:fc853ee 2026-12-22 -->`).
+  (`<!-- design:locked:05fe197 2026-12-23 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).

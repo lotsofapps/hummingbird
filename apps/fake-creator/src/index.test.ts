@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // The checkout face is opt-in by two values: PADDLE_NOTIFICATION_SECRET and
-// hummingbird_api_token. Code owns the platform origin.
+// HUMMINGBIRD_API_TOKEN. Code owns the platform origin.
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = fileURLToPath(new URL('./index.ts', import.meta.url));
@@ -43,14 +43,15 @@ function baseEnv(): NodeJS.ProcessEnv {
     'HUMMING_BIRD_BASE_URL',
     'PADDLE_CONNECTION_ID',
     'PADDLE_NOTIFICATION_SECRET',
-    'hummingbird_api_token',
-    'hummingbird_service_secret',
+    'HUMMINGBIRD_API_TOKEN',
+    'HUMMINGBIRD_SERVICE_SECRET',
     'HUMMINGBIRD_PLATFORM',
     'FAKE_ALLOWED_PLATFORM_ORIGINS',
     'USAGE_BASE_URL',
     'FAKE_USAGE_OPERATION',
     // Retired names: nothing may read them.
-    'HUMMINGBIRD_API_TOKEN',
+    'hummingbird_api_token',
+    'hummingbird_service_secret',
     'CHECKOUT_RETURN_URL',
     'FAKE_FAULTS',
     'NODE_ENV',
@@ -64,7 +65,7 @@ describe('fake-creator entrypoint', () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      hummingbird_api_token: 'hb_live_token',
+      HUMMINGBIRD_API_TOKEN: 'hb_live_token',
     });
 
     expect(line).toContain('checkout served at /checkout');
@@ -74,7 +75,7 @@ describe('fake-creator entrypoint', () => {
     const line = await startupLine({
       ...baseEnv(),
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      hummingbird_api_token: 'hb_live_token',
+      HUMMINGBIRD_API_TOKEN: 'hb_live_token',
       HUMMINGBIRD_PLATFORM: 'staging',
       FAKE_ALLOWED_PLATFORM_ORIGINS: 'https://dashboard.test',
     });
@@ -88,7 +89,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       NODE_ENV: 'production',
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      hummingbird_api_token: 'hb_live_token',
+      HUMMINGBIRD_API_TOKEN: 'hb_live_token',
     });
 
     expect(line).toContain('posts to the development platform');
@@ -99,7 +100,7 @@ describe('fake-creator entrypoint', () => {
       startupLine({
         ...baseEnv(),
         PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-        hummingbird_api_token: 'hb_live_token',
+        HUMMINGBIRD_API_TOKEN: 'hb_live_token',
         HUMMINGBIRD_PLATFORM: 'production-eu',
       }),
     ).rejects.toThrow('exited with 1');
@@ -109,7 +110,7 @@ describe('fake-creator entrypoint', () => {
     const line = await startupLine({
       ...baseEnv(),
       USAGE_BASE_URL: 'http://127.0.0.1:3001',
-      hummingbird_api_token: 'hb_live_token',
+      HUMMINGBIRD_API_TOKEN: 'hb_live_token',
     });
 
     expect(line).toContain(
@@ -123,7 +124,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       USAGE_BASE_URL: 'http://127.0.0.1:3001',
       FAKE_USAGE_OPERATION: 'generate',
-      hummingbird_api_token: 'hb_live_token',
+      HUMMINGBIRD_API_TOKEN: 'hb_live_token',
     });
     expect(named).toContain(
       'use link served at /use using the generate operation',
@@ -132,7 +133,7 @@ describe('fake-creator entrypoint', () => {
     const missing = await startupLine({
       ...baseEnv(),
       FAKE_USAGE_OPERATION: 'generate',
-      hummingbird_api_token: 'hb_live_token',
+      HUMMINGBIRD_API_TOKEN: 'hb_live_token',
     });
     expect(missing).toContain('use disabled, /use answers 404');
   });
@@ -151,7 +152,7 @@ describe('fake-creator entrypoint', () => {
 
     const missingSecret = await startupLine({
       ...baseEnv(),
-      hummingbird_api_token: 'hb_live_token',
+      HUMMINGBIRD_API_TOKEN: 'hb_live_token',
     });
     expect(missingSecret).toContain('checkout disabled, /checkout answers 404');
 
@@ -159,7 +160,7 @@ describe('fake-creator entrypoint', () => {
       ...baseEnv(),
       NODE_ENV: 'production',
       PADDLE_NOTIFICATION_SECRET: 'whsec_test',
-      HUMMINGBIRD_API_TOKEN: 'hb_live_token',
+      hummingbird_api_token: 'hb_live_token',
     });
     expect(retiredKey).toContain('checkout disabled, /checkout answers 404');
   });

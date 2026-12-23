@@ -1979,7 +1979,7 @@ export function YourServiceEndpointPage({
                 </div>
                 <div className="pnote">
                   Set it in your service as{' '}
-                  <code>hummingbird_service_secret</code>. Hummingbird sends
+                  <code>HUMMINGBIRD_SERVICE_SECRET</code>. Hummingbird sends
                   this secret as <code>Authorization: Bearer</code> when it
                   calls your service. Your service checks it. It is not your API
                   token.
@@ -1998,7 +1998,7 @@ export function YourServiceEndpointPage({
                     type="button"
                     onClick={() => {
                       void navigator.clipboard.writeText(
-                        `hummingbird_service_secret=${secret}`,
+                        `HUMMINGBIRD_SERVICE_SECRET=${secret}`,
                       );
                     }}
                   >

@@ -477,7 +477,7 @@ describe('endpoint test classifier', () => {
       serviceMessage: 'Bearer secret-token https://x.test/p?token=abc',
     });
     expect(rejected.message).toContain('Service secret rejected (401)');
-    expect(rejected.diagnosis).toContain('hummingbird_service_secret');
+    expect(rejected.diagnosis).toContain('HUMMINGBIRD_SERVICE_SECRET');
     expect(rejected.diagnosis).toContain('regenerate the service secret');
     expect(rejected.serviceMessage).not.toContain('secret-token');
     expect(rejected.serviceMessage).not.toContain('token=abc');

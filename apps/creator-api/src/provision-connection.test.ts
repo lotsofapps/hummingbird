@@ -58,7 +58,7 @@ describe('provisionConnection', () => {
     const { dependencies, provisionCreator, readSecret, stdout, stderr } =
       setup();
     await expect(provisionConnection(validArgs, dependencies)).resolves.toBe(0);
-    expect(readSecret).toHaveBeenCalledWith('hummingbird_service_secret');
+    expect(readSecret).toHaveBeenCalledWith('HUMMINGBIRD_SERVICE_SECRET');
     expect(provisionCreator).toHaveBeenCalledWith({
       creatorId: 'creator_1',
       projectId: 'project_1',

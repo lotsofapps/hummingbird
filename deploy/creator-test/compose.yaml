@@ -30,17 +30,17 @@ services:
       HOST: '${HOST:-0.0.0.0}'
       # The creator's API token: the bearer the fault and report face requires,
       # and the key the checkout and use faces present to the platform. It is
-      # separate from hummingbird_service_secret, the creator face's bearer.
+      # separate from HUMMINGBIRD_SERVICE_SECRET, the creator face's bearer.
       # When NODE_ENV is not production, an unset value falls back to
       # dev-api-token.
-      hummingbird_api_token: '${hummingbird_api_token:-dev-api-token}'
+      HUMMINGBIRD_API_TOKEN: '${HUMMINGBIRD_API_TOKEN:-dev-api-token}'
       # The connection's service secret: the bearer the creator face requires
       # on POST /v1/availability. The platform generates it when the connection
       # is created or regenerated and shows it once. When NODE_ENV is not
       # production, an unset value falls back to dev-service-secret.
-      hummingbird_service_secret: '${hummingbird_service_secret:-dev-service-secret}'
+      HUMMINGBIRD_SERVICE_SECRET: '${HUMMINGBIRD_SERVICE_SECRET:-dev-service-secret}'
       # Empty serves no checkout page. Set PADDLE_NOTIFICATION_SECRET and
-      # hummingbird_api_token to serve GET /checkout and POST /checkout/pay.
+      # HUMMINGBIRD_API_TOKEN to serve GET /checkout and POST /checkout/pay.
       # HUMMINGBIRD_PLATFORM names the platform Pay finishes on; unset is the
       # local platform at buyer.localhost:8080, which is not the host, so Pay
       # answers 502 here. Run the fake on the host, or name staging or
@@ -48,7 +48,7 @@ services:
       PADDLE_NOTIFICATION_SECRET: '${PADDLE_NOTIFICATION_SECRET:-}'
       HUMMINGBIRD_PLATFORM: '${HUMMINGBIRD_PLATFORM:-development}'
       FAKE_ALLOWED_PLATFORM_ORIGINS: '${FAKE_ALLOWED_PLATFORM_ORIGINS:-}'
-      # Empty serves no use page. Set USAGE_BASE_URL and hummingbird_api_token
+      # Empty serves no use page. Set USAGE_BASE_URL and HUMMINGBIRD_API_TOKEN
       # to serve GET /use, which reads the buyer's secret from the hb_use query
       # parameter and checks quota through the Usage API. FAKE_USAGE_OPERATION
       # names the operation the page charges; unset is answer.
