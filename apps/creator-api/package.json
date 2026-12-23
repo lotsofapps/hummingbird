@@ -23,7 +23,7 @@
     "provision-connection": "tsx src/provision-connection.ts"
   },
   "dependencies": {
-    "@fastify/cors": "^11.4.0",
+    "@fastify/cors": "^11.4.3",
     "@hummingbird/application": "workspace:*",
     "@hummingbird/contracts": "workspace:*",
     "@hummingbird/db": "workspace:*",
