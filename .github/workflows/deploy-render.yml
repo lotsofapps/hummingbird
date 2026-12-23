@@ -235,6 +235,10 @@ jobs:
           BUYER_URL: ${{ vars.RENDER_BUYER_URL }}
           DASHBOARD_URL: ${{ vars.RENDER_DASHBOARD_URL }}
           EXPECTED_COMMIT: ${{ steps.release.outputs.commit }}
+          CREATOR_HOOK: ${{ secrets.RENDER_HOOK_CREATOR_API }}
+          BUYER_HOOK: ${{ secrets.RENDER_HOOK_BUYER }}
+          CREATOR_DIGEST: ${{ inputs.creatorDigest }}
+          BUYER_DIGEST: ${{ inputs.buyerDigest }}
         run: |
           set -euo pipefail
           # The deploy call only says "accepted". A service that boots into a
@@ -269,28 +273,68 @@ jobs:
             exit 1
           fi
 
+          # A hook's 2xx only says Render accepted the request. The deploy it
+          # starts can still fail and leave the old container serving, so a
+          # commit that never appears is retried once with the same digest or
+          # tag; the retry cannot deploy bytes the release did not smoke.
+          poll_version() {
+            local version_url=$1
+            SERVING=""
+            for attempt in $(seq 1 60); do
+              SERVING=$(curl --silent --show-error --max-time 10 \
+                "${version_url}" 2>/dev/null || true)
+              case "$SERVING" in
+                *"\"commit\":\"${EXPECTED_COMMIT}\""*) return 0 ;;
+              esac
+              sleep 5
+            done
+            return 1
+          }
+
+          redeploy() {
+            local name=$1 hook=$2 digest=$3 code
+            if [[ -z "$hook" ]]; then
+              echo "::error::no deploy hook for ${name}; cannot retry the deploy"
+              return 1
+            fi
+            if [[ -n "$digest" ]]; then
+              code=$(curl --silent --show-error \
+                --output /dev/null --write-out '%{http_code}' \
+                --get \
+                --data-urlencode "imgURL=${REGISTRY}/${OWNER,,}/hummingbird-${name}@${digest}" \
+                "$hook" || echo 000)
+            else
+              code=$(curl --silent --show-error \
+                --output /dev/null --write-out '%{http_code}' \
+                --request POST "$hook" || echo 000)
+            fi
+            if [[ "$code" != 2* ]]; then
+              echo "::error::the ${name} deploy retry hook answered HTTP ${code}"
+              return 1
+            fi
+            echo "retried hummingbird-${name} deploy (hook ${code})"
+          }
+
           # Readiness is answered by whatever container is live, and Render keeps
           # the old one serving until the new one passes its health check - so a
           # green roll could be the previous build. The image bakes the commit it
           # was built from; ask the service which one it is.
           version_url="${READY_URL%/}/version"
-          serving=""
-          for attempt in $(seq 1 60); do
-            serving=$(curl --silent --show-error --max-time 10 \
-              "${version_url}" 2>/dev/null || true)
-            case "$serving" in
-              *"\"commit\":\"${EXPECTED_COMMIT}\""*) serving=matched; break ;;
-            esac
-            sleep 5
+          for round in 1 2; do
+            if poll_version "$version_url"; then
+              echo "${version_url} reports ${EXPECTED_COMMIT}"
+              break
+            fi
+            if [[ "$round" == 2 ]]; then
+              # A service built before the image carried its own commit answers
+              # with null. That is not a licence to pass: a rollout nobody can
+              # prove is a rollout that may not have happened.
+              echo "::error::${version_url} never reported commit ${EXPECTED_COMMIT} after a retry (last answer: ${SERVING:-none}); the old container is still serving, so this deploy did not take"
+              exit 1
+            fi
+            echo "::warning::${version_url} has not reported ${EXPECTED_COMMIT}; retrying the creator-api deploy"
+            redeploy creator-api "$CREATOR_HOOK" "${CREATOR_DIGEST:-}"
           done
-          if [[ "$serving" != 'matched' ]]; then
-            # A service built before the image carried its own commit answers
-            # with null. That is not a licence to pass: a rollout nobody can
-            # prove is a rollout that may not have happened.
-            echo "::error::${version_url} never reported commit ${EXPECTED_COMMIT} within 5 minutes (last answer: ${serving:-none}); the old container is still serving, so this deploy did not take"
-            exit 1
-          fi
-          echo "${version_url} reports ${EXPECTED_COMMIT}"
 
           # The buyer host is its own service and its own rollout. Prove both
           # readiness and that the new image, not the old one, answers.
@@ -316,20 +360,18 @@ jobs:
             exit 1
           fi
           version_url="${buyer_url}/version"
-          serving=""
-          for attempt in $(seq 1 60); do
-            serving=$(curl --silent --show-error --max-time 10 \
-              "${version_url}" 2>/dev/null || true)
-            case "$serving" in
-              *"\"commit\":\"${EXPECTED_COMMIT}\""*) serving=matched; break ;;
-            esac
-            sleep 5
+          for round in 1 2; do
+            if poll_version "$version_url"; then
+              echo "${version_url} reports ${EXPECTED_COMMIT}"
+              break
+            fi
+            if [[ "$round" == 2 ]]; then
+              echo "::error::${version_url} never reported commit ${EXPECTED_COMMIT} after a retry (last answer: ${SERVING:-none}); the old buyer container is still serving, so this deploy did not take"
+              exit 1
+            fi
+            echo "::warning::${version_url} has not reported ${EXPECTED_COMMIT}; retrying the buyer deploy"
+            redeploy buyer "$BUYER_HOOK" "${BUYER_DIGEST:-}"
           done
-          if [[ "$serving" != 'matched' ]]; then
-            echo "::error::${version_url} never reported commit ${EXPECTED_COMMIT} within 5 minutes (last answer: ${serving:-none}); the old buyer container is still serving, so this deploy did not take"
-            exit 1
-          fi
-          echo "${version_url} reports ${EXPECTED_COMMIT}"
 
           # The dashboard was deployed above, but a 200 only proves a build is
           # served, not that it is this commit's - Render keeps the previous one

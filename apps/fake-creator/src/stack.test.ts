@@ -960,6 +960,20 @@ describe('stack contract', () => {
     expect(deploy).toMatch(/git rev-parse --verify "\$\{TAG\}\^\{commit\}"/);
     expect(deploy).toMatch(/\$\{READY_URL%\/\}\/version/);
     expect(deploy).toMatch(/never reported commit/);
+
+    // A hook's 2xx only says Render accepted the request. Run 51239287936
+    // accepted the buyer deploy by digest and still served the old container
+    // for five minutes, so a missed commit retries the same digest or tag once
+    // before failing: a transient rollout failure recovers, and an unproven
+    // rollout still fails.
+    expect(deploy).toMatch(/for round in 1 2; do/);
+    expect(deploy).toMatch(
+      /redeploy creator-api "\$CREATOR_HOOK" "\$\{CREATOR_DIGEST:-\}"/,
+    );
+    expect(deploy).toMatch(
+      /redeploy buyer "\$BUYER_HOOK" "\$\{BUYER_DIGEST:-\}"/,
+    );
+    expect(deploy).toMatch(/retried hummingbird-\$\{name\} deploy/);
     const release = read('.github/workflows/release.yml');
     expect(release).toMatch(/HB_BUILD_COMMIT="\$GITHUB_SHA"/);
     expect(release).toMatch(/--impure/);

@@ -1248,7 +1248,13 @@ so it belongs in the `stg` environment and is regenerated from the dashboard if
 it ever leaks. `RENDER_READY_URL` is what proves a deploy: `deploy-render.yml`
 polls `<url>/readyz` for eight minutes and fails the run if it never answers
 200, because a hook only reports that the request was accepted. A free instance
-has to wake, and the window allows for it.
+has to wake, and the window allows for it. Readiness alone is not proof: Render
+keeps the old container serving while the new one warms, so the workflow also
+polls `/version` for the release commit. If the commit never appears, it calls
+the same hook once more with the same digest or tag, then polls again and
+fails. In run 51239287936 the buyer hook answered 200 but the old container
+kept serving, so the retry covers a Render deploy that was accepted and did
+not take without letting an unproven rollout pass.
 
 ### The dashboard is the one artifact Render builds
 
