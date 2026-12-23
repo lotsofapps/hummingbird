@@ -1,4 +1,4 @@
-<!-- design:locked:adbb49b 2026-12-23 -->
+<!-- design:locked:05fe197 2026-12-23 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -626,7 +626,7 @@ covering inputs, buttons or links; row height does not change. On the
 - Re-locked again on 2026-12-22 to name the two credentials API token and Service secret:
   Setup → API tokens lives at `/setup/api-tokens`, the issue sheet and show-once panes show
   `HUMMINGBIRD_API_TOKEN` and `HUMMINGBIRD_SERVICE_SECRET` with `Copy env line`, and the help
-  notes that each is not the other (`<!-- design:locked:fc853ee 2026-12-22 -->`).
+  notes that each is not the other (`<!-- design:locked:05fe197 2026-12-23 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
