@@ -332,8 +332,22 @@ jobs:
             done
             ((${#refs[@]} > 0)) || { echo "nothing was pushed for ${name}" >&2; exit 1; }
             docker buildx imagetools create --tag "${image}:${TAG}" "${refs[@]}"
-            digest=$(docker buildx imagetools inspect \
-              "${image}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            # The registry can accept the push and still answer not found for
+            # the new tag for a few seconds, so poll until it resolves.
+            digest=""
+            for _ in $(seq 1 12); do
+              if digest=$(docker buildx imagetools inspect \
+                "${image}:${TAG}" --format '{{json .Manifest.Digest}}' \
+                2>/dev/null | tr -d '"'); then
+                if [[ -n "$digest" ]]; then break; fi
+              fi
+              digest=""
+              sleep 5
+            done
+            [[ -n "$digest" ]] || {
+              echo "::error::${image}:${TAG} was pushed but did not become readable" >&2
+              exit 1
+            }
             echo "| \`hummingbird-${name}:${TAG}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
             echo "wrote ${image}:${TAG} ${digest}"
           done

@@ -134,8 +134,22 @@ jobs:
             docker buildx imagetools create \
               --tag "${image}:${ENVIRONMENT}" \
               "${image}:${TAG}"
-            digest=$(docker buildx imagetools inspect \
-              "${image}:${ENVIRONMENT}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            # The registry can accept the push and still answer not found for
+            # the new tag for a few seconds, so poll until it resolves.
+            digest=""
+            for _ in $(seq 1 12); do
+              if digest=$(docker buildx imagetools inspect \
+                "${image}:${ENVIRONMENT}" --format '{{json .Manifest.Digest}}' \
+                2>/dev/null | tr -d '"'); then
+                if [[ -n "$digest" ]]; then break; fi
+              fi
+              digest=""
+              sleep 5
+            done
+            [[ -n "$digest" ]] || {
+              echo "::error::${image}:${ENVIRONMENT} was pushed but did not become readable" >&2
+              exit 1
+            }
             echo "| \`hummingbird-${name}\` | \`${ENVIRONMENT}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
             echo "${image}:${ENVIRONMENT} -> ${TAG} ${digest}"
             # Only the web roles are handed to the deploy. The jobs image is
