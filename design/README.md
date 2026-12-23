@@ -113,8 +113,8 @@ Open `index.html` in a browser to see the pack.
   references, console errors and style parity with the approved mock frames
   (`<!-- design:locked:87ad93b 2026-12-22 -->`).
 - Re-locked on 2026-12-22 to rename the two platform credentials: API tokens at
-  `/setup/api-tokens` (Setup → API tokens), issued once with `hummingbird_api_token` and a
-  `Copy env line` action, and Service secrets with `hummingbird_service_secret` and
+  `/setup/api-tokens` (Setup → API tokens), issued once with `HUMMINGBIRD_API_TOKEN` and a
+  `Copy env line` action, and Service secrets with `HUMMINGBIRD_SERVICE_SECRET` and
   `Copy env line`. Renames the Setup page file to `api-tokens.html`, the icon to `token`, and
   the band and table parts to `band-tokens` and `tokenshead`
   (`<!-- design:locked:fc853ee 2026-12-22 -->`).

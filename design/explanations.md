@@ -242,7 +242,7 @@ Two notes today.
 | `Where it goes` | set it in your service; your service sends it to the platform. It is not the service secret. | Hide behind `?` |
 | (none) | A token is shown once, when it is issued. Revoking it stops your service at the next call; there is no grace period. | Stays visible. This is a consequence warning. |
 
-The issue sheet names `hummingbird_api_token`, says `It is not the service secret.`,
+The issue sheet names `HUMMINGBIRD_API_TOKEN`, says `It is not the service secret.`,
 and offers `Copy` and `Copy env line`.
 
 ### Offer detail
@@ -298,7 +298,7 @@ The link expires on its own.` stays visible: the link is shown once.
 
 The generate / regenerate notes stay visible. They say the secret is shown
 once, or that the old secret stops working at once. The shown-once pane names
-`hummingbird_service_secret`, shows `Copy env line`, and says `It is not your API
+`HUMMINGBIRD_SERVICE_SECRET`, shows `Copy env line`, and says `It is not your API
 token.`
 
 **Edit service / Add service**

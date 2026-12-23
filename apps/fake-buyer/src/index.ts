@@ -3,11 +3,11 @@
 //
 //   BASE_URL=http://127.0.0.1:3000 USAGE_BASE_URL=http://127.0.0.1:3001 \
 //   OPERATOR_TOKEN=<token> CREATOR_ENDPOINT=http://127.0.0.1:4100 \
-//   hummingbird_service_secret=dev-creator-token \
+//   HUMMINGBIRD_SERVICE_SECRET=dev-creator-token \
 //   node apps/fake-buyer/dist/index.js
 //
 // Environment: BASE_URL (3000), USAGE_BASE_URL (3001), OPERATOR_TOKEN,
-// CREATOR_ENDPOINT, hummingbird_service_secret (all required), JOURNAL_DIR (default
+// CREATOR_ENDPOINT, HUMMINGBIRD_SERVICE_SECRET (all required), JOURNAL_DIR (default
 // var/runs). scripts/demo.sh starts the stack and runs this once.
 //
 // It is a development and test tool. NODE_ENV=production is refused. A failing
@@ -42,7 +42,7 @@ const result = await runFakeBuyer({
   usageApiUrl: baseUrl('USAGE_BASE_URL', 'http://127.0.0.1:3001'),
   operatorToken: required('OPERATOR_TOKEN'),
   creatorEndpoint: required('CREATOR_ENDPOINT'),
-  serviceSecret: required('hummingbird_service_secret'),
+  serviceSecret: required('HUMMINGBIRD_SERVICE_SECRET'),
   ...(process.env.JOURNAL_DIR ? { journalDir: process.env.JOURNAL_DIR } : {}),
 });
 

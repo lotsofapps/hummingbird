@@ -502,14 +502,14 @@ function ApiTokensSection({ navigate }: { navigate: (next: string) => void }) {
         </div>
         <div className="v">
           <div className="guide-row">
-            <code>hummingbird_api_token</code>
+            <code>HUMMINGBIRD_API_TOKEN</code>
           </div>
           <div className="acts">
             <button
               type="button"
               className="lnk"
               onClick={() => {
-                void navigator.clipboard?.writeText('hummingbird_api_token=');
+                void navigator.clipboard?.writeText('HUMMINGBIRD_API_TOKEN=');
               }}
             >
               Copy env line
@@ -618,7 +618,7 @@ function IssueTokenSheet({
                   This is the only time the console shows it. Copy it now.
                 </div>
                 <div className="pnote">
-                  Set it as <code>hummingbird_api_token</code> in your service.
+                  Set it as <code>HUMMINGBIRD_API_TOKEN</code> in your service.
                   Your service sends it as <code>Authorization: Bearer</code> on
                   calls into Hummingbird. It is not the service secret.
                 </div>
@@ -637,7 +637,7 @@ function IssueTokenSheet({
                     className="lnk"
                     onClick={() => {
                       void navigator.clipboard?.writeText(
-                        `hummingbird_api_token=${secret}`,
+                        `HUMMINGBIRD_API_TOKEN=${secret}`,
                       );
                     }}
                   >

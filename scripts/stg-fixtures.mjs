@@ -7,7 +7,7 @@
 //   DATABASE_URL=<url> \
 //   CREATOR_ENDPOINT=https://creator.example/api \
 //   FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
-//   hummingbird_api_token=<the creator's API token> \
+//   HUMMINGBIRD_API_TOKEN=<the creator's API token> \
 //   [BASE_URL=https://<tunnel>] [PRODUCT_REF=...] \
 //   node scripts/stg-fixtures.mjs [--verify]
 //
@@ -15,7 +15,7 @@
 // creator's plan with scripts/stg-fixture-seed.mjs. Older fixture projects
 // named stg-fixture-* can be removed from the capacity count with:
 //
-//   DATABASE_URL=<url> hummingbird_api_token=<key> BASE_URL=https://<tunnel> \
+//   DATABASE_URL=<url> HUMMINGBIRD_API_TOKEN=<key> BASE_URL=https://<tunnel> \
 //   node scripts/stg-fixtures.mjs --reset
 //
 // --reset archives only projects of this creator whose name starts with
@@ -27,15 +27,15 @@
 // POST /v1/connections, the same route the dashboard uses for Add endpoint.
 // The platform generates the service secret itself and returns it once when
 // it creates the connection; the run prints it so the fake's
-// hummingbird_service_secret can be set to it. Updating an existing
+// HUMMINGBIRD_SERVICE_SECRET can be set to it. Updating an existing
 // connection keeps the stored secret, so a reuse run does not print it.
 //
-// Without hummingbird_api_token the run needs OPERATOR_TOKEN and
-// hummingbird_service_secret, the bearer the fake's creator face requires,
+// Without HUMMINGBIRD_API_TOKEN the run needs OPERATOR_TOKEN and
+// HUMMINGBIRD_SERVICE_SECRET, the bearer the fake's creator face requires,
 // and provisions or reuses a creator, issuing a fresh key. It attaches the
 // endpoint through POST /v1/operator/creators/:id/endpoint with that endpoint
 // secret as the bearer. It then prints a note that the fake's
-// hummingbird_api_token must be set to the issued API token or its outbound
+// HUMMINGBIRD_API_TOKEN must be set to the issued API token or its outbound
 // calls answer 401. The API token is never printed.
 //
 // The project named stg-fixture is reused when it exists, so reruns update
@@ -50,8 +50,8 @@
 // Point the fake's env at the same creator so it can send the paid notice:
 //
 //   PADDLE_NOTIFICATION_SECRET=<the secret Paddle signs with>
-//   hummingbird_api_token=<the creator's API token>
-//   hummingbird_service_secret=<the service secret the platform generated>
+//   HUMMINGBIRD_API_TOKEN=<the creator's API token>
+//   HUMMINGBIRD_SERVICE_SECRET=<the service secret the platform generated>
 //
 // The fake names its platform with HUMMINGBIRD_PLATFORM (unset means
 // development); staging's deploy sets it to production. The fake ignores
@@ -78,11 +78,11 @@ import { randomUUID } from 'node:crypto';
 const fakeCheckoutUrl = process.env.FAKE_CHECKOUT_URL?.trim() || null;
 // The creator's existing API token, created in the dashboard. When set, the
 // API token names the creator, so no creator id or operator token is needed.
-const providedApiToken = process.env.hummingbird_api_token?.trim() || null;
+const providedApiToken = process.env.HUMMINGBIRD_API_TOKEN?.trim() || null;
 // The bearer the fake's creator face requires. The operator path supplies it
 // to the attach route; the supplied-key path gets a generated value instead.
 const providedServiceSecret =
-  process.env.hummingbird_service_secret?.trim() || null;
+  process.env.HUMMINGBIRD_SERVICE_SECRET?.trim() || null;
 const baseUrl = (process.env.BASE_URL ?? 'http://127.0.0.1:3000').replace(
   /\/$/,
   '',
@@ -110,12 +110,12 @@ const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
 
 Environment: DATABASE_URL, BASE_URL (default http://127.0.0.1:3000).
 A normal run also needs CREATOR_ENDPOINT, FAKE_CHECKOUT_URL, PRODUCT_REF, and
-either hummingbird_api_token (the creator's API token, created in the
+either HUMMINGBIRD_API_TOKEN (the creator's API token, created in the
 dashboard; the only creator input the rehearsal needs; never printed) or
-OPERATOR_TOKEN and hummingbird_service_secret (the fake's service secret,
+OPERATOR_TOKEN and HUMMINGBIRD_SERVICE_SECRET (the fake's service secret,
 sent to the operator attach route). After a supplied-key run creates the
 connection it prints the generated service secret once for the fake's env.
---reset needs DATABASE_URL and hummingbird_api_token.`;
+--reset needs DATABASE_URL and HUMMINGBIRD_API_TOKEN.`;
 
 let verify = false;
 let reset = false;
@@ -147,20 +147,20 @@ if (reset && verify) {
 }
 if (reset && reuseCreator) {
   console.error(
-    'stg-fixtures: --reset uses hummingbird_api_token, not --creator',
+    'stg-fixtures: --reset uses HUMMINGBIRD_API_TOKEN, not --creator',
   );
   process.exit(1);
 }
 
 const required = reset
-  ? ['DATABASE_URL', 'hummingbird_api_token']
+  ? ['DATABASE_URL', 'HUMMINGBIRD_API_TOKEN']
   : [
       'DATABASE_URL',
       'CREATOR_ENDPOINT',
       'FAKE_CHECKOUT_URL',
       ...(providedApiToken
         ? []
-        : ['OPERATOR_TOKEN', 'hummingbird_service_secret']),
+        : ['OPERATOR_TOKEN', 'HUMMINGBIRD_SERVICE_SECRET']),
     ];
 const missing = required.filter((name) => !process.env[name]);
 if (missing.length > 0) {
@@ -246,7 +246,7 @@ function handleFromCookieValue(value) {
 }
 
 // The API token is held in memory for the run and never printed. A supplied
-// hummingbird_api_token is the creator's existing API token, so no token is
+// HUMMINGBIRD_API_TOKEN is the creator's existing API token, so no token is
 // issued and no operator route is called.
 async function creatorIdentity() {
   if (providedApiToken) {
@@ -757,12 +757,12 @@ try {
     console.log(`item       ${published.slug}`);
     console.log(`configs    sandbox, live -> ${fakeCheckoutUrl}`);
     console.log(
-      'fake env   PADDLE_NOTIFICATION_SECRET, hummingbird_api_token, hummingbird_service_secret',
+      'fake env   PADDLE_NOTIFICATION_SECRET, HUMMINGBIRD_API_TOKEN, HUMMINGBIRD_SERVICE_SECRET',
     );
     if (createdServiceSecret) {
       console.log(`service    ${createdServiceSecret}`);
       console.log(
-        "note       set the fake's hummingbird_service_secret to this generated secret;",
+        "note       set the fake's HUMMINGBIRD_SERVICE_SECRET to this generated secret;",
       );
       console.log(
         '           the platform shows it once, when it first creates the connection',
@@ -772,12 +772,12 @@ try {
         'note       the existing connection keeps its stored service secret;',
       );
       console.log(
-        "           the fake's hummingbird_service_secret must be that stored secret",
+        "           the fake's HUMMINGBIRD_SERVICE_SECRET must be that stored secret",
       );
     }
     if (issued) {
       console.log(
-        "note       set the fake's hummingbird_api_token to the API token this run issued;",
+        "note       set the fake's HUMMINGBIRD_API_TOKEN to the API token this run issued;",
       );
       console.log(
         '           its outbound paid notice and metering calls answer 401 without it (the API token is not printed)',

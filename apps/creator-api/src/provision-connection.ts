@@ -41,7 +41,7 @@ try {
     const [projectId, endpointUrl] = publicArgs;
     if (!projectId) throw new Error('creator project ID is required');
     if (!endpointUrl) throw new Error('creator endpoint URL is required');
-    const bearerToken = await readSecret('hummingbird_service_secret');
+    const bearerToken = await readSecret('HUMMINGBIRD_SERVICE_SECRET');
     if (!bearerToken) throw new Error('service secret is required');
     const id = await connections.provisionCreator({
       creatorId,

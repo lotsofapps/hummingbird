@@ -361,7 +361,7 @@ describe('stg-fixtures', () => {
     try {
       const result = await runScript('stg-fixtures.mjs', ['--reset'], {
         DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
-        hummingbird_api_token: 'api-token',
+        HUMMINGBIRD_API_TOKEN: 'api-token',
         BASE_URL: mock.url,
         CREATOR_ENDPOINT: undefined,
         FAKE_CHECKOUT_URL: undefined,
@@ -388,11 +388,11 @@ describe('stg-fixtures', () => {
 
       const missingKey = await runScript('stg-fixtures.mjs', ['--reset'], {
         DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
-        hummingbird_api_token: undefined,
+        HUMMINGBIRD_API_TOKEN: undefined,
         BASE_URL: mock.url,
       });
       expect(missingKey.code).toBe(1);
-      expect(missingKey.stderr).toContain('missing hummingbird_api_token');
+      expect(missingKey.stderr).toContain('missing HUMMINGBIRD_API_TOKEN');
       expect(mock.requests).toHaveLength(3);
     } finally {
       await mock.close();
@@ -415,7 +415,7 @@ describe('stg-fixtures', () => {
         DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
         CREATOR_ENDPOINT: 'https://creator.example/api',
         FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
-        hummingbird_api_token: 'api-token',
+        HUMMINGBIRD_API_TOKEN: 'api-token',
         BASE_URL: mock.url,
         OPERATOR_TOKEN: undefined,
         PRODUCT_REF: 'stg-fixture',
@@ -495,10 +495,10 @@ describe('stg-fixtures', () => {
         DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
         CREATOR_ENDPOINT: 'https://creator.example/api',
         FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
-        hummingbird_api_token: 'api-token',
+        HUMMINGBIRD_API_TOKEN: 'api-token',
         BASE_URL: mock.url,
         OPERATOR_TOKEN: undefined,
-        hummingbird_service_secret: undefined,
+        HUMMINGBIRD_SERVICE_SECRET: undefined,
         PRODUCT_REF: 'stg-fixture',
       });
       expect(result.stderr).toBe('');
@@ -525,15 +525,15 @@ describe('stg-fixtures', () => {
           .filter((line) => line.includes(generatedServiceSecret)),
       ).toEqual([`service    ${generatedServiceSecret}`]);
       expect(result.stdout).toContain(
-        "set the fake's hummingbird_service_secret to this generated secret",
+        "set the fake's HUMMINGBIRD_SERVICE_SECRET to this generated secret",
       );
-      expect(result.stdout).toContain('hummingbird_service_secret');
+      expect(result.stdout).toContain('HUMMINGBIRD_SERVICE_SECRET');
     } finally {
       await mock.close();
     }
   });
 
-  it('sends hummingbird_service_secret as the operator attach bearer', async () => {
+  it('sends HUMMINGBIRD_SERVICE_SECRET as the operator attach bearer', async () => {
     const creatorId = '11111111-1111-4111-8111-111111111111';
     const { mock, projectId, connectionId } = await startFixtureMock();
     try {
@@ -544,9 +544,9 @@ describe('stg-fixtures', () => {
           DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
           CREATOR_ENDPOINT: 'https://creator.example/api',
           FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
-          hummingbird_api_token: undefined,
+          HUMMINGBIRD_API_TOKEN: undefined,
           OPERATOR_TOKEN: 'operator-token',
-          hummingbird_service_secret: 'fake-service-secret',
+          HUMMINGBIRD_SERVICE_SECRET: 'fake-service-secret',
           BASE_URL: mock.url,
           PRODUCT_REF: 'stg-fixture',
         },
@@ -574,19 +574,19 @@ describe('stg-fixtures', () => {
     }
   });
 
-  it('requires hummingbird_service_secret on the operator path', async () => {
+  it('requires HUMMINGBIRD_SERVICE_SECRET on the operator path', async () => {
     const result = await runScript('stg-fixtures.mjs', [], {
       DATABASE_URL: 'postgres://u:p@127.0.0.1:1/db',
       CREATOR_ENDPOINT: 'https://creator.example/api',
       FAKE_CHECKOUT_URL: 'https://fake.example/checkout',
-      hummingbird_api_token: undefined,
+      HUMMINGBIRD_API_TOKEN: undefined,
       OPERATOR_TOKEN: 'operator-token',
-      hummingbird_service_secret: undefined,
+      HUMMINGBIRD_SERVICE_SECRET: undefined,
       BASE_URL: 'http://127.0.0.1:1',
       PRODUCT_REF: 'stg-fixture',
     });
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain('missing hummingbird_service_secret');
+    expect(result.stderr).toContain('missing HUMMINGBIRD_SERVICE_SECRET');
     expect(result.stdout).toBe('');
   });
 });
