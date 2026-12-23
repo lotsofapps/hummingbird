@@ -2204,6 +2204,7 @@ export function createServer({
   const creatorEndpointUseCases = createCreatorEndpointUseCases({
     store: connections,
     creator,
+    platformBaseUrl,
   });
 
   app.post('/v1/connections', async (request, reply) => {

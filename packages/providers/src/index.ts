@@ -10,6 +10,9 @@ export {
   parseCreatorEndpointAllowlist,
 } from './creator-endpoint-allowlist.js';
 export {
+  type CheckoutHandoff,
+  type CheckoutProbe,
+  type CheckoutTestTarget,
   type ConfirmInput,
   type CreatorFailureKind,
   CreatorRequestError,
@@ -21,8 +24,11 @@ export {
   type ReservationService,
   type ReserveInput,
   bodyServiceMessage,
+  checkoutProbe,
   extractServiceMessage,
   sanitizeServiceMessage,
+  withCheckoutHandoff,
+  withCheckoutProbe,
 } from './commerce.js';
 export {
   type OidcConfig,

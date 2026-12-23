@@ -391,9 +391,8 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
     actions, each 10 px under the note above it (rules 14 and 15): a done note when the check
     passes, an error note when it fails. The label (`.clab`) names the check and its state:
     `Availability · live · Passed` or `Availability · live · Failed` (`sandbox` for a sandbox
-    project), `Sandbox checkout URL · Passed`, `Live checkout URL · Passed`, `Sandbox
-    checkout URL · Reachable` or `Live checkout URL · Reachable` (a 4xx that asks for the
-    order details), or `Sandbox checkout URL · Failed` / `Live checkout URL · Failed`. The
+    project), `Sandbox checkout URL · Passed`, `Live checkout URL · Passed`, or `Sandbox
+    checkout URL · Failed` / `Live checkout URL · Failed`. The
     message under the label is bold. A diagnosis paragraph `.note-detail` (weight 400) and
     the service's own words as `.note-said` (weight 400, italic): `Service said: “…”` follow
     it. A failed request that returns no checks prints one error note without a label:

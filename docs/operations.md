@@ -857,9 +857,17 @@ Authorization: Bearer <API token or session cookie>
 
 The platform sends `{"product_ref":"probe", ...active mode context}` to
 `POST <endpoint>/v1/availability` (or the active mode's `service_url` override)
-with the stored bearer, and sends a GET to each checkout URL where Provider
-checkout is enabled. Every call uses the same guard, resolution, 5-second
-deadline and response cap as an offer load. It answers
+with the stored bearer, and sends one GET to each checkout URL where Provider
+checkout is enabled. The checkout GET is built by the same handoff helper as a
+buyer checkout with fixed fake probe values and that mode's stored params, so
+it carries the same query parameter names and encoding (`order_id`,
+`creator_id`, `checkout_key`, `amount_minor`, `currency`,
+`custom_data[order_id]`, `custom_data[checkout_nonce]`,
+`custom_data[creator_id]`, `mode`, `offer_id`, `offer_slug`, `offer_name`,
+`plan_version_id`, `quota`, `quota_unit`, `validity_seconds`, `params` as the
+JSON of that mode's stored params and `platform_base_url` when set). Every
+call uses the same guard, resolution, 5-second deadline and response cap as an
+offer load. It answers
 `200 {"checks": [...]}` with one plain passed or failed result per call:
 availability outcomes `available`, `unavailable`, `not_answering`,
 `service_secret_rejected`, `wrong_status` or `invalid_response`; checkout
@@ -867,9 +875,15 @@ outcomes `answered`, `wrong_status` or `not_answering`. Each failed check
 carries a plain `diagnosis`, an optional sanitized `serviceMessage` from the
 bounded response body (query values, Authorization headers and secret-looking
 values removed) and, for no answer, a `cause` (`timeout`, `dns`, `connection`,
-`tls`, `unsafe_host` or `unknown`). A checkout 4xx that asks for the order's
-details is reachable: it passes with outcome `answered` and status 4xx. A failed
-check is reported in `checks`, not as an HTTP error. Test writes nothing. The
+`tls`, `unsafe_host` or `unknown`). A checkout 2xx/3xx passes with outcome
+`answered`; a 4xx about missing order details or missing, invalid or unknown
+parameters fails with outcome `wrong_status` and a diagnosis to check how the
+page reads the query parameters; a 4xx that clearly rejects only the test order
+(for example order not found or does not exist) passes with outcome `answered`
+and a message that the page read the handoff and rejected only the fake test
+order; 401/403 fails as a login wall; a 404 without test-order meaning fails as
+no checkout page; 5xx fails as a server error. A failed check is reported in
+`checks`, not as an HTTP error. Test writes nothing. The
 save-time probe refuses a 401 or 403 with `422 service_secret_rejected` and
 message `service secret rejected`; any other HTTP answer is reachable.
 

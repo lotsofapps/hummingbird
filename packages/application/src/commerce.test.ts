@@ -11,6 +11,7 @@ import {
   createCommerceUseCases,
   createPurchaseHandleSigner,
 } from './commerce.js';
+import { withCheckoutProbe } from '@hummingbird/providers/commerce';
 import type { CreatorService } from '@hummingbird/providers/commerce';
 
 const snapshot: PurchaseSnapshot = {
@@ -531,6 +532,51 @@ describe('commerce use cases', () => {
     expect(handoff.searchParams.get('order_id')).toBe('order-1');
     expect(handoff.searchParams.get('platform_base_url')).toBe(
       'https://platform.example',
+    );
+  });
+
+  it('uses the same handoff parameter names for the buyer handoff and the console probe', async () => {
+    const f = fixture({
+      checkoutUrl: 'https://creator.example/checkout',
+      platformBaseUrl: 'https://platform.example/',
+    });
+    const live = {
+      ...projectConfig.live,
+      params: { tier: 'live', region: 'eu' },
+    };
+    vi.mocked(f.store.findPublishedItem).mockResolvedValue({
+      ...saleBase,
+      projectConfig: { ...projectConfig, live },
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+    });
+    const result = await f.useCases.checkout({
+      sellable_item_link_id: 'starter',
+      idempotency_key: 'checkout-key',
+    });
+    const handoff = new URL(result.checkout_url);
+    const probe = withCheckoutProbe(
+      new URL('https://creator.example/checkout'),
+      {
+        creatorId: 'creator-1',
+        mode: 'live',
+        params: { tier: 'live', region: 'eu' },
+        platformBaseUrl: 'https://platform.example/',
+      },
+    );
+    expect([...probe.searchParams.keys()].sort()).toEqual(
+      [...handoff.searchParams.keys()].sort(),
+    );
+    expect(probe.searchParams.get('mode')).toBe(
+      handoff.searchParams.get('mode'),
+    );
+    expect(probe.searchParams.get('params')).toBe(
+      handoff.searchParams.get('params'),
+    );
+    expect(probe.searchParams.get('creator_id')).toBe(
+      handoff.searchParams.get('creator_id'),
+    );
+    expect(probe.searchParams.get('platform_base_url')).toBe(
+      handoff.searchParams.get('platform_base_url'),
     );
   });
 

@@ -71,7 +71,11 @@ export type ConnectionStore = CreatorConnectionReader & {
     mode: 'sandbox' | 'live';
     params: Record<string, string>;
     serviceUrl: string | null;
-    checkoutUrls: { mode: 'sandbox' | 'live'; url: string }[];
+    checkoutUrls: {
+      mode: 'sandbox' | 'live';
+      url: string;
+      params: Record<string, string>;
+    }[];
   }>;
 };
 
@@ -338,6 +342,7 @@ export class PostgresConnectionStore implements ConnectionStore {
     const checkoutUrls: {
       mode: 'sandbox' | 'live';
       url: string;
+      params: Record<string, string>;
     }[] = [];
     for (const configMode of ['sandbox', 'live'] as const) {
       const modeConfig = config[configMode];
@@ -345,7 +350,11 @@ export class PostgresConnectionStore implements ConnectionStore {
         modeConfig.payment_paths.includes('provider_checkout') &&
         modeConfig.checkout_url
       )
-        checkoutUrls.push({ mode: configMode, url: modeConfig.checkout_url });
+        checkoutUrls.push({
+          mode: configMode,
+          url: modeConfig.checkout_url,
+          params: modeConfig.params,
+        });
     }
     return {
       mode,
