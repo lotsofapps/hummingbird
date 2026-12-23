@@ -262,7 +262,7 @@
     </div>
   </div>
 
-  <div class="cap"><b>4</b>Integration link sheet<span>New integration link creates one item-scoped link and shows it once with Copy. It carries no API token and can be revoked from the API section.</span></div>
+  <div class="cap"><b>4</b>Integration link sheet<span>New integration link creates one item-scoped link and shows the complete request once: POST URL, Content-Type header and JSON body with the offer's actual values. Copy curl copies a ready-to-run command; the link carries no API token and can be revoked from the API section.</span></div>
   <div class="frame">
     <div class="f-top"><div class="f-brand"><b>Hummingbird</b><span>Creator console · v3.1</span></div><div class="sp"></div><a class="f-guide" href="#">Guide</a><div class="f-chip">Northline <i>▾</i></div><div class="f-who">IL</div></div>
     <div class="f-body">
@@ -280,8 +280,27 @@
               <a class="lnk close" href="#">Close</a>
             </div>
             <div class="sect first">
-              <div class="k">Integration link</div>
-              <div class="v"><code class="claim-code">https://hmb.sh/v1/public/integrations/9f3ac27e4b81d5069f3ac27e4b81d506/claim-code</code><div class="acts"><a href="#">Copy link</a></div><p class="note">This link is shown only once. It can issue claim codes for this item and nothing else, carries no API token, and can be revoked here if it leaks.</p></div>
+              <div class="k">Method</div>
+              <div class="v"><code>POST</code></div>
+            </div>
+            <div class="sect">
+              <div class="k">URL</div>
+              <div class="v"><code class="claim-code">https://hmb.sh/v1/public/integrations/9f3ac27e4b81d5069f3ac27e4b81d506/claim-code</code><p class="note">The link is the capability. Send no API token or Authorization header.</p></div>
+            </div>
+            <div class="sect">
+              <div class="k">Header</div>
+              <div class="v"><code>Content-Type: application/json</code></div>
+            </div>
+            <div class="sect">
+              <div class="k">Body</div>
+              <div class="v"><pre class="request-code">{
+  "idempotency_key": "00000000-0000-4000-8000-000000000000",
+  "amount_minor": 1200
+}</pre><div class="acts"><a href="#">Copy curl</a><a href="#">Copy link</a></div><p class="note"><code>idempotency_key</code> is a fresh key for this request. Reusing it retries the same sale; a new key is a new sale.</p><p class="note"><code>amount_minor</code> is this offer's price in minor units: 1200 ($12.00).</p><p class="note">Optional — omit if not needed: <code>payment_code</code> (the other platform's transaction or receipt number, for example <code>"WX-2026-000123"</code>) and <code>channel</code> (where you sold it, for example <code>"wechat"</code>). Copy curl sends only the body above; add them yourself when needed.</p><p class="note">The call returns <code>200</code> with <code>{"claim_code":"…"}</code> for one claim code.</p></div>
+            </div>
+            <div class="sect">
+              <div class="k">Link</div>
+              <div class="v"><p class="note">This link is shown only once. It can issue claim codes for this item and nothing else, carries no API token, and can be revoked here if it leaks.</p></div>
             </div>
           </div>
         </div>

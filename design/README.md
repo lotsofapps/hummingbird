@@ -1,4 +1,4 @@
-<!-- design:locked:05fe197 2026-12-23 -->
+<!-- design:locked:STAMP 2026-12-24 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -122,6 +122,12 @@ Open `index.html` in a browser to see the pack.
   `Copy env line`. Renames the Setup page file to `api-tokens.html`, the icon to `token`, and
   the band and table parts to `band-tokens` and `tokenshead`
   (`<!-- design:locked:05fe197 2026-12-23 -->`).
+- Re-locked on 2026-12-24 to show the complete integration request in the offer's
+  integration link sheet: method `POST`, the real link URL, `Content-Type: application/json`,
+  the JSON body with the offer's actual values and a fresh `idempotency_key`, optional
+  `payment_code` and `channel` marked optional with placeholders, and `Copy curl`. Adds
+  `.request-code` to `components.css` and redraws the sheet in `offer.html`
+  (`<!-- design:locked:STAMP 2026-12-24 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).
