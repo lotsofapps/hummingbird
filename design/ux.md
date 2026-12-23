@@ -1,4 +1,4 @@
-<!-- design:locked:05fe197 2026-12-23 -->
+<!-- design:locked:d342543 2026-12-23 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map

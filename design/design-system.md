@@ -1,4 +1,4 @@
-<!-- design:locked:adbb49b 2026-12-23 -->
+<!-- design:locked:d342543 2026-12-23 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
