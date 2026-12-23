@@ -1620,13 +1620,7 @@ export function YourServiceEndpointPage({
           : 'Live checkout URL';
     const mode =
       check.kind === 'availability' && check.mode ? ` · ${check.mode}` : '';
-    const state = check.passed
-      ? check.kind === 'checkout' &&
-        check.status !== undefined &&
-        check.status >= 400
-        ? 'Reachable'
-        : 'Passed'
-      : 'Failed';
+    const state = check.passed ? 'Passed' : 'Failed';
     return `${name}${mode} · ${state}`;
   }
 

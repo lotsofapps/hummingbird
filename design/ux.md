@@ -1,4 +1,4 @@
-<!-- design:locked:05fe197 2026-12-23 -->
+<!-- design:locked:d342543 2026-12-23 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -258,16 +258,16 @@ A new creator sees:
     and the page says which offer.` `Test` keeps its label while it runs (disabled,
     `aria-busy="true"`). It makes one check per platform call: availability in the project's
     mode (`live` when the project is live, `sandbox` otherwise), then each checkout URL of a
-    mode with Provider checkout on, sandbox before live. Each check prints its own note under
-    the URL, above the actions: a done note when it passes, an error note when it fails. The
-    label names the check and its state: `Availability · live · Passed` or `Availability ·
-    live · Failed` (the mode word is `sandbox` or `live`), `Sandbox checkout URL · Passed`,
-    `Live checkout URL · Passed`, `Sandbox checkout URL · Reachable` or `Live checkout URL ·
-    Reachable` (a 4xx that asks for the order details), or `Sandbox checkout URL · Failed` /
-    `Live checkout URL · Failed`. The message under the label is bold, for example `The
-    service answered available.`, `The sandbox checkout URL answered with status 200.`, `The
-    sandbox checkout URL is reachable (status 400); the page asks for the order details.`,
-    `Service secret rejected (401).` or `The live checkout URL returned status 404.` A
+    mode with Provider checkout on, sandbox before live; each checkout URL is called as a
+    buyer handoff with fixed probe values. Each check prints its own note under the URL, above
+    the actions: a done note when it passes, an error note when it fails. The label names the
+    check and its state: `Availability · live · Passed` or `Availability · live · Failed` (the
+    mode word is `sandbox` or `live`), `Sandbox checkout URL · Passed`, `Live checkout URL ·
+    Passed`, or `Sandbox checkout URL · Failed` / `Live checkout URL · Failed`. The message
+    under the label is bold, for example `The service answered available.`, `The sandbox
+    checkout page accepted the handoff parameters and opened checkout for a test order.`,
+    `The sandbox checkout page did not accept the handoff parameters (status 400).`, `Service
+    secret rejected (401).` or `The live checkout URL returned status 404.` A
     diagnosis follows in regular weight and the service's own words in italic as `Service
     said: “…”`. When the request returns no checks, one error note prints without a label:
     `Failed · <status> · <message>` or `Failed · the platform did not answer`. `Replace` opens

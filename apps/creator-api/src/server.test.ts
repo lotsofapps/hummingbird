@@ -348,6 +348,7 @@ function creatorServer(
     reads?: CreatorReadStore;
     operatorToken?: string;
     handles?: PurchaseHandleSigner;
+    platformBaseUrl?: string;
   } = {},
 ): FastifyInstance {
   return createServer({
@@ -376,6 +377,9 @@ function creatorServer(
     hashToken: (raw) => `hashed:${raw}`,
     ticketBaseUrl: 'https://dash.example',
     operatorToken: options.operatorToken,
+    ...(options.platformBaseUrl !== undefined
+      ? { platformBaseUrl: options.platformBaseUrl }
+      : {}),
   });
 }
 
@@ -1731,6 +1735,7 @@ describe('creator-api server', () => {
     expect(testEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://creator.example/api',
       bearerToken: body.service_secret,
+      creatorId: 'creator-1',
       mode: 'live',
       params: {},
       serviceUrl: null,
@@ -1788,8 +1793,16 @@ describe('creator-api server', () => {
           params: { tier: 'pro' },
           serviceUrl: null,
           checkoutUrls: [
-            { mode: 'sandbox' as const, url: 'https://pay.example/sandbox' },
-            { mode: 'live' as const, url: 'https://pay.example/live' },
+            {
+              mode: 'sandbox' as const,
+              url: 'https://pay.example/sandbox',
+              params: { tier: 'sandbox' },
+            },
+            {
+              mode: 'live' as const,
+              url: 'https://pay.example/live',
+              params: { tier: 'live' },
+            },
           ],
         };
       },
@@ -1804,7 +1817,11 @@ describe('creator-api server', () => {
         { outcome: 'answered' as const, status: 404 },
       ],
     }));
-    server = creatorServer(scoped, { testEndpoint });
+    server = creatorServer(
+      scoped,
+      { testEndpoint },
+      { platformBaseUrl: 'https://hub.example' },
+    );
 
     const response = await server.inject({
       method: 'POST',
@@ -1830,7 +1847,8 @@ describe('creator-api server', () => {
           passed: true,
           outcome: 'answered',
           status: 200,
-          message: 'The sandbox checkout URL answered with status 200.',
+          message:
+            'The sandbox checkout page accepted the handoff parameters and opened checkout for a test order.',
         },
         {
           kind: 'checkout',
@@ -1847,10 +1865,23 @@ describe('creator-api server', () => {
     expect(testEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'token-1',
+      creatorId: 'creator-1',
       mode: 'sandbox',
       params: { tier: 'pro' },
       serviceUrl: null,
-      checkoutUrls: ['https://pay.example/sandbox', 'https://pay.example/live'],
+      checkoutUrls: [
+        {
+          mode: 'sandbox',
+          url: 'https://pay.example/sandbox',
+          params: { tier: 'sandbox' },
+        },
+        {
+          mode: 'live',
+          url: 'https://pay.example/live',
+          params: { tier: 'live' },
+        },
+      ],
+      platformBaseUrl: 'https://hub.example',
       runId: undefined,
     });
     expect(

@@ -30,6 +30,7 @@ export type CreatorEndpointRemoval =
 export type CreatorEndpointCheckoutTarget = {
   mode: ProjectMode;
   url: string;
+  params?: Record<string, string> | undefined;
 };
 
 export type CreatorEndpointProjectContext = CreatorRequestContext & {
@@ -79,6 +80,8 @@ export type CreatorEndpointDependencies = {
   store: CreatorEndpointStore;
   creator: Pick<CreatorService, 'probeEndpoint' | 'testEndpoint'>;
   newSecret?: () => string;
+  /** The platform origin the checkout handoff names, as the buyer sees it. */
+  platformBaseUrl?: string | undefined;
 };
 
 /** The row does not exist for this tenant, or the id names nothing. */
@@ -358,6 +361,38 @@ function needsOrderDetails(serviceMessage: string | undefined): boolean {
   );
 }
 
+/** The page complained that the handoff fields or params are absent or bad. */
+function mentionsHandoffProblem(serviceMessage: string | undefined): boolean {
+  if (!serviceMessage) return false;
+  if (needsOrderDetails(serviceMessage)) return true;
+  const text = serviceMessage.toLowerCase();
+  const field =
+    /\b(?:order_id|creator_id|checkout_key|amount_minor|currency|mode|offer_id|offer_slug|offer_name|plan_version_id|quota|quota_unit|validity_seconds|params|platform_base_url|handoff|query|parameters?)\b/;
+  const problem =
+    /\b(?:missing|required|require|requires|invalid|unknown|unexpected|unrecognized|unsupported|not\s+(?:provided|received|supplied|sent|present|valid)|must\s+(?:be\s+)?(?:provided|included|supplied|present)|could\s+not\s+be\s+read|cannot\s+be\s+read|failed\s+to\s+read)\b/;
+  if (field.test(text) && problem.test(text)) return true;
+  return /\b(?:missing|required)\s+(?:order|checkout)\b/.test(text);
+}
+
+/** The page read the handoff but its own order lookup found no test order. */
+function rejectsProbeOrder(serviceMessage: string | undefined): boolean {
+  if (!serviceMessage) return false;
+  if (mentionsHandoffProblem(serviceMessage)) return false;
+  const text = serviceMessage.toLowerCase();
+  if (
+    !/\b(?:order(?:\s+(?:id|number))?|checkout\s+session|purchase)\b/.test(text)
+  )
+    return false;
+  return (
+    /\b(?:not\s+found|does\s+not\s+exist|doesn['’]t\s+exist|was\s+not\s+found|is\s+not\s+recognized|is\s+unrecognized|is\s+unknown|is\s+invalid)\b/.test(
+      text,
+    ) ||
+    /\b(?:no\s+such|unknown|could\s+not\s+find|couldn['’]t\s+find|cannot\s+find|can['’]t\s+find|invalid)\b/.test(
+      text,
+    )
+  );
+}
+
 /** Turn one checkout URL status answer into one plain console check. */
 export function classifyCheckout(
   mode: ProjectMode,
@@ -386,16 +421,25 @@ export function classifyCheckout(
       passed: true,
       outcome: 'answered',
       status: outcome.status,
-      message: `The ${label} checkout URL answered with status ${outcome.status}.`,
+      message: `The ${label} checkout page accepted the handoff parameters and opened checkout for a test order.`,
+    };
+  }
+  if (outcome.status === 401 || outcome.status === 403) {
+    return {
+      kind: 'checkout',
+      mode,
+      passed: false,
+      outcome: 'wrong_status',
+      status: outcome.status,
+      message: `The ${label} checkout page requires a login (status ${outcome.status}).`,
+      diagnosis: `The checkout page refused the request (${outcome.status}) and may need a sign-in. Buyers cannot open it: check that the checkout URL is public and does not require a login.`,
+      ...service,
     };
   }
   if (
     outcome.status >= 400 &&
     outcome.status < 500 &&
-    outcome.status !== 401 &&
-    outcome.status !== 403 &&
-    outcome.status !== 404 &&
-    needsOrderDetails(outcome.serviceMessage)
+    rejectsProbeOrder(outcome.serviceMessage)
   ) {
     return {
       kind: 'checkout',
@@ -403,9 +447,24 @@ export function classifyCheckout(
       passed: true,
       outcome: 'answered',
       status: outcome.status,
-      message: `The ${label} checkout URL is reachable (status ${outcome.status}); the page asks for the order details.`,
-      diagnosis:
-        "A checkout page only opens with the order's details, so a plain GET is not a real order. The URL itself is reachable.",
+      message: `The ${label} checkout page read the handoff parameters and rejected only the fake test order.`,
+      diagnosis: `The page answered status ${outcome.status} because the fixed test order does not exist. That is expected: the page received and read the handoff parameters, and a real buyer checkout uses a real order.`,
+      ...service,
+    };
+  }
+  if (
+    outcome.status >= 400 &&
+    outcome.status < 500 &&
+    mentionsHandoffProblem(outcome.serviceMessage)
+  ) {
+    return {
+      kind: 'checkout',
+      mode,
+      passed: false,
+      outcome: 'wrong_status',
+      status: outcome.status,
+      message: `The ${label} checkout page did not accept the handoff parameters (status ${outcome.status}).`,
+      diagnosis: `The page asked for order details or complained about parameters. It did not receive or does not read the handoff parameters Hummingbird sends. Check how the checkout page reads the query parameters (order_id, checkout_key, params and the other handoff fields).`,
       ...service,
     };
   }
@@ -419,18 +478,6 @@ export function classifyCheckout(
       message: `The ${label} checkout URL returned status 404.`,
       diagnosis:
         "No checkout page exists at this URL. Check the checkout URL in the project's mode settings.",
-      ...service,
-    };
-  }
-  if (outcome.status === 401 || outcome.status === 403) {
-    return {
-      kind: 'checkout',
-      mode,
-      passed: false,
-      outcome: 'wrong_status',
-      status: outcome.status,
-      message: `The ${label} checkout URL returned status ${outcome.status}.`,
-      diagnosis: `The checkout page refused the request (${outcome.status}). Check that the checkout URL is public and does not need a login.`,
       ...service,
     };
   }
@@ -452,8 +499,8 @@ export function classifyCheckout(
     passed: false,
     outcome: 'wrong_status',
     status: outcome.status,
-    message: `The ${label} checkout URL returned status ${outcome.status}.`,
-    diagnosis: `The checkout URL refused the request (${outcome.status}). Check the URL and whether the page needs a real order or sign-in.`,
+    message: `The ${label} checkout URL refused the request (status ${outcome.status}).`,
+    diagnosis: `The checkout page refused the request (${outcome.status}) and did not open checkout for the test order. Check the checkout URL and how the page reads the handoff parameters.`,
     ...service,
   };
 }
@@ -462,6 +509,7 @@ export function createCreatorEndpointUseCases({
   store,
   creator,
   newSecret = () => randomBytes(32).toString('base64url'),
+  platformBaseUrl,
 }: CreatorEndpointDependencies) {
   return {
     /**
@@ -566,7 +614,8 @@ export function createCreatorEndpointUseCases({
     /**
      * Test every platform call this project makes: availability with the
      * stored service secret and active mode context, plus each configured
-     * Provider checkout URL. Every answer is reported as a plain check.
+     * Provider checkout URL called as a buyer handoff with probe values.
+     * Every answer is reported as a plain check.
      */
     async test(input: {
       creatorId: string;
@@ -586,8 +635,14 @@ export function createCreatorEndpointUseCases({
       const outcome = await creator.testEndpoint({
         endpointUrl: stored.endpointUrl,
         bearerToken: stored.serviceSecret,
+        creatorId: input.creatorId,
         ...requestContext(context),
-        checkoutUrls: checkoutTargets.map((target) => target.url),
+        checkoutUrls: checkoutTargets.map((target) => ({
+          mode: target.mode,
+          url: target.url,
+          params: target.params ?? {},
+        })),
+        ...(platformBaseUrl !== undefined ? { platformBaseUrl } : {}),
         runId: input.runId,
       });
       return {

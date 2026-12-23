@@ -30,6 +30,7 @@ import type {
   TicketView,
 } from '@hummingbird/contracts';
 import { presentationView } from '@hummingbird/contracts';
+import { withCheckoutHandoff } from '@hummingbird/providers/commerce';
 import type {
   CreatorService,
   ReservationService,
@@ -1767,47 +1768,26 @@ export function createCommerceUseCases({
         }
         if (handoff.protocol !== 'https:')
           throw new CommerceError('unavailable', 'checkout page is not HTTPS');
-        handoff.searchParams.set('order_id', created.orderId);
-        handoff.searchParams.set('creator_id', created.snapshot.creatorId);
-        handoff.searchParams.set('checkout_key', checkoutNonce);
-        handoff.searchParams.set(
-          'amount_minor',
-          String(created.snapshot.priceMinor),
-        );
-        handoff.searchParams.set('currency', created.snapshot.currency);
-        // Paddle-compatible names are kept so a creator page built for the
-        // Paddle handoff does not need a second shape.
-        handoff.searchParams.set('custom_data[order_id]', created.orderId);
-        handoff.searchParams.set('custom_data[checkout_nonce]', checkoutNonce);
-        handoff.searchParams.set(
-          'custom_data[creator_id]',
-          created.snapshot.creatorId,
-        );
-        const handoffParams = created.snapshot.handoffParams ?? {};
-        handoff.searchParams.set('mode', created.snapshot.mode ?? 'live');
-        handoff.searchParams.set('offer_id', created.snapshot.sellableItemId);
-        handoff.searchParams.set('offer_slug', created.snapshot.slug);
-        handoff.searchParams.set(
-          'offer_name',
-          metadataName(created.snapshot.metadata, created.snapshot.slug),
-        );
-        handoff.searchParams.set(
-          'plan_version_id',
-          created.snapshot.planVersionId,
-        );
-        handoff.searchParams.set('quota', String(created.snapshot.quota));
-        handoff.searchParams.set('quota_unit', created.snapshot.quotaUnit);
-        handoff.searchParams.set(
-          'validity_seconds',
-          String(created.snapshot.validitySeconds),
-        );
-        handoff.searchParams.set('params', JSON.stringify(handoffParams));
-        if (platformBaseUrl)
-          handoff.searchParams.set(
-            'platform_base_url',
-            platformBaseUrl.replace(/\/+$/, ''),
-          );
-        checkoutUrl = handoff.toString();
+        checkoutUrl = withCheckoutHandoff(handoff, {
+          orderId: created.orderId,
+          creatorId: created.snapshot.creatorId,
+          checkoutKey: checkoutNonce,
+          priceMinor: created.snapshot.priceMinor,
+          currency: created.snapshot.currency,
+          mode: created.snapshot.mode ?? 'live',
+          offerId: created.snapshot.sellableItemId,
+          offerSlug: created.snapshot.slug,
+          offerName: metadataName(
+            created.snapshot.metadata,
+            created.snapshot.slug,
+          ),
+          planVersionId: created.snapshot.planVersionId,
+          quota: created.snapshot.quota,
+          quotaUnit: created.snapshot.quotaUnit,
+          validitySeconds: created.snapshot.validitySeconds,
+          params: created.snapshot.handoffParams ?? {},
+          platformBaseUrl,
+        }).toString();
         if (!created.providerCheckoutUrlCiphertext)
           await store.saveProviderCheckout({
             record: created,

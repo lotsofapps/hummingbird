@@ -26,6 +26,101 @@ export class CreatorRequestError extends Error {
 
 export type CreatorMode = 'sandbox' | 'live';
 
+/** The values that open a creator checkout page for one order. */
+export type CheckoutHandoff = {
+  orderId: string;
+  creatorId: string;
+  checkoutKey: string;
+  priceMinor: number;
+  currency: string;
+  mode: CreatorMode;
+  offerId: string;
+  offerSlug: string;
+  offerName: string;
+  planVersionId: string;
+  quota: number;
+  quotaUnit: string;
+  validitySeconds: number;
+  params: Record<string, string>;
+  platformBaseUrl?: string | undefined;
+};
+
+/**
+ * Append the handoff query parameters to a checkout URL. The buyer handoff
+ * and the console test call both use this builder, so the parameter names and
+ * encoding cannot drift between them.
+ */
+export function withCheckoutHandoff(url: URL, handoff: CheckoutHandoff): URL {
+  url.searchParams.set('order_id', handoff.orderId);
+  url.searchParams.set('creator_id', handoff.creatorId);
+  url.searchParams.set('checkout_key', handoff.checkoutKey);
+  url.searchParams.set('amount_minor', String(handoff.priceMinor));
+  url.searchParams.set('currency', handoff.currency);
+  // Paddle-compatible names are kept so a creator page built for the
+  // Paddle handoff does not need a second shape.
+  url.searchParams.set('custom_data[order_id]', handoff.orderId);
+  url.searchParams.set('custom_data[checkout_nonce]', handoff.checkoutKey);
+  url.searchParams.set('custom_data[creator_id]', handoff.creatorId);
+  url.searchParams.set('mode', handoff.mode);
+  url.searchParams.set('offer_id', handoff.offerId);
+  url.searchParams.set('offer_slug', handoff.offerSlug);
+  url.searchParams.set('offer_name', handoff.offerName);
+  url.searchParams.set('plan_version_id', handoff.planVersionId);
+  url.searchParams.set('quota', String(handoff.quota));
+  url.searchParams.set('quota_unit', handoff.quotaUnit);
+  url.searchParams.set('validity_seconds', String(handoff.validitySeconds));
+  url.searchParams.set('params', JSON.stringify(handoff.params));
+  if (handoff.platformBaseUrl)
+    url.searchParams.set(
+      'platform_base_url',
+      handoff.platformBaseUrl.replace(/\/+$/, ''),
+    );
+  return url;
+}
+
+/** Fixed fake order values that the console checkout check sends. */
+export const checkoutProbe = {
+  orderId: '00000000-0000-4000-8000-000000000001',
+  checkoutKey: 'probe-checkout-key-000000000000000000000000',
+  priceMinor: 1,
+  currency: 'USD',
+  offerId: '00000000-0000-4000-8000-000000000002',
+  offerSlug: 'probe-offer',
+  offerName: 'Probe offer',
+  planVersionId: '00000000-0000-4000-8000-000000000003',
+  quota: 1,
+  quotaUnit: 'probe',
+  validitySeconds: 60,
+} as const;
+
+export type CheckoutProbe = {
+  creatorId: string;
+  mode: CreatorMode;
+  params?: Record<string, string> | undefined;
+  platformBaseUrl?: string | undefined;
+};
+
+/** Build the checkout URL the console test asks, as a buyer handoff would. */
+export function withCheckoutProbe(url: URL, probe: CheckoutProbe): URL {
+  return withCheckoutHandoff(url, {
+    orderId: checkoutProbe.orderId,
+    creatorId: probe.creatorId,
+    checkoutKey: checkoutProbe.checkoutKey,
+    priceMinor: checkoutProbe.priceMinor,
+    currency: checkoutProbe.currency,
+    mode: probe.mode,
+    offerId: checkoutProbe.offerId,
+    offerSlug: checkoutProbe.offerSlug,
+    offerName: checkoutProbe.offerName,
+    planVersionId: checkoutProbe.planVersionId,
+    quota: checkoutProbe.quota,
+    quotaUnit: checkoutProbe.quotaUnit,
+    validitySeconds: checkoutProbe.validitySeconds,
+    params: probe.params ?? {},
+    platformBaseUrl: probe.platformBaseUrl,
+  });
+}
+
 export type CreatorRequestContext = {
   /** The sales mode this request belongs to; carried in header and body. */
   mode?: CreatorMode | undefined;
@@ -112,14 +207,24 @@ export type CreatorService = ReservationService & {
   ): Promise<void>;
   /**
    * Console test read: the availability call and any configured checkout
-   * URLs, reporting what each one answered without throwing on failure.
+   * URLs, each called as a buyer handoff with fixed probe values. Reports
+   * what each one answered without throwing on failure.
    */
   testEndpoint(
     input: CreatorRequestContext & {
       endpointUrl: string;
       bearerToken: string;
-      checkoutUrls?: readonly string[] | undefined;
+      creatorId: string;
+      checkoutUrls?: readonly CheckoutTestTarget[] | undefined;
+      platformBaseUrl?: string | undefined;
       runId?: string | undefined;
     },
   ): Promise<EndpointTestOutcome>;
+};
+
+/** One checkout URL to probe, with the params stored for its mode. */
+export type CheckoutTestTarget = {
+  mode: CreatorMode;
+  url: string;
+  params?: Record<string, string> | undefined;
 };

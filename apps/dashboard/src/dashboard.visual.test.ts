@@ -6768,7 +6768,7 @@ describe('dashboard visual', () => {
                     outcome: 'answered',
                     status: 200,
                     message:
-                      'The sandbox checkout URL answered with status 200.',
+                      'The sandbox checkout page accepted the handoff parameters and opened checkout for a test order.',
                   },
                   {
                     kind: 'checkout',
@@ -6934,11 +6934,22 @@ describe('dashboard visual', () => {
                     outcome: 'answered',
                     status: 400,
                     message:
-                      'The sandbox checkout URL is reachable (status 400); the page asks for the order details.',
+                      'The sandbox checkout page read the handoff parameters and rejected only the fake test order.',
                     diagnosis:
-                      "A checkout page only opens with the order's details, so a plain GET is not a real order. The URL itself is reachable.",
-                    serviceMessage:
-                      'Open this page from the store The link was missing the order details.',
+                      'The page answered status 400 because the fixed test order does not exist. That is expected: the page received and read the handoff parameters, and a real buyer checkout uses a real order.',
+                    serviceMessage: 'Order not found',
+                  },
+                  {
+                    kind: 'checkout',
+                    mode: 'sandbox',
+                    passed: false,
+                    outcome: 'wrong_status',
+                    status: 400,
+                    message:
+                      'The sandbox checkout page did not accept the handoff parameters (status 400).',
+                    diagnosis:
+                      'The page asked for order details or complained about parameters. It did not receive or does not read the handoff parameters Hummingbird sends. Check how the checkout page reads the query parameters (order_id, checkout_key, params and the other handoff fields).',
+                    serviceMessage: 'Missing order details',
                   },
                   {
                     kind: 'checkout',
@@ -6974,17 +6985,21 @@ describe('dashboard visual', () => {
         expect(alertText).toContain('service said: “invalid service secret”');
 
         const done = page.locator('.done-note');
-        await visible(done, 'the reachable checkout note');
+        await visible(done, 'the passed checkout note');
         const doneText = await text(done);
-        expect(doneText).toContain('sandbox checkout url · reachable');
-        expect(doneText).toContain(
-          "a checkout page only opens with the order's details",
-        );
-        expect(doneText).toContain(
-          'service said: “open this page from the store the link was missing the order details.”',
-        );
+        expect(doneText).toContain('sandbox checkout url · passed');
+        expect(doneText).toContain('rejected only the fake test order');
+        expect(doneText).toContain('service said: “order not found”');
 
-        const liveAlert = page.locator('.error-note').nth(1);
+        const paramsAlert = page.locator('.error-note').nth(1);
+        const paramsText = await text(paramsAlert);
+        expect(paramsText).toContain('sandbox checkout url · failed');
+        expect(paramsText).toContain(
+          'did not receive or does not read the handoff parameters',
+        );
+        expect(paramsText).toContain('service said: “missing order details”');
+
+        const liveAlert = page.locator('.error-note').nth(2);
         const liveText = await text(liveAlert);
         expect(liveText).toContain('live checkout url · failed');
         expect(liveText).toContain('server error (500)');

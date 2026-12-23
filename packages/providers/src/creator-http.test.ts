@@ -710,6 +710,7 @@ describe('creator HTTP client', () => {
       ...context,
       endpointUrl: 'https://creator.example/api',
       bearerToken: 'secret-token',
+      creatorId: 'creator-1',
     });
     expect(calls).toHaveLength(5);
     for (const call of calls) {
@@ -764,11 +765,17 @@ describe('creator HTTP client', () => {
         endpointUrl: 'https://creator.example/api',
         serviceUrl: 'https://override.example/api',
         bearerToken: 'secret-token',
+        creatorId: 'creator-1',
         mode: 'sandbox',
         params: { tier: 'test' },
+        platformBaseUrl: 'https://hub.example/',
         checkoutUrls: [
-          'https://pay.example/sandbox',
-          'https://pay.example/live',
+          {
+            mode: 'sandbox',
+            url: 'https://pay.example/sandbox',
+            params: { tier: 'test' },
+          },
+          { mode: 'live', url: 'https://pay.example/live' },
         ],
         runId: 'run-1',
       }),
@@ -816,6 +823,40 @@ describe('creator HTTP client', () => {
       },
     });
     expect(calls[1]?.options.headers).not.toHaveProperty('authorization');
+    expect(calls[1]?.url.searchParams.get('order_id')).toBe(
+      '00000000-0000-4000-8000-000000000001',
+    );
+    expect(calls[1]?.url.searchParams.get('creator_id')).toBe('creator-1');
+    expect(calls[1]?.url.searchParams.get('checkout_key')).toBe(
+      'probe-checkout-key-000000000000000000000000',
+    );
+    expect(calls[1]?.url.searchParams.get('amount_minor')).toBe('1');
+    expect(calls[1]?.url.searchParams.get('currency')).toBe('USD');
+    expect(calls[1]?.url.searchParams.get('custom_data[order_id]')).toBe(
+      '00000000-0000-4000-8000-000000000001',
+    );
+    expect(calls[1]?.url.searchParams.get('custom_data[checkout_nonce]')).toBe(
+      'probe-checkout-key-000000000000000000000000',
+    );
+    expect(calls[1]?.url.searchParams.get('custom_data[creator_id]')).toBe(
+      'creator-1',
+    );
+    expect(calls[1]?.url.searchParams.get('mode')).toBe('sandbox');
+    expect(calls[1]?.url.searchParams.get('offer_id')).toBe(
+      '00000000-0000-4000-8000-000000000002',
+    );
+    expect(calls[1]?.url.searchParams.get('offer_slug')).toBe('probe-offer');
+    expect(calls[1]?.url.searchParams.get('offer_name')).toBe('Probe offer');
+    expect(calls[1]?.url.searchParams.get('plan_version_id')).toBe(
+      '00000000-0000-4000-8000-000000000003',
+    );
+    expect(calls[1]?.url.searchParams.get('quota')).toBe('1');
+    expect(calls[1]?.url.searchParams.get('quota_unit')).toBe('probe');
+    expect(calls[1]?.url.searchParams.get('validity_seconds')).toBe('60');
+    expect(calls[1]?.url.searchParams.get('params')).toBe('{"tier":"test"}');
+    expect(calls[1]?.url.searchParams.get('platform_base_url')).toBe(
+      'https://hub.example',
+    );
     expect(calls[2]).toMatchObject({
       url: expect.objectContaining({
         hostname: 'pay.example',
@@ -823,6 +864,47 @@ describe('creator HTTP client', () => {
       }),
       options: { method: 'GET' },
     });
+    expect(calls[2]?.url.searchParams.get('mode')).toBe('live');
+    expect(calls[2]?.url.searchParams.get('params')).toBe('{}');
+    expect(calls[2]?.url.searchParams.get('platform_base_url')).toBe(
+      'https://hub.example',
+    );
+  });
+
+  it('does not call a checkout URL that is unsafe', async () => {
+    const urlRequest = vi.fn(async () => 200);
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: 'https://creator.example/api',
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
+        request: vi.fn(async () => ({ available: true })),
+        urlRequest,
+      },
+    );
+
+    await expect(
+      service.testEndpoint({
+        endpointUrl: 'https://creator.example/api',
+        bearerToken: 'secret-token',
+        creatorId: 'creator-1',
+        checkoutUrls: [
+          { mode: 'live', url: 'http://pay.example/checkout' },
+          { mode: 'live', url: 'https://user:pass@pay.example/checkout' },
+        ],
+      }),
+    ).resolves.toEqual({
+      availability: { outcome: 'answered', body: { available: true } },
+      checkoutUrls: [
+        { outcome: 'not_answering', cause: 'unsafe_host' },
+        { outcome: 'not_answering', cause: 'unsafe_host' },
+      ],
+    });
+    expect(urlRequest).not.toHaveBeenCalled();
   });
 
   it.each([401, 403, 404, 500])(
@@ -857,6 +939,7 @@ describe('creator HTTP client', () => {
           service.testEndpoint({
             endpointUrl: `http://127.0.0.1:${port}/creator`,
             bearerToken: 'secret-token',
+            creatorId: 'creator-1',
           }),
         ).resolves.toEqual({
           availability: { outcome: 'status', status, serviceMessage: 'no' },
@@ -897,6 +980,7 @@ describe('creator HTTP client', () => {
         service.testEndpoint({
           endpointUrl: `http://127.0.0.1:${port}/creator`,
           bearerToken: 'secret-token',
+          creatorId: 'creator-1',
         }),
       ).resolves.toEqual({
         availability: {
@@ -956,6 +1040,7 @@ describe('creator HTTP client', () => {
           service.testEndpoint({
             endpointUrl: `http://127.0.0.1:${port}/creator`,
             bearerToken: 'secret-token',
+            creatorId: 'creator-1',
           }),
         ).resolves.toEqual({
           availability: { outcome: 'invalid_response' },
@@ -995,7 +1080,8 @@ describe('creator HTTP client', () => {
       service.testEndpoint({
         endpointUrl: 'https://creator.example/api',
         bearerToken: 'secret-token',
-        checkoutUrls: ['https://pay.example/checkout'],
+        creatorId: 'creator-1',
+        checkoutUrls: [{ mode: 'live', url: 'https://pay.example/checkout' }],
       }),
     ).resolves.toEqual({
       availability: { outcome: 'not_answering', cause: 'connection' },
@@ -1046,9 +1132,13 @@ describe('creator HTTP client', () => {
       const result = await service.testEndpoint({
         endpointUrl: `http://127.0.0.1:${port}/creator`,
         bearerToken: 'secret-token',
+        creatorId: 'creator-1',
         checkoutUrls: [
-          `http://127.0.0.1:${port}/checkout?order_id=123`,
-          `http://127.0.0.1:${port}/missing`,
+          {
+            mode: 'sandbox',
+            url: `http://127.0.0.1:${port}/checkout?order_id=123`,
+          },
+          { mode: 'live', url: `http://127.0.0.1:${port}/missing` },
         ],
       });
       expect(result.availability).toMatchObject({
@@ -1142,7 +1232,8 @@ describe('creator HTTP client', () => {
         service.testEndpoint({
           endpointUrl: 'https://creator.example/api',
           bearerToken: 'secret-token',
-          checkoutUrls: ['https://pay.example/checkout'],
+          creatorId: 'creator-1',
+          checkoutUrls: [{ mode: 'live', url: 'https://pay.example/checkout' }],
         }),
       ).resolves.toEqual({
         availability: { outcome: 'not_answering', cause },
@@ -1163,7 +1254,8 @@ describe('creator HTTP client', () => {
       blocked.testEndpoint({
         endpointUrl: 'http://127.0.0.1/api',
         bearerToken: 'secret-token',
-        checkoutUrls: ['http://127.0.0.1/checkout'],
+        creatorId: 'creator-1',
+        checkoutUrls: [{ mode: 'live', url: 'http://127.0.0.1/checkout' }],
       }),
     ).resolves.toEqual({
       availability: { outcome: 'not_answering', cause: 'unsafe_host' },

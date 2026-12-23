@@ -223,8 +223,16 @@ describe('creator endpoint guard', () => {
         params: { env: 'test' },
         serviceUrl: 'https://sandbox.example/api',
         checkoutUrls: [
-          { mode: 'sandbox' as const, url: 'https://pay.example/sandbox' },
-          { mode: 'live' as const, url: 'https://pay.example/live' },
+          {
+            mode: 'sandbox' as const,
+            url: 'https://pay.example/sandbox',
+            params: { env: 'sandbox' },
+          },
+          {
+            mode: 'live' as const,
+            url: 'https://pay.example/live',
+            params: { env: 'live' },
+          },
         ],
       })),
     });
@@ -241,6 +249,7 @@ describe('creator endpoint guard', () => {
         probeEndpoint: vi.fn(async () => {}),
         testEndpoint,
       },
+      platformBaseUrl: 'https://hub.example',
     });
 
     await expect(
@@ -264,7 +273,8 @@ describe('creator endpoint guard', () => {
           passed: true,
           outcome: 'answered',
           status: 200,
-          message: 'The sandbox checkout URL answered with status 200.',
+          message:
+            'The sandbox checkout page accepted the handoff parameters and opened checkout for a test order.',
         },
         {
           kind: 'checkout',
@@ -281,10 +291,23 @@ describe('creator endpoint guard', () => {
     expect(testEndpoint).toHaveBeenCalledWith({
       endpointUrl: 'https://old.example/api',
       bearerToken: 'old-secret',
+      creatorId: 'creator-1',
       mode: 'sandbox',
       params: { env: 'test' },
       serviceUrl: 'https://sandbox.example/api',
-      checkoutUrls: ['https://pay.example/sandbox', 'https://pay.example/live'],
+      checkoutUrls: [
+        {
+          mode: 'sandbox',
+          url: 'https://pay.example/sandbox',
+          params: { env: 'sandbox' },
+        },
+        {
+          mode: 'live',
+          url: 'https://pay.example/live',
+          params: { env: 'live' },
+        },
+      ],
+      platformBaseUrl: 'https://hub.example',
       runId: undefined,
     });
     expect(endpointStore.saveCreatorEndpoint).not.toHaveBeenCalled();
@@ -569,10 +592,10 @@ describe('endpoint test classifier', () => {
       passed,
       outcome: expected,
     });
-    expect(check.message).toContain('live checkout URL');
+    expect(check.message).toContain('live checkout');
   });
 
-  it('treats a checkout page asking for the order details as reachable', () => {
+  it('fails a checkout page that asks for the order details or handoff parameters', () => {
     const check = classifyCheckout('sandbox', {
       outcome: 'answered',
       status: 400,
@@ -582,17 +605,15 @@ describe('endpoint test classifier', () => {
     expect(check).toMatchObject({
       kind: 'checkout',
       mode: 'sandbox',
-      passed: true,
-      outcome: 'answered',
+      passed: false,
+      outcome: 'wrong_status',
       status: 400,
       serviceMessage:
         'Open this page from the store The link was missing the order details.',
     });
-    expect(check.message).toContain('reachable');
-    expect(check.message).toContain('order details');
-    expect(check.diagnosis).toContain(
-      "A checkout page only opens with the order's details",
-    );
+    expect(check.message).toContain('did not accept the handoff parameters');
+    expect(check.diagnosis).toContain('does not read the handoff parameters');
+    expect(check.diagnosis).toContain('query parameters');
   });
 
   it.each([
@@ -602,8 +623,53 @@ describe('endpoint test classifier', () => {
     'The order’s details are required',
     'The order’s details are missing',
     'Please provide the order’s details',
+  ])('fails a 400 asking for the possessive details: %s', (message) => {
+    const check = classifyCheckout('sandbox', {
+      outcome: 'answered',
+      status: 400,
+      serviceMessage: message,
+    });
+    expect(check).toMatchObject({
+      kind: 'checkout',
+      mode: 'sandbox',
+      passed: false,
+      outcome: 'wrong_status',
+      status: 400,
+      serviceMessage: message,
+    });
+    expect(check.message).toContain('did not accept the handoff parameters');
+  });
+
+  it.each([
+    'order_id is required',
+    'Missing checkout_key parameter',
+    'Unknown parameter offer_id',
+    'Invalid params value',
+  ])('fails a 4xx about missing or invalid parameters: %s', (message) => {
+    const check = classifyCheckout('live', {
+      outcome: 'answered',
+      status: 400,
+      serviceMessage: message,
+    });
+    expect(check).toMatchObject({
+      passed: false,
+      outcome: 'wrong_status',
+      status: 400,
+      serviceMessage: message,
+    });
+    expect(check.message).toContain('did not accept the handoff parameters');
+    expect(check.diagnosis).toContain('query parameters');
+  });
+
+  it.each([
+    'Order not found',
+    'Order 00000000-0000-4000-8000-000000000001 does not exist',
+    'Unknown order',
+    'No such order',
+    'Could not find order',
+    'Invalid order',
   ])(
-    'treats a 400 asking for the possessive details as reachable: %s',
+    'passes when the page read the handoff and rejected only the test order: %s',
     (message) => {
       const check = classifyCheckout('sandbox', {
         outcome: 'answered',
@@ -618,9 +684,32 @@ describe('endpoint test classifier', () => {
         status: 400,
         serviceMessage: message,
       });
-      expect(check.message).toContain('reachable');
+      expect(check.message).toContain('read the handoff parameters');
+      expect(check.message).toContain('rejected only the fake test order');
+      expect(check.diagnosis).toContain('test order');
     },
   );
+
+  it('passes a 404 that says the test order does not exist', () => {
+    const check = classifyCheckout('live', {
+      outcome: 'answered',
+      status: 404,
+      serviceMessage: 'Order not found',
+    });
+    expect(check.passed).toBe(true);
+    expect(check.message).toContain('fake test order');
+  });
+
+  it('fails a login wall even when the body names the order', () => {
+    const check = classifyCheckout('live', {
+      outcome: 'answered',
+      status: 403,
+      serviceMessage: 'Order not found until you sign in',
+    });
+    expect(check.passed).toBe(false);
+    expect(check.message).toContain('requires a login');
+    expect(check.diagnosis).toContain('does not require a login');
+  });
 
   it('keeps checkout 404 and 5xx as failures with a diagnosis', () => {
     const missing = classifyCheckout('live', {
@@ -644,7 +733,7 @@ describe('endpoint test classifier', () => {
       status: 403,
     });
     expect(refused.passed).toBe(false);
-    expect(refused.diagnosis).toContain('does not need a login');
+    expect(refused.diagnosis).toContain('does not require a login');
   });
 
   it('names checkout not-answering causes', () => {

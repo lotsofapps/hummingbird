@@ -194,8 +194,9 @@ step needs; full request and response shapes are in the linked sections.
    token. The endpoint answers `POST /v1/availability`; verify it with
    `POST /v1/connections/:id/test?project_id=`. Test calls the availability
    route with the stored service secret and active mode context, also checks
-   each checkout URL enabled for Provider checkout, and reports one passed or
-   failed line per call. Replace the URL with
+   each checkout URL enabled for Provider checkout the way a buyer handoff
+   does (same query parameters with fixed probe values), and reports one
+   passed or failed result per call. Replace the URL with
    `PUT /v1/connections/:id` and `{project_id, endpoint_url}` (the stored
    service secret stays); `POST /v1/connections/:id/secret?project_id=`
    generates a new service secret and returns it once. Next:
@@ -1029,11 +1030,20 @@ platform makes for the project and writes nothing. It sends
 override when set) with the stored service secret as `Authorization: Bearer`,
 `product_ref: "probe"`, and the active mode context in `mode`, `params` and the
 mode headers. When Provider checkout is enabled in a mode config with a
-`checkout_url`, it also sends a GET to that URL. Every call uses the creator
-client's 5-second deadline. The response is `200 {"checks":[...]}`; each check
-has `kind` (`availability` or `checkout`), `mode`, `passed`, `outcome`, a plain
-`message`, optional `diagnosis`, `serviceMessage` and `cause`, and `status` or
-`reason` when present.
+`checkout_url`, it also sends one GET to that URL built the same way as the
+buyer checkout handoff, with fixed fake probe values for the order, key,
+amount, offer and plan and that mode's stored `params`: the query parameters
+are `order_id`, `creator_id`, `checkout_key`, `amount_minor`, `currency`,
+`custom_data[order_id]`, `custom_data[checkout_nonce]`,
+`custom_data[creator_id]`, `mode`, `offer_id`, `offer_slug`, `offer_name`,
+`plan_version_id`, `quota`, `quota_unit`, `validity_seconds`, `params` (JSON of
+the mode's stored params) and `platform_base_url` when set. Both the buyer
+handoff and this check use one helper, so the names and encoding cannot drift.
+The probe writes nothing. Every call uses the creator client's 5-second
+deadline. The response is `200 {"checks":[...]}`; each check has `kind`
+(`availability` or `checkout`), `mode`, `passed`, `outcome`, a plain `message`,
+optional `diagnosis`, `serviceMessage` and `cause`, and `status` or `reason`
+when present.
 
 - Availability passes only for a 2xx JSON body `{"available": true}`.
 - `{"available": false, "reason"}` reports `unavailable` with the seller's
@@ -1048,12 +1058,23 @@ has `kind` (`availability` or `checkout`), `mode`, `passed`, `outcome`, a plain
   error.
 - A 2xx body that is not a valid availability answer reports
   `invalid_response` and says the body is not an availability answer.
-- A checkout URL passes for HTTP 200-399. A 4xx answer that asks for the
-  order's details is also reachable: a checkout page only opens with the
-  order's details, so a plain GET is not a real order. The check passes with
-  outcome `answered` and message `Reachable`. Other statuses report
-  `wrong_status` (404 means no checkout page at that URL) or `not_answering`,
-  with a diagnosis.
+- A checkout URL passes for HTTP 200-399 because the page accepted the handoff
+  parameters and opened checkout for the test order.
+- A 4xx that complains about missing or required order details, or about
+  missing, invalid or unknown parameters, fails: the diagnosis says the page
+  did not receive or does not read the handoff parameters and to check how the
+  page reads the query parameters.
+- A 4xx that clearly rejects only the test order (for example `Order not
+  found`, `Order does not exist`, `Unknown order` or `Invalid order`) passes:
+  the message says the page read the handoff parameters and rejected only the
+  fake test order. A bare 404 missing page or a login wall does not pass under
+  this rule.
+- 401 or 403 fails: the page needs a login and buyers cannot open it.
+- A 404 without test-order meaning fails: no checkout page exists at that URL.
+- 5xx fails: the checkout service answered with a server error.
+- A checkout URL that does not answer reports `not_answering` with its cause
+  (`timeout`, `dns`, `connection`, `tls`, `unsafe_host` or `unknown`), with a
+  diagnosis.
 - When the service sent a readable message, the check carries it as
   `serviceMessage` in the console as `Service said: “…”`. The read is bounded
   to 16 KiB, HTML is reduced to text, JSON error fields are read, and query
@@ -1620,11 +1641,13 @@ remain only for orders already in `pending_confirmation`.
   secret and the service's `HUMMINGBIRD_SERVICE_SECRET` differ; 404 means no
   availability route at that URL; 5xx means a service error; `invalid_response`
   means the body is not an availability answer; `not_answering` names the cause
-  when known. Checkout 404 means no checkout page at that URL; 401/403 means the
-  page refused a public visit; 5xx means a service error. A checkout 4xx that
-  asks for the order's details counts as reachable, because a plain GET is not
-  a real order. Save refuses only a rejected service secret or no answer and
-  does not check availability, other statuses, or checkout URLs.
+  when known. Checkout 404 means no checkout page at that URL; 401/403 means
+  the page needs a login; 5xx means a service error. A checkout 4xx that asks
+  for the order details or complains about parameters fails with a diagnosis to
+  check how the page reads the query parameters; a 4xx that clearly says only
+  the test order does not exist passes because the page read the handoff. Save
+  refuses only a rejected service secret or no answer and does not check
+  availability, other statuses, or checkout URLs.
 - A response larger than 16 KiB or slower than 5 seconds fails the call. Keep
   the answer small and answer quickly.
 - Return valid JSON with `available`. Any invalid body makes the offer

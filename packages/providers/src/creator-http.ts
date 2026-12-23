@@ -10,6 +10,7 @@ import {
 } from '@hummingbird/contracts/commerce';
 import {
   CreatorRequestError,
+  withCheckoutProbe,
   type CreatorRequestContext,
   type CreatorService,
   type EndpointAvailabilityOutcome,
@@ -777,9 +778,17 @@ export function createCreatorService(
         availability = availabilityFailure(error, input.bearerToken);
       }
       const checkoutUrls: EndpointUrlOutcome[] = [];
-      for (const rawUrl of input.checkoutUrls ?? []) {
+      for (const target of input.checkoutUrls ?? []) {
         try {
-          const url = safeUrl(rawUrl, 'unsafe checkout url');
+          const url = withCheckoutProbe(
+            safeUrl(target.url, 'unsafe checkout url'),
+            {
+              creatorId: input.creatorId,
+              mode: target.mode,
+              params: target.params,
+              platformBaseUrl: input.platformBaseUrl,
+            },
+          );
           const answer = await resolveUrlStatus(
             url,
             resolveHost,
