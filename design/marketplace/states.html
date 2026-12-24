@@ -6,7 +6,7 @@
 <title>Buyer-side states — empty, unavailable, paused, missing media, form error</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="themes.css">
 <style>
   body { margin: 0; background: #e9e6df; font: 14px/1.5 "Inter", system-ui, sans-serif; color: #17130d; }
@@ -38,7 +38,7 @@
   .t-slip .blocked h1 { font-family: var(--display); font-weight: 500; font-size: 34px; line-height: 1.08; margin: 0 0 10px; }
   .t-slip .blocked p { margin: 0; color: var(--ink2); font-size: 15px; max-width: 42ch; }
   .t-slip .blocked a { display: inline-block; margin-top: 18px; }
-  .t-slip .errmsg { margin: 6px 0 0; font-size: 12.5px; color: var(--accent); font-weight: 500; }
+  .t-slip .errmsg { margin: 6px 0 0; font-size: 12.5px; color: var(--error); font-weight: 500; }
   .t-slip.mini .slipbox { padding: 16px 16px 18px; }
   .t-slip.mini .btn { height: 44px; margin-top: 12px; }
   @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } .demo.wide { grid-column: auto; } }
@@ -204,7 +204,7 @@
 
     <!-- 6. Form error -->
     <div class="demo">
-      <div class="cap"><b>Email error on the buy form</b><span>Checked only when the buyer presses Buy now, not while typing. Empty is allowed. A wrong address is reported here in the accent colour and blocks the buy until it is fixed or cleared.</span></div>
+      <div class="cap"><b>Email error on the buy form</b><span>Checked only when the buyer presses Buy now, not while typing. Empty is allowed. A wrong address is reported here in the fixed error colour (not the chosen accent) and blocks the buy until it is fixed or cleared.</span></div>
       <div class="frame t-slip mini">
         <div class="wrap">
           <div class="buy">

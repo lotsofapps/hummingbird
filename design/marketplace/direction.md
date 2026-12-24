@@ -2,7 +2,7 @@
 
 Item: **#427** · Date: 2026-12-24 · Status: **owner-approved 2026-12-24; locked rules in `design-system.md`**
 Requester: ann (repo `lotsofapps/hummingbird`, project `IanLuo/hummingbird`)
-Owner decisions: all five recommendations accepted 2026-12-24 (see §9); follow-up answer (e5705): no free customization, only small adjustments inside the presets — Accent (§4.2, §6). Mockups: `home-slip.html`, `buy-slip.html`, `home-exhibit.html`, `buy-exhibit.html`, `home-index.html`, `buy-index.html` · `themes.css` · `edit.html` · `states.html` · `directions.html` · screenshots in `evidence/`.
+Owner decisions: all five recommendations accepted 2026-12-24 (see §9); follow-up answer (e5705): no free customization, only small adjustments inside the presets — Accent (§4.2, §6); legacy check (e5713): no console or older-design colour, font or token (§8). Mockups: `home-slip.html`, `buy-slip.html`, `home-exhibit.html`, `buy-exhibit.html`, `home-index.html`, `buy-index.html` · `themes.css` · `edit.html` · `states.html` · `directions.html` · screenshots in `evidence/`.
 
 This is a fresh, buyer-facing design. No existing Hummingbird page, console kit, or older design was used as a visual reference for the buyer pages; the creator side (§6) is console pages and follows the console design system. Product facts (offer fields, credit/validity wording, email note, link ids, existing old offer media fields) come from the current product and spec only.
 
@@ -82,7 +82,7 @@ Project picks a theme; each offer independently picks a buy layout from three. M
 | | **Slip** (default) | **Exhibit** | **Index** |
 |---|---|---|---|
 | Mood | Warm paper, quiet, typographic | Near-black, media-led, loud | Cool white, compact catalogue |
-| Display / UI / mono | Newsreader / Inter / IBM Plex Mono | Archivo Black / Manrope / JetBrains Mono | Inter Tight / Inter / IBM Plex Mono |
+| Display / UI / mono | Newsreader / Inter / JetBrains Mono | Archivo Black / Manrope / JetBrains Mono | Inter Tight / Inter / JetBrains Mono |
 | Page width / side padding | 684px / 24px (18px ≤560) | 1200px / 32px (20px ≤760) | 960px / 24px (18px ≤720) |
 | Palette | bg `#f7f1e4`, surface `#fffbf1`, ink `#17130d`, ink2 `#3d372c`, muted `#6a6254`, accent `#b53416`, accent-hover `#9b2a0f`, on-accent `#fffbf1` | bg `#0c0d0f`, surface `#16181b`, surface-2 `#1e2125`, ink `#f4efe3`, ink2 `#cfc9bc`, muted `#9c9587`, accent `#ffb454`, accent-hover `#ffc476`, on-accent `#1b1303` | bg `#f1f3f2`, surface `#ffffff`, surface-2 `#f7f9f8`, ink `#0f1413`, ink2 `#343d3a`, muted `#5b6662`, accent `#1b4de4`, accent-hover `#1540c4`, on-accent `#ffffff` |
 | Accent options (small adjustment) | Rust default `#b53416` · Pine `#1e5a45` · Navy `#1f3f8f`; focus stays ink | Amber default `#ffb454` · Sky `#7cc8ff` · Lime `#b9ef6a`; focus follows accent | Cobalt default `#1b4de4` · Green `#0e6a4c` · Plum `#7a2e9e`; focus follows accent |
@@ -172,7 +172,7 @@ Other behaviour rules:
 
 ## 6. Creator edit side (functional rules)
 
-Rendered in `edit.html` — a fields-and-behaviour sketch only (plain styling). When built, both surfaces are console pages under the dashboard and follow the console design system (`design/design-system.md`): rail, band, trail, paper rows, console buttons and sheets. The three buyer themes dress buyer pages only; they never style console pages, and no Hummingbird console styling is copied into the buyer mockups.
+Rendered in `edit.html` — a fields-and-behaviour sketch only (plain styling). When built, both surfaces are console pages under the dashboard and follow the console design system (`design/design-system.md`): rail, band, trail, paper rows, console buttons and sheets. The three buyer themes dress buyer pages only; they never style console pages, and no Hummingbird console styling is copied into the buyer mockups. The sketch uses neutral ink and grey only: its selected and focus marks are ink, its error example uses console rust `#8f3206`, and it borrows no palette or font from the buyer themes or any other design. When built, console tokens apply: orange primary action, 2px ink focus ring at 3px offset (cream on dark decks), rust `.note.err`.
 
 Placement: the console has one project per account. Project settings are the **Setup → Project** index (topics Name, Payment, Offer options, Archive; each topic is its own page at `/setup/project/<topic>` with trail `← Back · Setup / Project / <Topic>`). Two surfaces:
 
@@ -204,11 +204,12 @@ Rules:
 ## 8. Verification evidence
 
 - Rendered in headless Chrome (Google Fonts loaded) at 1280, 390 and 320; 2000 checked for long lines. All pages report `scrollWidth == clientWidth` at 320, 390, 1280 and 2000. Long-string stress at 320 and 390 (unbroken titles, names, meta, URLs in every text slot) also reports `scrollWidth == clientWidth` with no element past the viewport.
-- Sticky buy box checked at 1280×400: `max-height: 352px`, `overflow-y: auto`, content scrolls inside; static at 390. Edit sketch radios show a 2px cobalt focus outline on the card (console focus token when built). Native video elements have controls and the cover as poster; no custom play button.
+- Sticky buy box checked at 1280×400: `max-height: 352px`, `overflow-y: auto`, content scrolls inside; static at 390. Edit sketch radios show a 2px ink focus outline on the card; the console ring when built is 2px ink at 3px offset (cream on dark decks). Native video elements have controls and the cover as poster; no custom play button.
 - Independent review round run 2026-12-24 before lock; findings fixed (video mockup, mark slot, paused state, edit focus/copy, missing-media rules, padding, tap targets, long strings, sticky height) and all evidence re-shot after the fixes.
-- Screenshots: `evidence/{home,buy}-{slip,exhibit,index}-{1280,390}.png`, plus `evidence/{directions,edit,states}-1280.png`.
+- Screenshots: `evidence/{home,buy}-{slip,exhibit,index}-{1280,390}.png`, plus `evidence/{directions,edit,states}-1280.png`; re-shot after the legacy cleanup (directions 1280×2005, edit 1280×3029, states 1280×2877).
 - Contrast values in §4.3 computed from the token hex values with the WCAG relative-luminance formula; error and accent option contrast in `design-system.md`.
 - Accent options: computed token values checked for all nine options and the defaults (headless Chrome); `--error` stays fixed per theme; edit sketch fits at 320, 390, 1280 and 2000; variant screenshots reviewed: `evidence/buy-slip-acc-pine-1280.png`, `evidence/buy-exhibit-acc-sky-1280.png`, `evidence/buy-index-acc-plum-1280.png`.
+- Legacy check (owner follow-up 2026-12-24): every file checked against the console kit tokens (`design/tokens.css`) and its fonts. No console colour, texture, font or `--hb-` token appears in the buyer pages or `themes.css`. The sketch and the concept board use neutral ink/grey only; the earlier cobalt `#1f5eff` and yellow `#ffcf70` are removed, and the console mono font IBM Plex Mono is replaced by JetBrains Mono in all three themes. The old offer fields (`layout` classic/split/poster, `icon_url`, `hero_url`, `gallery_urls`) appear only in the migration and decision record, never in a mockup.
 - Files are static HTML/CSS mockups with generated abstract SVG sample art in `media/` (not product assets).
 
 ---

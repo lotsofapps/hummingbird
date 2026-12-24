@@ -6,12 +6,12 @@
 <title>Marketplace design direction — one shop, one theme</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; background: #f5f4f0; color: #14181b; font: 15px/1.55 "Inter", system-ui, sans-serif; }
   .page { max-width: 1120px; margin: 0 auto; padding: 36px 24px 84px; }
-  .eyebrow { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: #5b6468; }
+  .eyebrow { font-family: "JetBrains Mono", monospace; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: #5b6468; }
   h1 { margin: 8px 0 10px; font-size: 32px; line-height: 1.08; letter-spacing: -.03em; }
   .lede { margin: 0 0 30px; max-width: 68ch; font-size: 16px; color: #3c4448; }
   h2 { margin: 38px 0 6px; font-size: 19px; letter-spacing: -.015em; }
@@ -25,10 +25,10 @@
   .theme .body { padding: 14px 16px 16px; }
   .theme .nm { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .theme h3 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
-  .theme .tag { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #5b6468; }
+  .theme .tag { font-family: "JetBrains Mono", monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #5b6468; }
   .theme p { margin: 6px 0 0; font-size: 13.5px; color: #3c4448; }
   .theme .links { margin-top: 10px; display: flex; gap: 12px; font-size: 13px; }
-  .theme .links a { color: #1f5eff; text-decoration: none; font-weight: 500; }
+  .theme .links a { color: #14181b; text-decoration: underline; font-weight: 500; }
   .theme .links a:hover { text-decoration: underline; }
   .vary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
   .vary div { background: #fff; border: 1px solid #dde1e3; border-radius: 10px; padding: 14px 16px; }
@@ -37,15 +37,15 @@
   .alts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .alt { background: #fff; border: 1px solid #dde1e3; border-radius: 12px; padding: 18px 20px; }
   .alt h3 { margin: 0 0 4px; font-size: 16px; }
-  .alt .k { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #9b2a0f; }
+  .alt .k { font-family: "JetBrains Mono", monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #5b6468; }
   .alt p { margin: 6px 0 0; font-size: 13.5px; color: #3c4448; }
   .alt .why { color: #5b6468; font-size: 13px; margin-top: 10px; }
   .open { margin-top: 34px; background: #14181b; color: #f3f4f5; border-radius: 12px; padding: 20px 22px; }
   .open h2 { margin: 0 0 8px; color: #fff; font-size: 16px; }
   .open ol { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6; color: #cfd4d6; }
-  .open b { color: #ffcf70; font-weight: 500; }
+  .open b { color: #fff; font-weight: 600; }
   .files { margin-top: 26px; font-size: 13px; color: #5b6468; }
-  .files code { font-family: "IBM Plex Mono", monospace; font-size: 12px; background: #e7e9ea; padding: 1px 5px; border-radius: 4px; }
+  .files code { font-family: "JetBrains Mono", monospace; font-size: 12px; background: #e7e9ea; padding: 1px 5px; border-radius: 4px; }
   @media (max-width: 900px) { .themes, .vary { grid-template-columns: 1fr; } .alts { grid-template-columns: 1fr; } .theme .shot { max-height: 520px; } }
 </style>
 </head>
