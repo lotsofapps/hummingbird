@@ -641,11 +641,8 @@ var email=form.querySelector('input[name="email"]');
 if(!email)return;
 var error=form.querySelector('.errmsg');
 function clear(){if(error&&error.parentNode){error.parentNode.removeChild(error);}error=null;email.removeAttribute('aria-invalid');email.removeAttribute('aria-describedby');}
-function show(){if(!error){error=document.createElement('p');error.className='errmsg';error.id='email-error';error.textContent='Check that email address.';email.insertAdjacentElement('afterend',error);}email.setAttribute('aria-invalid','true');email.setAttribute('aria-describedby','email-error');email.focus();}
 email.addEventListener('input',clear);
-form.addEventListener('submit',function(event){var value=email.value.trim();if(value!==''&&(value.length>320||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value))){event.preventDefault();show();}});
 })(forms[i]);}
-var bad=document.querySelector('input[aria-invalid="true"]');if(bad)bad.focus();
 })();`;
 }
 

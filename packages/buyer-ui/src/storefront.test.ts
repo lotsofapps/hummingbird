@@ -346,7 +346,6 @@ describe('marketplace buy page', () => {
     expect(html).toContain(
       '<p class="errmsg" id="email-error">Check that email address.</p>',
     );
-    expect(html).toContain('input[aria-invalid="true"]');
   });
 
   it('keeps the inline media handlers and form script as progressive enhancement', () => {
@@ -356,6 +355,8 @@ describe('marketplace buy page', () => {
     expect(html).toContain('onerror="this.remove()"');
     expect(html).toContain('<script>');
     expect(html).toContain("email.addEventListener('input',clear)");
+    expect(html).not.toContain("form.addEventListener('submit'");
+    expect(html).not.toContain('.focus()');
     const preview = renderBuyPage(item(), 'offerLink1234', {
       idempotencyKey: key,
       preview: true,

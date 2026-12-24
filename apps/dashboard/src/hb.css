@@ -807,11 +807,8 @@
 .hb .deck .btn:focus-visible, .hb .deck .lnk:focus-visible, .hb .find input:focus-visible {
   outline-color: var(--hb-cream);
 }
-/* Legacy sheet labels still inherit the 11px floor. These two are under it. */
-.hb .splan-summary label,
-.hb .layout-block .label,
-.hb .layout-choice b,
-.hb .layout-choice span {
+/* Legacy sheet labels still inherit the 11px floor. */
+.hb .splan-summary label {
   font-size: 13px;
   line-height: 1.4;
 }

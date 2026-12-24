@@ -1286,12 +1286,25 @@ describe('buyer visual', () => {
       );
       try {
         await form.page.locator('#email').fill('not-an-email');
-        await form.page.getByRole('button', { name: 'Buy now' }).click();
-        await visible(form.page.locator('.errmsg'), 'client email error');
+        const [badEmail] = await Promise.all([
+          form.page.waitForResponse(
+            (response) =>
+              response.request().method() === 'POST' &&
+              response.url() === `${origin}/buy/${item.link_id}`,
+          ),
+          form.page.getByRole('button', { name: 'Buy now' }).click(),
+        ]);
+        expect(badEmail.status()).toBe(400);
+        await visible(form.page.locator('.errmsg'), 'server email error');
         expect(
           await form.page.locator('#email').getAttribute('aria-invalid'),
         ).toBe('true');
         expect(form.page.url()).toBe(`${origin}/buy/${item.link_id}`);
+        expect(
+          await form.page
+            .locator('#email')
+            .evaluate((element) => element === document.activeElement),
+        ).toBe(false);
         await form.page.locator('#email').pressSequentially('x');
         await expect.poll(() => form.page.locator('.errmsg').count()).toBe(0);
         expect(
@@ -1300,7 +1313,9 @@ describe('buyer visual', () => {
         expect(
           await form.page.locator('#email').getAttribute('aria-describedby'),
         ).toBeNull();
-        expect(form.failures).toEqual([]);
+        expect(
+          form.failures.filter((line) => !line.includes('status of 400')),
+        ).toEqual([]);
       } finally {
         await form.page.context().close();
       }
