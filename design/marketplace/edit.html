@@ -49,6 +49,13 @@
   .tcard.sel .dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #1f5eff; }
   .tcard .ds { display: block; margin: 0 2px; font-size: 12.5px; color: #5b6468; }
   .tcard .used { display: block; margin: 7px 2px 0; font-family: "IBM Plex Mono", monospace; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: #5b6468; }
+  .accs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .acc { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 10px; border: 1.5px solid #dde1e3; border-radius: 8px; background: #fff; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .acc.sel { border-color: #1f5eff; box-shadow: 0 0 0 1px #1f5eff; }
+  .acc input { position: absolute; opacity: 0; }
+  .acc:focus-within { outline: 2px solid #1f5eff; outline-offset: 2px; }
+  .acc .sw { width: 18px; height: 18px; border-radius: 50%; display: inline-block; border: 1px solid rgba(20,24,27,.18); }
+  .acc .def { font-weight: 400; color: #5b6468; }
   .bar { display: flex; align-items: center; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #e6e9ea; position: sticky; bottom: 0; background: #fff; padding-bottom: 2px; }
   .bar .changed { margin-right: auto; font-size: 13px; color: #5b6468; }
   .bar .changed b { color: #14181b; }
@@ -94,7 +101,7 @@
 
   <div class="card">
     <h2>Theme</h2>
-    <p class="hint">Pick one of three. The theme dresses your project page and every offer buy page. You cannot edit colours, fonts or layout.</p>
+    <p class="hint">Pick one of three. The theme dresses your project page and every offer buy page. Inside a theme you can change only the accent; fonts and layout are fixed.</p>
     <div class="themes" role="radiogroup" aria-label="Theme">
       <label class="tcard sel">
         <input type="radio" name="theme" value="slip" checked aria-label="Slip">
@@ -118,12 +125,18 @@
         <span class="used">Shows: Mark · Banner · Offer Cover · Offer Gallery (4)</span>
       </label>
     </div>
+    <div class="accs" role="radiogroup" aria-label="Accent">
+      <label class="acc sel"><input type="radio" name="accent" value="rust" checked aria-label="Rust (default)"><span class="sw" style="background:#b53416" aria-hidden="true"></span>Rust <span class="def">Default</span></label>
+      <label class="acc"><input type="radio" name="accent" value="pine" aria-label="Pine"><span class="sw" style="background:#1e5a45" aria-hidden="true"></span>Pine</label>
+      <label class="acc"><input type="radio" name="accent" value="navy" aria-label="Navy"><span class="sw" style="background:#1f3f8f" aria-hidden="true"></span>Navy</label>
+    </div>
+    <p class="help">Accent: one small adjustment inside the theme. Each theme offers three checked colours; switching theme resets the accent to that theme's default. Nothing else can be changed.</p>
     <details class="how">
       <summary>What changes when I switch theme?</summary>
       <p>Your links stay saved. A slot the new theme does not show (for example Intro Video outside Exhibit) is kept, marked “Not shown in this theme”, and comes back if you switch back. Buyers see the new theme as soon as you save.</p>
     </details>
     <div class="bar">
-      <span class="changed"><b>Unsaved changes</b> · Theme, Cover image link</span>
+      <span class="changed"><b>Unsaved changes</b> · Theme, Accent, Cover image link</span>
       <button>Cancel</button>
       <button class="primary">Save</button>
     </div>

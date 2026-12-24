@@ -53,7 +53,7 @@
 <div class="page">
   <div class="eyebrow">Hummingbird · Marketplace · design direction for review</div>
   <h1>One shop, one theme.</h1>
-  <p class="lede">A buyer-facing storefront for one project: a project page that lists its offers, and an offer buy page. The creator picks one of three fixed themes. The theme dresses every buyer page for that project, so the creator never lays out a page, picks a colour, or uploads a file. Images and video come from links the creator pastes.</p>
+  <p class="lede">A buyer-facing storefront for one project: a project page that lists its offers, and an offer buy page. The creator picks one of three fixed themes and one of three checked accents inside it. The theme dresses every buyer page for that project, so the creator never lays out a page, picks a free colour, or uploads a file. Images and video come from links the creator pastes.</p>
 
   <h2>Recommended direction — A: One shop, one theme</h2>
   <p class="sub">Three complete themes. Each one owns layout, colour, type and which media slots appear. Switching theme changes the whole project consistently: project page, offer list and buy page move together. Each theme is built so the same content reads well in a list-first, a media-first and a catalogue style.</p>
@@ -97,7 +97,7 @@
   <div class="vary">
     <div><b>What the theme changes</b><span>Layout, palette, display and body type, corner shape, button style, which media slots render, and the size of the buy box on the buy page.</span></div>
     <div><b>What never changes</b><span>Wording, field order, price and credit facts, the email field and fine print, offer order, and all states (empty, paused, missing media, errors).</span></div>
-    <div><b>What the creator controls</b><span>One theme for the project; image links for the mark, cover, offer cover and a gallery of up to 6; one optional video link per project or offer. Nothing else.</span></div>
+    <div><b>What the creator controls</b><span>One theme for the project and one of its three checked accents; image links for the mark, cover, offer cover and a gallery of up to 6; one optional video link per project or offer. Nothing else.</span></div>
   </div>
 
   <h2>Alternatives considered</h2>
@@ -118,7 +118,7 @@
   </div>
 
   <div class="open">
-    <h2>Owner decisions — answered 2026-12-24 (all five accepted)</h2>
+    <h2>Owner decisions — answered 2026-12-24 (all five accepted; follow-up: accent only)</h2>
     <p class="sub" style="margin:0 0 10px">The five questions below were put to the owner in the design item on 2026-12-24. Every recommended option was accepted; the checkable rules are locked in <code>design-system.md</code>.</p>
     <ol>
       <li><b>Spec conflict.</b> Locked spec rules N13 and N6 say one global buy link per item, the buyer never sees a project, and there is no discovery. A per-project storefront is a second public page. Recommended: allow one <b>unlisted</b> per-project page reached only by its link; no global discovery, no listing; re-open the spec to record it.</li>
@@ -127,6 +127,7 @@
       <li><b>Video.</b> Native inline <code>&lt;video&gt;</code> from a direct file link (MP4/WebM), poster = cover, hidden if broken, Exhibit only. Recommended: yes, no third-party embeds. Alternative: a “Watch video” text link, or allow YouTube/Vimeo links.</li>
       <li><b>Old per-offer media.</b> Replace the existing offer layout picker (classic / split / poster) and icon / hero / gallery fields with the theme plus cover / video / gallery links? Accepted: yes; carry existing icon → mark or cover, hero → cover, gallery → gallery (up to 5 kept as-is); drop the layout choice.</li>
     </ol>
+    <p class="sub" style="margin:10px 0 0"><b>Follow-up (2026-12-24):</b> asked if more styles or customization were easy to add. Answer: no free customization; small adjustments inside the presets only — the Accent choice (three checked colours per theme).</p>
   </div>
 
   <p class="files">Files: <code>direction.md</code> (full direction and checkable rules) · <code>themes.css</code> · <code>home-*.html</code>, <code>buy-*.html</code> · <code>edit.html</code> (creator side) · <code>states.html</code> · <code>evidence/</code>.</p>

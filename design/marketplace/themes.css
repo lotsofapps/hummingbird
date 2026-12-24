@@ -1,6 +1,8 @@
 /* Marketplace mockups — three fresh buyer-facing themes.
    Not tied to any existing Hummingbird or console stylesheet.
-   Themes: .t-slip (default), .t-exhibit, .t-index. */
+   Themes: .t-slip (default), .t-exhibit, .t-index.
+   Accent options inside each theme: .acc-<name> alongside the theme class.
+   Only accent, accent-hover, on-accent and (Exhibit, Index) focus change. */
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -29,6 +31,7 @@ button, input, summary { color: inherit; }
   --accent: #b53416;
   --accent-hover: #9b2a0f;
   --on-accent: #fffbf1;
+  --error: #b53416;
   --focus: #17130d;
   --display: "Newsreader", Georgia, "Times New Roman", serif;
   --ui: "Inter", system-ui, sans-serif;
@@ -39,6 +42,10 @@ button, input, summary { color: inherit; }
   font-size: 16px;
   line-height: 1.5;
 }
+/* Accent options (Slip): focus stays ink. Default: Rust. */
+.t-slip.acc-rust { --accent: #b53416; --accent-hover: #9b2a0f; --on-accent: #fffbf1; }
+.t-slip.acc-pine { --accent: #1e5a45; --accent-hover: #164536; --on-accent: #fffbf1; }
+.t-slip.acc-navy { --accent: #1f3f8f; --accent-hover: #18326f; --on-accent: #fffbf1; }
 .t-slip .wrap { max-width: 684px; margin: 0 auto; padding: 0 24px; }
 .t-slip .top {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
@@ -165,6 +172,7 @@ button, input, summary { color: inherit; }
   --accent: #ffb454;
   --accent-hover: #ffc476;
   --on-accent: #1b1303;
+  --error: #ffb454;
   --focus: #ffb454;
   --display: "Archivo Black", "Archivo", Impact, sans-serif;
   --ui: "Manrope", system-ui, sans-serif;
@@ -175,6 +183,10 @@ button, input, summary { color: inherit; }
   font-size: 16px;
   line-height: 1.55;
 }
+/* Accent options (Exhibit): focus follows the accent. Default: Amber. */
+.t-exhibit.acc-amber { --accent: #ffb454; --accent-hover: #ffc476; --on-accent: #1b1303; --focus: #ffb454; }
+.t-exhibit.acc-sky { --accent: #7cc8ff; --accent-hover: #9ad8ff; --on-accent: #0c0d0f; --focus: #7cc8ff; }
+.t-exhibit.acc-lime { --accent: #b9ef6a; --accent-hover: #cbf58c; --on-accent: #14200a; --focus: #b9ef6a; }
 .t-exhibit .wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
 .t-exhibit .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 18px; padding-bottom: 18px; }
 .t-exhibit .brand { display: flex; align-items: center; gap: 12px; }
@@ -273,6 +285,7 @@ button, input, summary { color: inherit; }
   --accent: #1b4de4;
   --accent-hover: #1540c4;
   --on-accent: #ffffff;
+  --error: #1b4de4;
   --focus: #1b4de4;
   --display: "Inter Tight", "Inter", system-ui, sans-serif;
   --ui: "Inter", system-ui, sans-serif;
@@ -283,6 +296,10 @@ button, input, summary { color: inherit; }
   font-size: 16px;
   line-height: 1.5;
 }
+/* Accent options (Index): focus follows the accent. Default: Cobalt. */
+.t-index.acc-cobalt { --accent: #1b4de4; --accent-hover: #1540c4; --on-accent: #ffffff; --focus: #1b4de4; }
+.t-index.acc-green { --accent: #0e6a4c; --accent-hover: #0a533b; --on-accent: #ffffff; --focus: #0e6a4c; }
+.t-index.acc-plum { --accent: #7a2e9e; --accent-hover: #64247f; --on-accent: #ffffff; --focus: #7a2e9e; }
 .t-index .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
 .t-index .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
 .t-index .brand { display: flex; align-items: center; gap: 10px; }
@@ -379,9 +396,9 @@ button, input, summary { color: inherit; }
 /* Placeholders keep their token colour in every engine. */
 ::placeholder { opacity: 1; }
 
-/* Error state: accent border and ring, message in accent. */
-.t-slip .errmsg, .t-exhibit .errmsg, .t-index .errmsg { margin: 6px 0 0; font-size: 12.5px; font-weight: 500; color: var(--accent); }
-.t-slip input.email[aria-invalid="true"], .t-exhibit .buybox input.email[aria-invalid="true"], .t-index .buybox input.email[aria-invalid="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* Error state: fixed theme error colour for border, ring and message (not the chosen accent). */
+.t-slip .errmsg, .t-exhibit .errmsg, .t-index .errmsg { margin: 6px 0 0; font-size: 12.5px; font-weight: 500; color: var(--error); }
+.t-slip input.email[aria-invalid="true"], .t-exhibit .buybox input.email[aria-invalid="true"], .t-index .buybox input.email[aria-invalid="true"] { border-color: var(--error); box-shadow: 0 0 0 1px var(--error); }
 
 /* Links and disclosure summaries keep a 24px target. */
 .t-slip .back, .t-slip .buy-top .side, .t-slip .foot a, .t-slip details.disc summary,
