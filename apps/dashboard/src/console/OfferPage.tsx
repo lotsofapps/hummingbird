@@ -33,6 +33,7 @@ import {
 } from '../format';
 import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
+import { buildIntegrationRequest } from './integrationRequest';
 import { OfferPreview } from './OfferPreview';
 import { SetupPrerequisiteSheet } from './SetupSheets';
 import {
@@ -1026,18 +1027,27 @@ function ClaimCodeSheet({
 function IntegrationLinkSheet({
   project,
   item,
+  plan,
   onClose,
   onChanged,
 }: {
   project: ProjectView;
   item: ItemView;
+  plan: PlanView | undefined;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const [created, setCreated] = useState<CreatedIntegrationLink | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [copied, setCopied] = useState<'curl' | 'link' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const request = buildIntegrationRequest(
+    created?.link ?? '',
+    idempotencyKey,
+    plan?.price_minor,
+  );
+  const amountMinor = request.body.amount_minor;
 
   async function create() {
     setBusy(true);
@@ -1053,13 +1063,15 @@ function IntegrationLinkSheet({
     }
   }
 
-  async function copy() {
+  async function copy(kind: 'curl' | 'link') {
     if (!created) return;
     try {
-      await navigator.clipboard.writeText(created.link);
-      setCopied(true);
+      await navigator.clipboard.writeText(
+        kind === 'curl' ? request.curl : created.link,
+      );
+      setCopied(kind);
     } catch {
-      setCopied(false);
+      setCopied(null);
     }
   }
 
@@ -1071,22 +1083,93 @@ function IntegrationLinkSheet({
       onClose={onClose}
     >
       {created ? (
-        <div className="sect first">
-          <div className="k">Integration link</div>
-          <div className="v">
-            <code className="claim-code">{created.link}</code>
-            <div className="acts">
-              <button type="button" className="lnk" onClick={() => void copy()}>
-                {copied ? 'Copied' : 'Copy link'}
-              </button>
+        <>
+          <div className="sect first">
+            <div className="k">Method</div>
+            <div className="v">
+              <code>POST</code>
             </div>
-            <p className="note">
-              This link is shown only once. It can issue claim codes for this
-              item and nothing else, carries no API token, and can be revoked
-              here if it leaks.
-            </p>
           </div>
-        </div>
+          <div className="sect">
+            <div className="k">URL</div>
+            <div className="v">
+              <code className="claim-code">{created.link}</code>
+              <p className="note">
+                The link is the capability. Send no API token or Authorization
+                header.
+              </p>
+            </div>
+          </div>
+          <div className="sect">
+            <div className="k">Header</div>
+            <div className="v">
+              <code>Content-Type: application/json</code>
+            </div>
+          </div>
+          <div className="sect">
+            <div className="k">Body</div>
+            <div className="v">
+              <pre className="request-code">{request.pretty}</pre>
+              <div className="acts">
+                <button
+                  type="button"
+                  className="lnk"
+                  onClick={() => void copy('curl')}
+                >
+                  {copied === 'curl' ? 'Copied' : 'Copy curl'}
+                </button>
+                <button
+                  type="button"
+                  className="lnk"
+                  onClick={() => void copy('link')}
+                >
+                  {copied === 'link' ? 'Copied' : 'Copy link'}
+                </button>
+              </div>
+              <p className="note">
+                <code>idempotency_key</code> is a fresh key for this request.
+                Reusing it retries the same sale; a new key is a new sale.
+              </p>
+              {amountMinor !== undefined ? (
+                <p className="note">
+                  <code>amount_minor</code> is this offer&apos;s price in minor
+                  units: {amountMinor}
+                  {plan
+                    ? ` (${formatMoney(plan.price_minor, plan.currency)})`
+                    : ''}
+                  .
+                </p>
+              ) : (
+                <p className="note">
+                  No positive plan price is known, so <code>amount_minor</code>{' '}
+                  is omitted. It is optional.
+                </p>
+              )}
+              <p className="note">
+                Optional — omit if not needed: <code>payment_code</code> (the
+                other platform&apos;s transaction or receipt number, for example{' '}
+                <code>&quot;WX-2026-000123&quot;</code>) and{' '}
+                <code>channel</code> (where you sold it, for example{' '}
+                <code>&quot;wechat&quot;</code>). Copy curl sends only the body
+                above; add them yourself when needed.
+              </p>
+              <p className="note">
+                The call returns <code>200</code> with{' '}
+                <code>{'{"claim_code":"…"}'}</code> for one claim code.
+              </p>
+            </div>
+          </div>
+          <div className="sect">
+            <div className="k">Link</div>
+            <div className="v">
+              <p className="note">
+                This link is shown only once. It can issue claim codes for this
+                item and nothing else, carries no API token, and can be revoked
+                here if it leaks.
+              </p>
+            </div>
+          </div>
+        </>
       ) : (
         <div className="confirm">
           <div className="clab">Create a link for this item</div>
@@ -1833,6 +1916,7 @@ export function OfferPage({
         <IntegrationLinkSheet
           project={project}
           item={item}
+          plan={plan}
           onClose={() => setIntegrationSheet(false)}
           onChanged={remote.reload}
         />

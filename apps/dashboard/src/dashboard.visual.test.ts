@@ -29,6 +29,7 @@ import {
   type Page,
 } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { integrationClaimCodeRequest } from '@hummingbird/contracts';
 import { build } from 'vite';
 
 const dashboardRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -8081,9 +8082,21 @@ describe('dashboard visual', () => {
           'the integration link',
         );
         const created = (await sheet.innerText()).toLowerCase();
+        expect(created).toContain('method');
+        expect(created).toContain('post');
+        expect(created).toContain(link.toLowerCase());
+        expect(created).toContain('content-type: application/json');
+        expect(created).toContain('no api token or authorization header');
+        expect(created).toContain('the link is the capability');
         expect(created).toContain('shown only once');
         expect(created).toContain('carries no api token');
         expect(created).toContain('revoked');
+        expect(created).toContain('optional — omit if not needed');
+        expect(created).toContain('payment_code');
+        expect(created).toContain('channel');
+        expect(created).toContain('reusing it retries the same sale');
+        expect(created).toContain('a new key is a new sale');
+        expect(created).toContain('returns 200');
         expect(written).toEqual([
           {
             path: '/v1/items/item_1/integration-links',
@@ -8091,6 +8104,37 @@ describe('dashboard visual', () => {
             body: { project_id: project.id },
           },
         ]);
+
+        const body = integrationClaimCodeRequest.parse(
+          JSON.parse(await sheet.locator('pre.request-code').innerText()),
+        );
+        expect(Object.keys(body)).toEqual(['idempotency_key', 'amount_minor']);
+        expect(body.amount_minor).toBe(plan.price_minor);
+        expect(body.idempotency_key).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+        );
+        expect(created).toContain(String(plan.price_minor));
+
+        await sheet.getByRole('button', { name: 'Copy curl' }).click();
+        const curlPrefix = `curl -X POST '${link}' -H 'Content-Type: application/json' -d '`;
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+          .toContain(curlPrefix);
+        const curl = await page.evaluate(() => navigator.clipboard.readText());
+        expect(curl.slice(0, curlPrefix.length)).toBe(curlPrefix);
+        expect(curl.endsWith("'")).toBe(true);
+        expect(curl).not.toContain('Authorization');
+        expect(curl).not.toContain('payment_code');
+        expect(curl).not.toContain('channel');
+        expect(
+          integrationClaimCodeRequest.parse(
+            JSON.parse(curl.slice(curlPrefix.length, -1)),
+          ),
+        ).toEqual(body);
+        await visible(
+          sheet.getByRole('button', { name: 'Copied' }),
+          'curl copy confirmation',
+        );
 
         await sheet.getByRole('button', { name: 'Copy link' }).click();
         await expect

@@ -1146,6 +1146,17 @@
   border: 1px solid var(--hb-rule);
   background: var(--hb-cream-2);
 }
+.hb .request-code {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--hb-rule);
+  background: var(--hb-cream-2);
+  font-family: var(--hb-mono);
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* ---------- icons ---------- */
 .hb .ic {
   display: inline-block; flex: none;

@@ -2071,9 +2071,18 @@ control. The console calls the same `POST /v1/items/:id/claim-code` route.
 The offer page also has an **API** section for the selected item. It shows the
 item and project ids, the creator-auth `POST /v1/items/{id}/claim-code` route,
 the public item route, and the item's integration links. **New integration
-link** creates one link, shows it once with Copy, and lists each link's short
-id, creation or revocation date and **Revoke** control. The link is a
-capability for that one item, not an API token.
+link** creates one link and shows the complete callable request once: method
+`POST`, the real link URL, the header `Content-Type: application/json` (send no
+API token or Authorization header), and a JSON body with a fresh
+`idempotency_key` and the offer's `amount_minor` price when known. Reusing the
+key retries the same sale; a new key is a new sale. `payment_code` and
+`channel` are marked optional with example placeholders; the shown body and
+`Copy curl` contain only valid strict JSON, so add them yourself when needed.
+The sheet offers `Copy curl` and `Copy link`, says the link is shown only once
+and is scoped to this item, and the API section lists each link's short id,
+creation or revocation date and **Revoke** control. The link is a capability
+for that one item, not an API token. The call answers
+`200 {"claim_code":"…"}`.
 
 Use a **claim code** when you will send the buyer one code directly (for
 example in a chat or invoice) and the buyer will redeem it on `/redeem`, on

@@ -1,4 +1,4 @@
-<!-- design:locked:d342543 2026-12-23 -->
+<!-- design:locked:de0c264 2026-12-24 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -154,10 +154,14 @@ A new creator sees:
   no project-wide coupon page.
 - An **API** section on the offer shows how the API is used for the item: the item and
   project ids, the creator-auth claim-code route and the public item route, plus the item's
-  integration links. **New integration link** opens a sheet that creates one link, shows the
-  link once with `Copy` and a plain note that it is scoped to this item, needs no API token
-  and can be revoked. Each link row shows its short id, created or revoked date, and
-  `Revoke` until revoked. The link is a capability for this item, not an API token.
+  integration links. **New integration link** opens a sheet that creates one link and shows
+  the complete callable request once: `POST`, the real link URL, the header
+  `Content-Type: application/json` (no API token or Authorization header) and the JSON body
+  with a fresh `idempotency_key` and the offer's `amount_minor` price when known; optional
+  `payment_code` and `channel` are marked optional with placeholder examples. It offers
+  `Copy curl` and `Copy link`, and a plain note that the link is shown once, is scoped to
+  this item and can be revoked. Each link row shows its short id, created or revoked date,
+  and `Revoke` until revoked. The link is a capability for this item, not an API token.
 - **Issue claim code** ("Sold elsewhere?") is a sheet from the offer. It takes optional
   payment code (the other platform's transaction or receipt number), channel and amount. The
   issued code is shown once with `Copy` and states the payment code it is bound to.
@@ -627,6 +631,10 @@ covering inputs, buttons or links; row height does not change. On the
   Setup → API tokens lives at `/setup/api-tokens`, the issue sheet and show-once panes show
   `HUMMINGBIRD_API_TOKEN` and `HUMMINGBIRD_SERVICE_SECRET` with `Copy env line`, and the help
   notes that each is not the other (`<!-- design:locked:05fe197 2026-12-23 -->`).
+- Re-locked again on 2026-12-24 to show the complete integration request in the offer's
+  integration link sheet: `POST`, the real link URL, `Content-Type: application/json`, the
+  JSON body with the offer's actual values and a fresh `idempotency_key`, optional fields
+  marked optional, and `Copy curl` (`<!-- design:locked:de0c264 2026-12-24 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
