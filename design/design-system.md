@@ -1,4 +1,4 @@
-<!-- design:locked:d342543 2026-12-23 -->
+<!-- design:locked:STAMP 2026-12-24 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -211,8 +211,9 @@ used for type.
   identity note and side block lists are removed; the refused, no-provider and handoff
   messages stay. Beside the card sits the decorative world-map graphic (`.entry-side`,
   `.signin-graphic`): an inline SVG drawn with `--hb-ink`, `--hb-orange` and `--hb-muted`,
-  hidden from assistive technology, with a 16 s trace loop and one still frame under reduced
-  motion. At 760 and below it stacks under the card.
+  hidden from assistive technology, with a 16 s trace loop that keeps animating under
+  reduced motion (owner decision 2026-12-24; the graphic is decorative but this is motion a
+  reduced-motion request would normally stop). At 760 and below it stacks under the card.
 - **Sections and rows** (`.sect`, `.srow`): label column in mono, value in condensed; whole row
   is the link where it navigates.
 - **Stamps**: `CODE ISSUED`, `IN USE`, `LIVE` and `ACTIVE` are solid charcoal-2 with cream text
@@ -443,8 +444,10 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
   `.mode-ack` is a 40 px row, and inputs are at least 44 px high. A disabled `.btn` keeps
   its label; its muted text on cream-2 is exempt from the text rule as an inactive control.
 - No text under 13 px. Placeholder text meets the same floor and stays inside its field.
-- Reduced motion: travel becomes a 120 ms crossfade; skeleton bones, status marks, busy
-  spinners and the sign-in world-map trace rest; layout does not move.
+- Reduced motion: travel becomes a 120 ms crossfade; skeleton bones, status marks and busy
+  spinners rest; layout does not move. The sign-in world-map trace keeps animating under
+  reduced motion (owner decision 2026-12-24; a deliberate accessibility tradeoff for a
+  decorative graphic hidden from assistive technology).
 
 ## Verification
 
@@ -544,4 +547,8 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
   secret: the API tokens page is `api-tokens.html`, the icon symbol is `i-token`, the band
   and table parts are `band-tokens` and `tokenshead`, and the show-once panes add the env
   variable name and `Copy env line` (`<!-- design:locked:fc853ee 2026-12-22 -->`).
+- Re-locked again on 2026-12-24 so the sign-in world-map graphic keeps animating under
+  reduced motion (owner decision 2026-12-24; a deliberate accessibility tradeoff for a
+  decorative graphic hidden from assistive technology)
+  (`<!-- design:locked:STAMP 2026-12-24 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

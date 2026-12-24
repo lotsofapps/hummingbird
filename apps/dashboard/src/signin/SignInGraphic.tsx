@@ -1,8 +1,61 @@
 import { useEffect, useId, useRef } from 'react';
-import { graphicStillTime, mountSignInGraphic } from './graphic';
+import { mountSignInGraphic } from './graphic';
 
 const PHONE_QUERY = '(max-width: 760px)';
-const REDUCED_QUERY = '(prefers-reduced-motion: reduce)';
+
+type MediaQuery = {
+  matches: boolean;
+  addEventListener: (type: 'change', listener: () => void) => void;
+  removeEventListener: (type: 'change', listener: () => void) => void;
+};
+
+export type GraphicWindow = {
+  matchMedia: (query: string) => MediaQuery;
+  requestAnimationFrame: (callback: FrameRequestCallback) => number;
+  cancelAnimationFrame: (id: number) => void;
+  performance: Pick<Performance, 'now'>;
+};
+
+/**
+ * Run the world-map animation until stopped. The owner chose to animate the
+ * sign-in graphic even when reduced motion is requested.
+ */
+export function runSignInGraphic(
+  host: HTMLElement,
+  clipId: string,
+  win: GraphicWindow,
+): () => void {
+  let frame = 0;
+  let mounted: ReturnType<typeof mountSignInGraphic> | null = null;
+
+  const stop = () => {
+    if (frame) win.cancelAnimationFrame(frame);
+    frame = 0;
+  };
+
+  const start = () => {
+    stop();
+    mounted?.dispose();
+    const phone = win.matchMedia(PHONE_QUERY).matches;
+    mounted = mountSignInGraphic(host, phone, clipId);
+    const origin = win.performance.now();
+    const tick = (now: number) => {
+      mounted?.update((now - origin) / 1000);
+      frame = win.requestAnimationFrame(tick);
+    };
+    frame = win.requestAnimationFrame(tick);
+  };
+
+  start();
+  const phoneMedia = win.matchMedia(PHONE_QUERY);
+  phoneMedia.addEventListener('change', start);
+
+  return () => {
+    phoneMedia.removeEventListener('change', start);
+    stop();
+    mounted?.dispose();
+  };
+}
 
 /** Decorative world-map graphic for the sign-in page. Hidden from assistive technology. */
 export function SignInGraphic() {
@@ -12,45 +65,7 @@ export function SignInGraphic() {
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-
-    let frame = 0;
-    let mounted: ReturnType<typeof mountSignInGraphic> | null = null;
-
-    const stop = () => {
-      if (frame) cancelAnimationFrame(frame);
-      frame = 0;
-    };
-
-    const start = () => {
-      stop();
-      mounted?.dispose();
-      const phone = window.matchMedia(PHONE_QUERY).matches;
-      const reduced = window.matchMedia(REDUCED_QUERY).matches;
-      mounted = mountSignInGraphic(host, phone, clipId);
-      if (reduced) {
-        mounted.update(graphicStillTime(phone));
-        return;
-      }
-      const origin = performance.now();
-      const tick = (now: number) => {
-        mounted?.update((now - origin) / 1000);
-        frame = requestAnimationFrame(tick);
-      };
-      frame = requestAnimationFrame(tick);
-    };
-
-    start();
-    const phoneMedia = window.matchMedia(PHONE_QUERY);
-    const reducedMedia = window.matchMedia(REDUCED_QUERY);
-    phoneMedia.addEventListener('change', start);
-    reducedMedia.addEventListener('change', start);
-
-    return () => {
-      phoneMedia.removeEventListener('change', start);
-      reducedMedia.removeEventListener('change', start);
-      stop();
-      mounted?.dispose();
-    };
+    return runSignInGraphic(host, clipId, window);
   }, [clipId]);
 
   return (

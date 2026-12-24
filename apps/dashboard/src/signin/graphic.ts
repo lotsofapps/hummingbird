@@ -817,10 +817,6 @@ function buildGraphic({
   return { update, period: T, still: L.still };
 }
 
-export function graphicStillTime(phone: boolean): number {
-  return (phone ? PHONE : DESKTOP).still;
-}
-
 /** Draw the decorative world-map graphic and return a disposer. */
 export function mountSignInGraphic(
   host: HTMLElement,

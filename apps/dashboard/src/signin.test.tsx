@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SignInOptions } from './App';
-import { graphicStillTime, mountSignInGraphic } from './signin/graphic';
+import { mountSignInGraphic } from './signin/graphic';
+import { runSignInGraphic, type GraphicWindow } from './signin/SignInGraphic';
 
 const oidc = {
   id: 'oidc',
@@ -151,9 +152,6 @@ describe('dashboard sign-in world-map graphic', () => {
       graphic.update(t);
       return svg.serialize();
     };
-    expect(graphicStillTime(false)).toBe(3.5);
-    expect(graphicStillTime(true)).toBe(3.5);
-    expect(snap(graphicStillTime(false))).not.toBe(snap(0));
     expect(snap(18)).toBe(snap(2));
     expect(snap(2)).not.toBe(snap(10));
     expect(snap(16)).toBe(snap(0));
@@ -177,5 +175,42 @@ describe('dashboard sign-in world-map graphic', () => {
     };
     expect(snap(18)).toBe(snap(2));
     expect(snap(2)).not.toBe(snap(10));
+  });
+
+  it('animates on desktop when reduced motion is requested', () => {
+    vi.stubGlobal('document', {
+      createElementNS: (_ns: string, name: string) => new FakeNode(name),
+    });
+    const host = new FakeNode('div');
+    const frames: FrameRequestCallback[] = [];
+    let nextFrame = 1;
+    const win: GraphicWindow = {
+      matchMedia: (query) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+      requestAnimationFrame: (callback) => {
+        frames.push(callback);
+        return nextFrame++;
+      },
+      cancelAnimationFrame: () => {},
+      performance: { now: () => 0 },
+    };
+    const stop = runSignInGraphic(
+      host as unknown as HTMLElement,
+      'map-desktop',
+      win,
+    );
+    expect(host.style.aspectRatio).toBe('544 / 236');
+    const svg = host.children[0]!;
+    expect(frames).toHaveLength(1);
+    frames.shift()?.(0);
+    const first = svg.serialize();
+    expect(frames).toHaveLength(1);
+    frames.shift()?.(2500);
+    expect(svg.serialize()).not.toBe(first);
+    expect(frames).toHaveLength(1);
+    stop();
   });
 });

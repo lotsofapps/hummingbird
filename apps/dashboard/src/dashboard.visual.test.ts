@@ -2472,46 +2472,31 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'rests the sign-in world map under reduced motion and animates it otherwise',
+    'animates the sign-in world map under reduced motion and by default',
     { timeout: 120_000 },
     async () => {
-      const still = await openPage(browser!, 1280, origin, '/', {
-        ...signedOut,
-        overrides: { '/auth/providers': { providers: signInProviders } },
-        reducedMotion: 'reduce',
-      });
-      try {
-        await firstProviderHref(still.page, '/auth/login/oidc');
-        const svg = still.page.locator('.signin-graphic svg');
-        await visible(svg, 'reduced-motion sign-in graphic');
-        const frame = () => svg.evaluate((node) => node.innerHTML);
-        const first = await frame();
-        await still.page.waitForTimeout(400);
-        expect(await frame()).toBe(first);
-        expect(withoutSignedOut401(still.failures)).toEqual([]);
-      } finally {
-        await still.page.context().close();
-      }
-
-      const moving = await openPage(browser!, 1280, origin, '/', {
-        ...signedOut,
-        overrides: { '/auth/providers': { providers: signInProviders } },
-      });
-      try {
-        await firstProviderHref(moving.page, '/auth/login/oidc');
-        const svg = moving.page.locator('.signin-graphic svg');
-        await visible(svg, 'animated sign-in graphic');
-        const frame = () => svg.evaluate((node) => node.innerHTML);
-        const first = await frame();
-        let changed = false;
-        for (let attempt = 0; attempt < 20 && !changed; attempt++) {
-          await moving.page.waitForTimeout(100);
-          changed = (await frame()) !== first;
+      for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+        const opened = await openPage(browser!, 1280, origin, '/', {
+          ...signedOut,
+          overrides: { '/auth/providers': { providers: signInProviders } },
+          reducedMotion,
+        });
+        try {
+          await firstProviderHref(opened.page, '/auth/login/oidc');
+          const svg = opened.page.locator('.signin-graphic svg');
+          await visible(svg, `${reducedMotion} sign-in graphic`);
+          const frame = () => svg.evaluate((node) => node.innerHTML);
+          const first = await frame();
+          let changed = false;
+          for (let attempt = 0; attempt < 20 && !changed; attempt++) {
+            await opened.page.waitForTimeout(100);
+            changed = (await frame()) !== first;
+          }
+          expect(changed).toBe(true);
+          expect(withoutSignedOut401(opened.failures)).toEqual([]);
+        } finally {
+          await opened.page.context().close();
         }
-        expect(changed).toBe(true);
-        expect(withoutSignedOut401(moving.failures)).toEqual([]);
-      } finally {
-        await moving.page.context().close();
       }
     },
   );
