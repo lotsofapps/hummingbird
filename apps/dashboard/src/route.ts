@@ -18,6 +18,7 @@ export type SetupView =
   | 'project/name'
   | 'project/payment'
   | 'project/offer-options'
+  | 'project/marketplace'
   | 'project/archive'
   | 'mode'
   | 'your-service'
@@ -40,6 +41,7 @@ const setupViews = new Set<SetupView>([
   'project/name',
   'project/payment',
   'project/offer-options',
+  'project/marketplace',
   'project/archive',
   'mode',
   'your-service',

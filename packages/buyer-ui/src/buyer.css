@@ -68,32 +68,8 @@
   box-shadow: var(--shadow-slip);
 }
 
-/* Buyer presentation layouts: classic one column, split media beside the
-   details, poster a full-bleed hero with the title over it. */
 .buyer-details-col {
   min-width: 0;
-}
-
-.buyer-offer.is-split {
-  max-width: 900px;
-}
-
-.buyer-layout.is-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-
-.buyer-media {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.buyer-media:empty {
-  display: none;
 }
 
 .buyer-hero {
@@ -114,10 +90,6 @@
 
 .buyer-hero .buyer-hero-image {
   aspect-ratio: 16 / 9;
-}
-
-.buyer-media .buyer-hero-image {
-  aspect-ratio: 4 / 3;
 }
 
 .buyer-gallery {
@@ -155,53 +127,6 @@
   border: 1px solid var(--rule);
   background: var(--band);
   object-fit: cover;
-}
-
-.buyer-offer.is-poster {
-  padding: 0;
-  overflow: hidden;
-}
-
-.buyer-offer.is-poster .buyer-details-col {
-  padding: 28px;
-}
-
-.buyer-poster-hero {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  min-height: 280px;
-  overflow: hidden;
-  background: var(--ink);
-}
-
-.buyer-poster-hero::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent 30%, rgb(0 0 0 / 55%) 100%);
-  pointer-events: none;
-}
-
-.buyer-poster-hero .buyer-hero-image {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-
-.buyer-poster-caption {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  padding: 24px 28px;
-}
-
-.buyer-poster-caption .buyer-title,
-.buyer-poster-caption .buyer-seller,
-.buyer-poster-caption .buyer-seller b {
-  color: var(--paper);
 }
 
 .buyer-seller {

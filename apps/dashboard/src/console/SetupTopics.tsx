@@ -23,6 +23,7 @@ import { formatDate, formatDuration } from '../format';
 import { Icon } from '../icons';
 import { useRemote } from '../useRemote';
 import { statusLabel } from './consoleView';
+import { marketplaceThemeLabel } from './marketplace';
 import {
   composeServiceUrl,
   serviceOrigin,
@@ -280,6 +281,19 @@ export function ProjectIndexPage({
             Offer options
           </span>
           <span className="d">{optionsSummary}</span>
+        </a>
+        <a
+          className="srow"
+          href="/setup/project/marketplace"
+          onClick={linkTo(navigate, '/setup/project/marketplace')}
+        >
+          <span className="n">
+            <Icon name="project" size={16} />
+            Marketplace
+          </span>
+          <span className="d">
+            {marketplaceThemeLabel(project.theme)} · {project.accent}
+          </span>
         </a>
         <a
           className="srow"

@@ -20,6 +20,12 @@ function project(status: ProjectView['status']): ProjectView {
   return {
     id: 'project_1',
     name: 'Default',
+    public_id: 'pub_project_1',
+    theme: 'slip',
+    accent: 'rust',
+    mark_url: null,
+    cover_url: null,
+    intro_video_url: null,
     status,
     config: { sandbox: config, live: config },
     on_sale:
@@ -79,12 +85,9 @@ const publishedItem: ItemView = {
     description: 'A sellable item.',
     image_url: 'https://creator.example/image.png',
   },
-  presentation: {
-    layout: 'classic',
-    icon_url: null,
-    hero_url: null,
-    gallery_urls: [],
-  },
+  cover_url: null,
+  video_url: null,
+  gallery_urls: [],
   stage: 'published' as const,
   on_sale: { on_sale: true } as const,
   published_at: time,

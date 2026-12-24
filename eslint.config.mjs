@@ -32,7 +32,8 @@ export default tseslint.config(
           allowDefaultProject: [
             'apps/*/vitest*.config.ts',
             'packages/*/vitest*.config.ts',
-            'apps/buyer/src/server/*.ts',
+            'apps/buyer/src/server/*.test.ts',
+            'apps/buyer/src/server/index.ts',
             'apps/dashboard/src/*.test.ts',
             'apps/dashboard/src/console/*.test.ts',
           ],

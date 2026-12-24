@@ -7,11 +7,11 @@ import {
   createPlanRequest,
   createProjectRequest,
   createProjectServiceRequest,
-  itemPresentation,
   mintTicketRequest,
   paidNoticeRequest,
   recoveryVerify,
   saveCreatorEndpointRequest,
+  saveProjectMarketplaceRequest,
   saveOfferOptionsRequest,
   saveProjectConfigRequest,
   servicePlanCheckoutRequest,
@@ -275,11 +275,11 @@ describe('validationMessage', () => {
         {
           code: 'too_big',
           origin: 'array',
-          maximum: 5,
-          path: ['presentation', 'gallery_urls'],
+          maximum: 6,
+          path: ['gallery_urls'],
         },
       ]),
-    ).toBe('Gallery image URL can include at most 5 items.');
+    ).toBe('Gallery image URL can include at most 6 items.');
     expect(
       validationMessage([
         {
@@ -412,16 +412,16 @@ describe('validationMessage', () => {
       validationMessage([
         {
           code: 'invalid_value',
-          values: ['classic', 'split'],
-          path: ['layout'],
+          values: ['slip', 'exhibit', 'index'],
+          path: ['theme'],
         },
       ]),
-    ).toBe('Layout must be one of: classic, split.');
+    ).toBe('Theme must be one of: slip, exhibit, index.');
     expect(
       validationMessage([
-        { code: 'invalid_value', values: [], path: ['layout'] },
+        { code: 'invalid_value', values: [], path: ['theme'] },
       ]),
-    ).toBe('Layout is not valid.');
+    ).toBe('Theme is not valid.');
     expect(
       validationMessage([
         {
@@ -500,29 +500,47 @@ describe('validationMessage', () => {
       validationMessage([
         {
           code: 'custom',
-          path: ['presentation', 'icon_url'],
-          message: 'https only',
+          path: ['cover_url'],
+          message: 'Enter an HTTPS URL.',
         },
       ]),
-    ).toBe('Icon URL must be an HTTPS URL.');
+    ).toBe('Enter an HTTPS URL.');
     expect(
       validationMessage([
         {
           code: 'custom',
-          path: ['presentation', 'hero_url'],
-          message: 'https only',
+          path: ['video_url'],
+          message: 'Enter an HTTPS URL.',
         },
       ]),
-    ).toBe('Hero URL must be an HTTPS URL.');
+    ).toBe('Enter an HTTPS URL.');
     expect(
       validationMessage([
         {
           code: 'custom',
-          path: ['presentation', 'gallery_urls', 0],
-          message: 'https only',
+          path: ['gallery_urls', 0],
+          message: 'Enter an HTTPS URL.',
         },
       ]),
-    ).toBe('Gallery image URL must be an HTTPS URL.');
+    ).toBe('Enter an HTTPS URL.');
+    expect(
+      validationMessage([
+        {
+          code: 'custom',
+          path: ['mark_url'],
+          message: 'Enter an HTTPS URL.',
+        },
+      ]),
+    ).toBe('Enter an HTTPS URL.');
+    expect(
+      validationMessage([
+        {
+          code: 'custom',
+          path: ['intro_video_url'],
+          message: 'Enter an HTTPS URL.',
+        },
+      ]),
+    ).toBe('Enter an HTTPS URL.');
     expect(
       validationMessage([
         { code: 'custom', path: ['path'], message: 'path only' },
@@ -679,36 +697,60 @@ describe('schema messages', () => {
     ).toBe('Image URL must be a full URL.');
   });
 
-  it('explains item presentation fields', () => {
+  it('explains offer media fields', () => {
     expect(
       messageFor(updateItemRequest, {
         project_id: projectId,
-        presentation: { layout: 'weird' },
+        cover_url: 'http://cdn.example/cover.png',
       }),
-    ).toBe('Layout must be one of: classic, split, poster.');
+    ).toBe('Enter an HTTPS URL.');
     expect(
       messageFor(updateItemRequest, {
         project_id: projectId,
-        presentation: { icon_url: 'http://cdn.example/icon.png' },
+        video_url: 'ftp://cdn.example/offer.mp4',
       }),
-    ).toBe('Icon URL must be an HTTPS URL.');
+    ).toBe('Enter an HTTPS URL.');
     expect(
       messageFor(updateItemRequest, {
         project_id: projectId,
-        presentation: {
-          gallery_urls: ['a', 'b', 'c', 'd', 'e', 'f'],
-        },
+        gallery_urls: [
+          'https://cdn.example/1.png',
+          'https://cdn.example/2.png',
+          'https://cdn.example/3.png',
+          'https://cdn.example/4.png',
+          'https://cdn.example/5.png',
+          'https://cdn.example/6.png',
+          'https://cdn.example/7.png',
+        ],
       }),
-    ).toBe('Gallery image URL can include at most 5 items.');
+    ).toBe('Gallery image URL can include at most 6 items.');
     expect(
       messageFor(updateItemRequest, {
         project_id: projectId,
         plan_version_id: 'not-an-id',
       }),
     ).toBe('Plan version id must be a valid id.');
+  });
+
+  it('explains project marketplace fields', () => {
     expect(
-      messageFor(itemPresentation, { hero_url: 'http://cdn.example/hero.png' }),
-    ).toBe('Hero URL must be an HTTPS URL.');
+      messageFor(saveProjectMarketplaceRequest, {
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: 'http://cdn.example/mark.png',
+        cover_url: null,
+        intro_video_url: null,
+      }),
+    ).toBe('Enter an HTTPS URL.');
+    expect(
+      messageFor(saveProjectMarketplaceRequest, {
+        theme: 'weird',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      }),
+    ).toBe('Theme must be one of: slip, exhibit, index.');
   });
 
   it('explains project config fields', () => {

@@ -1195,7 +1195,7 @@ suite('Postgres offer store', () => {
     });
   });
 
-  it('stores the presentation choice and returns the classic default', async () => {
+  it('stores offer media links and returns empty defaults', async () => {
     const planVersion = await createPlan();
     const created = await store.createItem({
       creatorId,
@@ -1205,31 +1205,30 @@ suite('Postgres offer store', () => {
       now,
       audit: audit('item_created', 'sellable_item', 'item-one'),
     });
-    expect(created.presentation).toEqual({
-      layout: 'classic',
-      icon_url: null,
-      hero_url: null,
-      gallery_urls: [],
-    });
+    expect(created.coverUrl).toBeNull();
+    expect(created.videoUrl).toBeNull();
+    expect(created.galleryUrls).toEqual([]);
 
-    const presentation = {
-      layout: 'poster' as const,
-      icon_url: 'https://img.example/icon.png',
-      hero_url: null,
+    const media = {
+      cover_url: 'https://img.example/cover.png',
+      video_url: 'https://img.example/demo.mp4',
       gallery_urls: ['https://img.example/one.png'],
     };
     const updated = await store.updateItem({
       creatorId,
       projectId,
       itemId: created.id,
-      changes: { presentation },
+      changes: media,
       now,
       audit: audit('item_updated', 'sellable_item', created.id),
     });
-    expect(updated.presentation).toEqual(presentation);
-    expect(
-      (await store.findItem(creatorId, projectId, created.id))?.presentation,
-    ).toEqual(presentation);
+    expect(updated.coverUrl).toBe(media.cover_url);
+    expect(updated.videoUrl).toBe(media.video_url);
+    expect(updated.galleryUrls).toEqual(media.gallery_urls);
+    const found = await store.findItem(creatorId, projectId, created.id);
+    expect(found?.coverUrl).toBe(media.cover_url);
+    expect(found?.videoUrl).toBe(media.video_url);
+    expect(found?.galleryUrls).toEqual(media.gallery_urls);
   });
 
   it("another creator's item cannot be edited", async () => {
@@ -1252,26 +1251,15 @@ suite('Postgres offer store', () => {
         creatorId: otherCreator.rows[0]!.id,
         projectId: otherProjectId,
         itemId: created.id,
-        changes: {
-          presentation: {
-            layout: 'split',
-            icon_url: null,
-            hero_url: null,
-            gallery_urls: [],
-          },
-        },
+        changes: { cover_url: 'https://img.example/cover.png' },
         now,
         audit: audit('item_updated', 'sellable_item', created.id),
       }),
     ).rejects.toMatchObject({ code: 'not_found' });
-    expect(
-      (await store.findItem(creatorId, projectId, created.id))?.presentation,
-    ).toEqual({
-      layout: 'classic',
-      icon_url: null,
-      hero_url: null,
-      gallery_urls: [],
-    });
+    const found = await store.findItem(creatorId, projectId, created.id);
+    expect(found?.coverUrl).toBeNull();
+    expect(found?.videoUrl).toBeNull();
+    expect(found?.galleryUrls).toEqual([]);
   });
 
   it('appends audit rows for plan, item and key writes', async () => {

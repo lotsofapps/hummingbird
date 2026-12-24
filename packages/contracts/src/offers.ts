@@ -86,53 +86,125 @@ const displayMetadata = z.object({
   image_url: z.url().max(2000),
 });
 
-const presentationImage = z
-  .url()
+export const marketplaceThemes = ['slip', 'exhibit', 'index'] as const;
+
+export type MarketplaceTheme = (typeof marketplaceThemes)[number];
+
+export const themeAccents = {
+  slip: ['rust', 'pine', 'navy'],
+  exhibit: ['amber', 'sky', 'lime'],
+  index: ['cobalt', 'green', 'plum'],
+} as const satisfies Record<MarketplaceTheme, readonly string[]>;
+
+export const themeAccentOptions = {
+  slip: [
+    { id: 'rust', label: 'Rust' },
+    { id: 'pine', label: 'Pine' },
+    { id: 'navy', label: 'Navy' },
+  ],
+  exhibit: [
+    { id: 'amber', label: 'Amber' },
+    { id: 'sky', label: 'Sky' },
+    { id: 'lime', label: 'Lime' },
+  ],
+  index: [
+    { id: 'cobalt', label: 'Cobalt' },
+    { id: 'green', label: 'Green' },
+    { id: 'plum', label: 'Plum' },
+  ],
+} as const satisfies Record<
+  MarketplaceTheme,
+  readonly { id: MarketplaceAccent; label: string }[]
+>;
+
+export type ThemeAccents = typeof themeAccents;
+export type MarketplaceAccent = ThemeAccents[MarketplaceTheme][number];
+
+export const marketplaceAccents = [
+  ...themeAccents.slip,
+  ...themeAccents.exhibit,
+  ...themeAccents.index,
+] as const;
+
+export const themeDefaultAccent: Record<MarketplaceTheme, MarketplaceAccent> = {
+  slip: 'rust',
+  exhibit: 'amber',
+  index: 'cobalt',
+};
+
+export function accentsForTheme(
+  theme: MarketplaceTheme,
+): readonly MarketplaceAccent[] {
+  return themeAccents[theme];
+}
+
+export function isAccentForTheme(
+  theme: MarketplaceTheme,
+  accent: string,
+): accent is MarketplaceAccent {
+  return (themeAccents[theme] as readonly string[]).includes(accent);
+}
+
+/** Read a stored theme, falling back to the default for malformed data. */
+export function marketplaceThemeView(value: unknown): MarketplaceTheme {
+  const parsed = z.enum(marketplaceThemes).safeParse(value);
+  return parsed.success ? parsed.data : 'slip';
+}
+
+/** Read a stored accent for its theme; unknown or mismatched accents reset. */
+export function marketplaceAccentView(
+  theme: MarketplaceTheme,
+  value: unknown,
+): MarketplaceAccent {
+  if (typeof value === 'string' && isAccentForTheme(theme, value)) return value;
+  return themeDefaultAccent[theme];
+}
+
+export function isMarketplaceHttpsUrl(value: string): boolean {
+  if (!value.startsWith('https://')) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const mediaUrl = z
+  .string()
+  .trim()
   .max(2000)
-  .refine((value) => value.startsWith('https://'), 'https only');
+  .nullable()
+  .refine(
+    (value) => value === null || value === '' || isMarketplaceHttpsUrl(value),
+    'Enter an HTTPS URL.',
+  )
+  .transform((value) => (value === null || value === '' ? null : value));
 
-export const presentationLayouts = ['classic', 'split', 'poster'] as const;
+const galleryUrlList = z
+  .array(mediaUrl)
+  .max(6)
+  .transform((urls) => urls.filter((url): url is string => url !== null));
 
-export type PresentationLayout = (typeof presentationLayouts)[number];
-
-/**
- * The creator's buyer-page choice. The stored value may be the empty object a
- * new item starts with; `presentationView` fills the defaults a reader sees.
- */
-export const itemPresentation = z.object({
-  layout: z.enum(presentationLayouts).default('classic'),
-  icon_url: presentationImage.nullable().default(null),
-  hero_url: presentationImage.nullable().default(null),
-  gallery_urls: z.array(presentationImage).max(5).default([]),
+export const saveProjectMarketplaceRequest = z.object({
+  theme: z.enum(marketplaceThemes),
+  accent: z.enum(marketplaceAccents),
+  mark_url: mediaUrl.default(null),
+  cover_url: mediaUrl.default(null),
+  intro_video_url: mediaUrl.default(null),
 });
 
-export type ItemPresentationRequest = z.infer<typeof itemPresentation>;
+export type SaveProjectMarketplaceRequest = z.infer<
+  typeof saveProjectMarketplaceRequest
+>;
 
-export type ItemPresentation = {
-  layout: PresentationLayout;
-  icon_url: string | null;
-  hero_url: string | null;
-  gallery_urls: string[];
+export type ProjectMarketplaceView = {
+  theme: MarketplaceTheme;
+  accent: MarketplaceAccent;
+  mark_url: string | null;
+  cover_url: string | null;
+  intro_video_url: string | null;
 };
-
-const emptyPresentation: ItemPresentation = {
-  layout: 'classic',
-  icon_url: null,
-  hero_url: null,
-  gallery_urls: [],
-};
-
-/** Read a stored presentation as the view always serves it. */
-export function presentationView(value: unknown): ItemPresentation {
-  const parsed = itemPresentation.safeParse(value ?? {});
-  if (!parsed.success) return { ...emptyPresentation, gallery_urls: [] };
-  return {
-    layout: parsed.data.layout,
-    icon_url: parsed.data.icon_url,
-    hero_url: parsed.data.hero_url,
-    gallery_urls: parsed.data.gallery_urls,
-  };
-}
 
 export const createItemRequest = z.object({
   project_id: projectId,
@@ -141,6 +213,9 @@ export const createItemRequest = z.object({
   product_ref: z.string().trim().max(255).optional(),
   service_id: z.uuid(),
   display_metadata: displayMetadata,
+  cover_url: mediaUrl.default(null),
+  video_url: mediaUrl.default(null),
+  gallery_urls: galleryUrlList.default([]),
 });
 
 /**
@@ -167,7 +242,9 @@ export const updateItemRequest = z.object({
   product_ref: z.string().trim().max(255).optional(),
   service_id: z.uuid().optional(),
   display_metadata: displayMetadata.optional(),
-  presentation: itemPresentation.optional(),
+  cover_url: mediaUrl.optional(),
+  video_url: mediaUrl.optional(),
+  gallery_urls: galleryUrlList.optional(),
 });
 
 export const provisionCreatorRequest = z.object({
@@ -247,7 +324,7 @@ export type CreatePlanVersionRequest = z.infer<typeof createPlanVersionRequest>;
 export type CreateOfferRequest = z.infer<typeof createOfferRequest>;
 export type RollbackPlanRequest = z.infer<typeof rollbackPlanRequest>;
 export type RenamePlanRequest = z.infer<typeof renamePlanRequest>;
-export type CreateItemRequest = z.infer<typeof createItemRequest>;
+export type CreateItemRequest = z.input<typeof createItemRequest>;
 export type UpdateItemRequest = z.infer<typeof updateItemRequest>;
 export type ProvisionCreatorRequest = z.infer<typeof provisionCreatorRequest>;
 export type SetCreatorVerifiedEmailRequest = z.infer<
@@ -313,8 +390,14 @@ export type OnSaleView =
 export type ProjectView = {
   id: string;
   name: string;
+  public_id: string;
   status: ProjectStatus;
   config: ProjectConfigView;
+  theme: MarketplaceTheme;
+  accent: MarketplaceAccent;
+  mark_url: string | null;
+  cover_url: string | null;
+  intro_video_url: string | null;
   on_sale: OnSaleView;
   endpoint_count: number;
   plan_count: number;
@@ -356,7 +439,9 @@ export type ItemView = {
     description: string;
     image_url: string;
   };
-  presentation: ItemPresentation;
+  cover_url: string | null;
+  video_url: string | null;
+  gallery_urls: string[];
   stage: OfferStage;
   on_sale: OnSaleView;
   published_at: string | null;

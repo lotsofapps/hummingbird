@@ -456,6 +456,15 @@ suite('Postgres commerce store', () => {
       [creatorId],
     );
     projectId = project.rows[0]!.id;
+    await pool.query(
+      `UPDATE project
+       SET public_id = 'commercePub1', theme = 'exhibit', accent = 'sky',
+           mark_url = 'https://img.example/mark.png',
+           cover_url = 'https://img.example/project-cover.png',
+           intro_video_url = 'https://img.example/intro.mp4'
+       WHERE id = $1`,
+      [projectId],
+    );
     const connections = new PostgresConnectionStore(
       pool,
       createAesGcmEncryption('11'.repeat(32)),
@@ -480,10 +489,13 @@ suite('Postgres commerce store', () => {
       `INSERT INTO sellable_item
         (creator_id, project_id, slug, link_id, plan_version_id, provider,
          product_ref, endpoint_url, creator_connection_id,
-         display_metadata, published_at, stage)
+         display_metadata, published_at, stage, cover_url, video_url,
+         gallery_urls)
        VALUES ($1, $2, 'item-one', 'commerce0001', $3, 'stripe', 'product-1',
          'https://creator.example/api', $4, '{"name":"Starter"}', now(),
-         'published')
+         'published', 'https://img.example/offer-cover.png',
+         'https://img.example/demo.mp4',
+         '["https://img.example/gallery-1.png","https://img.example/gallery-2.png"]'::jsonb)
        RETURNING id`,
       [creatorId, projectId, plan.rows[0]!.id, creatorConnectionId],
     );
@@ -519,17 +531,61 @@ suite('Postgres commerce store', () => {
     const item = await store.findPublishedItem('commerce0001');
     expect(item).toEqual({
       snapshot,
+      linkId: 'commerce0001',
       sellerName: 'Default',
       operations: { call: 3 },
-      ...publishedContext,
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
+      coverUrl: 'https://img.example/offer-cover.png',
+      videoUrl: 'https://img.example/demo.mp4',
+      galleryUrls: [
+        'https://img.example/gallery-1.png',
+        'https://img.example/gallery-2.png',
+      ],
+      project: {
+        public_id: 'commercePub1',
+        name: 'Default',
+        status: 'live',
+        theme: 'exhibit',
+        accent: 'sky',
+        mark_url: 'https://img.example/mark.png',
+        cover_url: 'https://img.example/project-cover.png',
+        intro_video_url: 'https://img.example/intro.mp4',
       },
+      ...publishedContext,
     });
     expect(await store.findPublishedItem('missing')).toBeNull();
+  });
+
+  it('finds a live public project with its theme, media and published offers', async () => {
+    const project = await store.findPublicProject('commercePub1');
+    expect(project).toMatchObject({
+      sellerName: 'Default',
+      project: {
+        public_id: 'commercePub1',
+        name: 'Default',
+        status: 'live',
+        theme: 'exhibit',
+        accent: 'sky',
+        mark_url: 'https://img.example/mark.png',
+        cover_url: 'https://img.example/project-cover.png',
+        intro_video_url: 'https://img.example/intro.mp4',
+      },
+      offers: [
+        {
+          linkId: 'commerce0001',
+          coverUrl: 'https://img.example/offer-cover.png',
+          videoUrl: 'https://img.example/demo.mp4',
+          galleryUrls: [
+            'https://img.example/gallery-1.png',
+            'https://img.example/gallery-2.png',
+          ],
+        },
+      ],
+    });
+    expect(await store.findPublicProject('missing')).toBeNull();
+    await pool.query(`UPDATE project SET status = 'sandbox' WHERE id = $1`, [
+      projectId,
+    ]);
+    expect(await store.findPublicProject('commercePub1')).toBeNull();
   });
 
   it('resolves a public item by its link id', async () => {
@@ -614,15 +670,26 @@ suite('Postgres commerce store', () => {
           image_url: 'https://img.example/fresh.png',
         },
       },
+      linkId: 'commerce0001',
       sellerName: 'Default',
       operations: { call: 3 },
-      ...publishedContext,
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
+      coverUrl: 'https://img.example/offer-cover.png',
+      videoUrl: 'https://img.example/demo.mp4',
+      galleryUrls: [
+        'https://img.example/gallery-1.png',
+        'https://img.example/gallery-2.png',
+      ],
+      project: {
+        public_id: 'commercePub1',
+        name: 'Default',
+        status: 'live',
+        theme: 'exhibit',
+        accent: 'sky',
+        mark_url: 'https://img.example/mark.png',
+        cover_url: 'https://img.example/project-cover.png',
+        intro_video_url: 'https://img.example/intro.mp4',
       },
+      ...publishedContext,
     });
   });
 

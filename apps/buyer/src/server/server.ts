@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import {
   createServer as createHttpServer,
@@ -12,6 +13,15 @@ import { request as httpsRequest } from 'node:https';
 import type { Socket } from 'node:net';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { PublicItem, PublicProject } from '@hummingbird/contracts';
+import {
+  isValidEmail,
+  renderBuyPage,
+  renderProjectNotAvailablePage,
+  renderProjectPage,
+  renderRemovedOfferPage,
+  renderUnknownOfferPage,
+} from '@hummingbird/buyer-ui/storefront';
 
 const defaultClientDir = fileURLToPath(new URL('../client', import.meta.url));
 const defaultUpstream = 'http://creator-api:3000';
@@ -144,6 +154,40 @@ function sendText(
   response.end(text);
 }
 
+function sendHtml(
+  response: ServerResponse,
+  status: number,
+  html: string,
+  headOnly = false,
+  headers: Record<string, string> = {},
+) {
+  const payload = Buffer.from(html, 'utf8');
+  response.writeHead(status, {
+    'content-type': 'text/html; charset=utf-8',
+    'content-length': payload.length,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    ...headers,
+  });
+  if (headOnly) response.end();
+  else response.end(payload);
+}
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+async function readBody(request: IncomingMessage, limit = 16_384) {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of request as AsyncIterable<Buffer | string>) {
+    const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    size += buffer.length;
+    if (size > limit) throw new Error('request body too large');
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 function forwardedProto(request: IncomingMessage, socket: Socket): string {
   const supplied = firstHeaderValue(
     headerText(request.headers, 'x-forwarded-proto'),
@@ -269,6 +313,321 @@ export function createBuyerServer(
     request.pipe(upstreamRequest);
   }
 
+  async function fetchUpstream(
+    path: string,
+    init: {
+      method?: string;
+      headers?: Record<string, string>;
+      body?: string;
+    } = {},
+  ) {
+    const target = new URL(path, upstream);
+    target.protocol = upstream.protocol;
+    target.host = upstream.host;
+    return fetch(target, {
+      method: init.method ?? 'GET',
+      headers: { accept: 'application/json', ...(init.headers ?? {}) },
+      ...(init.body !== undefined ? { body: init.body } : {}),
+      signal: AbortSignal.timeout(proxyTimeoutMs),
+    });
+  }
+
+  async function fetchItem(linkId: string): Promise<{
+    status: number;
+    item: PublicItem | null;
+  }> {
+    const response = await fetchUpstream(
+      `/v1/public/items/${encodeURIComponent(linkId)}`,
+    );
+    if (response.status === 404) return { status: 404, item: null };
+    if (!response.ok) return { status: response.status, item: null };
+    const body = (await response.json()) as PublicItem;
+    return { status: 200, item: body };
+  }
+
+  function sendItemState(
+    response: ServerResponse,
+    item: PublicItem | null,
+    linkId: string,
+    options: Parameters<typeof renderBuyPage>[2],
+    headOnly: boolean,
+    forceStatus?: number,
+  ): boolean {
+    if (!item) {
+      sendHtml(response, 404, renderUnknownOfferPage(), headOnly);
+      return true;
+    }
+    if (item.project.status !== 'live') {
+      sendHtml(
+        response,
+        404,
+        renderProjectNotAvailablePage(item.seller_name),
+        headOnly,
+      );
+      return true;
+    }
+    if (item.offer_state !== 'published') {
+      sendHtml(response, 404, renderRemovedOfferPage(item), headOnly);
+      return true;
+    }
+    sendHtml(
+      response,
+      forceStatus ?? 200,
+      renderBuyPage(item, linkId, options),
+      headOnly,
+    );
+    return true;
+  }
+
+  async function handleProjectPage(
+    response: ServerResponse,
+    publicId: string,
+    headOnly: boolean,
+  ) {
+    const upstreamResponse = await fetchUpstream(
+      `/v1/public/projects/${encodeURIComponent(publicId)}`,
+    );
+    if (upstreamResponse.status === 404) {
+      sendHtml(response, 404, renderProjectNotAvailablePage(), headOnly);
+      return;
+    }
+    if (!upstreamResponse.ok) {
+      sendText(response, 502, 'The service is not reachable.');
+      return;
+    }
+    const project = (await upstreamResponse.json()) as PublicProject;
+    sendHtml(response, 200, renderProjectPage(project), headOnly);
+  }
+
+  async function handleBuyGet(
+    response: ServerResponse,
+    linkId: string,
+    headOnly: boolean,
+  ) {
+    const { status, item } = await fetchItem(linkId);
+    if (status !== 200 && status !== 404) {
+      sendText(response, 502, 'The service is not reachable.');
+      return;
+    }
+    sendItemState(
+      response,
+      item,
+      linkId,
+      { idempotencyKey: randomUUID() },
+      headOnly,
+    );
+  }
+
+  function isBuyableItem(item: PublicItem | null): item is PublicItem {
+    return (
+      item !== null &&
+      item.project.status === 'live' &&
+      item.offer_state === 'published' &&
+      item.purchasable
+    );
+  }
+
+  async function readBuyForm(request: IncomingMessage) {
+    try {
+      return await readBody(request);
+    } catch {
+      return null;
+    }
+  }
+
+  function parseBuyForm(raw: string) {
+    const fields = new URLSearchParams(raw);
+    const email = (fields.get('email') ?? '').trim();
+    const suppliedKey = fields.get('idempotency_key') ?? '';
+    const idempotencyKey = uuidPattern.test(suppliedKey)
+      ? suppliedKey
+      : randomUUID();
+    return { email, idempotencyKey };
+  }
+
+  function checkoutHeaders(request: IncomingMessage): Record<string, string> {
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+    };
+    const cookie = headerText(request.headers, 'cookie');
+    if (cookie) headers.cookie = cookie;
+    headers['x-forwarded-proto'] = forwardedProto(request, request.socket);
+    const host = headerText(request.headers, 'host');
+    if (host) headers['x-forwarded-host'] = host;
+    return headers;
+  }
+
+  async function checkoutErrorMessage(
+    upstreamResponse: Awaited<ReturnType<typeof fetchUpstream>>,
+  ): Promise<string> {
+    try {
+      const body = (await upstreamResponse.json()) as { message?: unknown };
+      if (typeof body.message === 'string' && body.message.trim())
+        return body.message.trim();
+    } catch {
+      // Keep the plain fallback message.
+    }
+    return 'Try again.';
+  }
+
+  async function redirectToCheckout(
+    response: ServerResponse,
+    upstreamResponse: Awaited<ReturnType<typeof fetchUpstream>>,
+  ) {
+    let checkoutUrl: unknown;
+    try {
+      checkoutUrl = (
+        (await upstreamResponse.json()) as { checkout_url?: unknown }
+      ).checkout_url;
+    } catch {
+      checkoutUrl = null;
+    }
+    if (typeof checkoutUrl !== 'string' || !checkoutUrl.trim()) {
+      sendText(response, 502, 'The service is not reachable.');
+      return;
+    }
+    const redirectHeaders: Record<string, string | string[]> = {
+      location: checkoutUrl,
+      'cache-control': 'no-store',
+    };
+    const setCookies = upstreamResponse.headers.getSetCookie();
+    if (setCookies.length > 0) redirectHeaders['set-cookie'] = setCookies;
+    response.writeHead(303, redirectHeaders);
+    response.end();
+  }
+
+  async function renderCheckoutFailure(
+    response: ServerResponse,
+    linkId: string,
+    form: { email: string; idempotencyKey: string },
+    upstreamResponse: Awaited<ReturnType<typeof fetchUpstream>>,
+  ) {
+    const message = await checkoutErrorMessage(upstreamResponse);
+    const latest = await fetchItem(linkId);
+    if (!isBuyableItem(latest.item)) {
+      sendItemState(
+        response,
+        latest.item,
+        linkId,
+        { idempotencyKey: form.idempotencyKey },
+        false,
+      );
+      return;
+    }
+    const status = upstreamResponse.status;
+    sendItemState(
+      response,
+      latest.item,
+      linkId,
+      {
+        idempotencyKey: form.idempotencyKey,
+        email: form.email,
+        notice: message,
+      },
+      false,
+      status >= 400 && status < 500 ? status : 502,
+    );
+  }
+
+  async function startCheckout(
+    request: IncomingMessage,
+    response: ServerResponse,
+    linkId: string,
+    form: { email: string; idempotencyKey: string },
+  ) {
+    const upstreamResponse = await fetchUpstream('/v1/public/checkouts', {
+      method: 'POST',
+      headers: checkoutHeaders(request),
+      body: JSON.stringify({
+        sellable_item_link_id: linkId,
+        idempotency_key: form.idempotencyKey,
+        ...(form.email !== '' ? { recovery_email: form.email } : {}),
+      }),
+    });
+    if (upstreamResponse.ok) {
+      await redirectToCheckout(response, upstreamResponse);
+      return;
+    }
+    await renderCheckoutFailure(response, linkId, form, upstreamResponse);
+  }
+
+  async function handleBuyPost(
+    request: IncomingMessage,
+    response: ServerResponse,
+    linkId: string,
+  ) {
+    const raw = await readBuyForm(request);
+    if (raw === null) {
+      sendText(response, 400, 'Bad request');
+      return;
+    }
+    const form = parseBuyForm(raw);
+    const { status, item } = await fetchItem(linkId);
+    if (status !== 200 && status !== 404) {
+      sendText(response, 502, 'The service is not reachable.');
+      return;
+    }
+    if (!isBuyableItem(item)) {
+      sendItemState(
+        response,
+        item,
+        linkId,
+        { idempotencyKey: form.idempotencyKey },
+        false,
+      );
+      return;
+    }
+    if (form.email !== '' && !isValidEmail(form.email)) {
+      sendItemState(
+        response,
+        item,
+        linkId,
+        {
+          idempotencyKey: form.idempotencyKey,
+          email: form.email,
+          emailError: true,
+        },
+        false,
+        400,
+      );
+      return;
+    }
+    await startCheckout(request, response, linkId, form);
+  }
+
+  async function handleStorefront(
+    request: IncomingMessage,
+    response: ServerResponse,
+    pathname: string,
+  ) {
+    const headOnly = request.method === 'HEAD';
+    if (pathname.startsWith('/p/')) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        sendText(response, 405, 'Method not allowed', { allow: 'GET, HEAD' });
+        return;
+      }
+      const rest = pathname.slice('/p/'.length);
+      if (!rest || rest.includes('/')) {
+        sendHtml(response, 404, renderProjectNotAvailablePage(), headOnly);
+        return;
+      }
+      await handleProjectPage(response, rest, headOnly);
+      return;
+    }
+    const rest = pathname.slice('/buy/'.length);
+    if (request.method === 'POST') {
+      await handleBuyPost(request, response, rest);
+      return;
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      sendText(response, 405, 'Method not allowed', {
+        allow: 'GET, HEAD, POST',
+      });
+      return;
+    }
+    await handleBuyGet(response, rest, headOnly);
+  }
+
   function serveFile(
     request: IncomingMessage,
     response: ServerResponse,
@@ -363,6 +722,23 @@ export function createBuyerServer(
         return;
       }
       writeJson(response, 200, { version, commit });
+      return;
+    }
+
+    if (pathname.startsWith('/p/') || pathname.startsWith('/buy/')) {
+      void handleStorefront(request, response, pathname).catch(
+        (error: unknown) => {
+          log({
+            event: 'buyer.storefront.failed',
+            level: 'error',
+            cause: error instanceof Error ? error.message : String(error),
+            msg: 'storefront request failed',
+          });
+          if (!response.headersSent)
+            sendText(response, 502, 'The service is not reachable.');
+          else response.destroy();
+        },
+      );
       return;
     }
 

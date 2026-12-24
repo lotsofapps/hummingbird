@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import type { ItemPresentation, OnSaleView, ProjectMode } from './offers.js';
+import type {
+  MarketplaceAccent,
+  MarketplaceTheme,
+  OnSaleView,
+  ProjectMode,
+  ProjectStatus,
+} from './offers.js';
 
 const identifier = z.string().min(1).max(255);
 
@@ -300,12 +306,25 @@ export type RecoveryHandleResponse = {
   received: boolean;
 };
 
+export type PublicProjectMeta = {
+  public_id: string;
+  name: string;
+  status: ProjectStatus;
+  theme: MarketplaceTheme;
+  accent: MarketplaceAccent;
+  mark_url: string | null;
+  cover_url: string | null;
+  intro_video_url: string | null;
+};
+
 export type PublicItem = {
   slug: string;
   name: string;
   description: string;
   image_url: string;
-  presentation: ItemPresentation;
+  cover_url: string | null;
+  video_url: string | null;
+  gallery_urls: string[];
   price_minor: number;
   currency: string;
   quota: number;
@@ -327,6 +346,34 @@ export type PublicItem = {
   purchasable: boolean;
   /** The derived on-sale result used by the buyer page and console. */
   on_sale?: OnSaleView;
+  /** Published offers can be bought; archived or draft offers are removed. */
+  offer_state: 'published' | 'removed';
+  project: PublicProjectMeta;
+};
+
+export type PublicProjectOffer = {
+  link_id: string;
+  slug: string;
+  name: string;
+  cover_url: string | null;
+  price_minor: number;
+  currency: string;
+  quota: number;
+  quota_unit: string;
+  validity_seconds: number;
+  purchasable: boolean;
+};
+
+export type PublicProject = {
+  public_id: string;
+  name: string;
+  seller_name: string;
+  theme: MarketplaceTheme;
+  accent: MarketplaceAccent;
+  mark_url: string | null;
+  cover_url: string | null;
+  intro_video_url: string | null;
+  offers: PublicProjectOffer[];
 };
 
 export type CheckoutResponse = {

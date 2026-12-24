@@ -13,6 +13,7 @@ import type { IconName } from '../icons';
 import { useRemote } from '../useRemote';
 import { statusLabel } from './consoleView';
 import { ProjectModeSwitch } from './ProjectModeSwitch';
+import { MarketplacePage } from './MarketplacePage';
 import {
   BackTrail,
   clock,
@@ -1288,6 +1289,13 @@ const setupViewRenders: Record<
   ),
   'project/offer-options': ({ project, navigate }) => (
     <ProjectOfferOptionsPage project={project} navigate={navigate} />
+  ),
+  'project/marketplace': ({ project, navigate, onProjectUpdated }) => (
+    <MarketplacePage
+      project={project}
+      navigate={navigate}
+      onProjectUpdated={onProjectUpdated}
+    />
   ),
   'project/archive': ({ project, navigate, onProjectUpdated }) => (
     <ProjectArchivePage

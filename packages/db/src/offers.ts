@@ -16,7 +16,10 @@ import type {
   ItemView,
   PlanDeletedView,
 } from '@hummingbird/contracts';
-import { presentationView } from '@hummingbird/contracts';
+import {
+  marketplaceAccentView,
+  marketplaceThemeView,
+} from '@hummingbird/contracts';
 import {
   availableLiveServices,
   effectivePlanStatus,
@@ -267,8 +270,14 @@ const qualifiedPlanColumns = `plan.id, plan.project_id, plan.name, plan.version,
 type ProjectRow = {
   id: string;
   name: string;
+  public_id: string;
   status: ProjectRecord['status'];
   config: unknown;
+  theme: unknown;
+  accent: unknown;
+  mark_url: string | null;
+  cover_url: string | null;
+  intro_video_url: string | null;
   plan_paid: boolean;
   within_live_slots: boolean;
   restricted: boolean;
@@ -373,11 +382,18 @@ async function loadPlanProjectsAndServices(
 }
 
 function projectRecord(row: ProjectRow): ProjectRecord {
+  const theme = marketplaceThemeView(row.theme);
   return {
     id: row.id,
     name: row.name,
+    publicId: row.public_id,
     status: row.status,
     config: normalizeProjectConfig(row.config),
+    theme,
+    accent: marketplaceAccentView(theme, row.accent),
+    markUrl: row.mark_url,
+    coverUrl: row.cover_url,
+    introVideoUrl: row.intro_video_url,
     plan: { paid: row.plan_paid, withinLiveSlots: row.within_live_slots },
     endpointCount: row.endpoint_count,
     planCount: row.plan_count,
@@ -412,8 +428,10 @@ const projectFrom = `FROM project
   LEFT JOIN creator_service_plan AS service_plan
     ON service_plan.creator_id = project.creator_id`;
 
-const projectColumns = `project.id, project.name,
+const projectColumns = `project.id, project.name, project.public_id,
   project.status, project.config,
+  project.theme, project.accent, project.mark_url, project.cover_url,
+  project.intro_video_url,
   ${projectPlanPaidSql} AS plan_paid,
   ${projectWithinSlotsSql} AS within_live_slots,
   ${projectRestrictedSql} AS restricted,
@@ -483,11 +501,20 @@ type ItemRow = {
   within_live_slots: boolean;
   creator_connection_id: string | null;
   display_metadata: ItemView['display_metadata'];
-  presentation: unknown;
+  cover_url: string | null;
+  video_url: string | null;
+  gallery_urls: unknown;
   stage: ItemRecord['stage'];
   published_at: Date | null;
   created_at: Date;
 };
+
+function galleryUrlsView(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .slice(0, 6);
+}
 
 function itemRecord(row: ItemRow): ItemRecord {
   return {
@@ -504,7 +531,9 @@ function itemRecord(row: ItemRow): ItemRecord {
     withinLiveSlots: row.within_live_slots,
     creatorConnectionId: row.creator_connection_id,
     displayMetadata: row.display_metadata,
-    presentation: presentationView(row.presentation),
+    coverUrl: row.cover_url,
+    videoUrl: row.video_url,
+    galleryUrls: galleryUrlsView(row.gallery_urls),
     stage: row.stage,
     publishedAt: row.published_at,
     createdAt: row.created_at,
@@ -571,7 +600,8 @@ const itemColumns = `item.id, item.project_id, item.slug, item.link_id,
     'service_plan',
   )} AS within_live_slots,
   item.creator_connection_id,
-  item.display_metadata, item.presentation, item.stage, item.published_at,
+  item.display_metadata, item.cover_url, item.video_url, item.gallery_urls,
+  item.stage, item.published_at,
   item.created_at`;
 
 const itemFrom = `FROM sellable_item AS item
@@ -619,7 +649,7 @@ async function findItemRow(
 function itemColumnValue(
   row: ItemRow,
   requestKey: string,
-): string | null | ItemView['display_metadata'] | ItemView['presentation'] {
+): string | string[] | null | ItemView['display_metadata'] {
   switch (requestKey) {
     case 'plan_version_id':
       return row.plan_version_id;
@@ -635,8 +665,12 @@ function itemColumnValue(
       return row.creator_connection_id;
     case 'display_metadata':
       return row.display_metadata;
-    case 'presentation':
-      return presentationView(row.presentation);
+    case 'cover_url':
+      return row.cover_url;
+    case 'video_url':
+      return row.video_url;
+    case 'gallery_urls':
+      return galleryUrlsView(row.gallery_urls);
     default:
       return null;
   }
@@ -764,8 +798,10 @@ async function insertItemRow(
     `INSERT INTO sellable_item
       (creator_id, project_id, slug, link_id, plan_version_id,
        product_ref, endpoint_url, service_id, creator_connection_id,
-       display_metadata, created_at, stage)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'draft')
+       display_metadata, cover_url, video_url, gallery_urls,
+       created_at, stage)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+       'draft')
      RETURNING id`,
     [
       creatorId,
@@ -778,6 +814,9 @@ async function insertItemRow(
       item.service_id,
       endpoint.id,
       item.display_metadata,
+      item.cover_url ?? null,
+      item.video_url ?? null,
+      JSON.stringify(item.gallery_urls ?? []),
       now,
     ],
   );
@@ -969,6 +1008,44 @@ export class PostgresOfferStore implements OfferStore {
       });
       return record;
     });
+  }
+
+  async saveProjectMarketplace(
+    input: Parameters<OfferStore['saveProjectMarketplace']>[0],
+  ) {
+    const { creatorId, projectId, marketplace, now, audit } = input;
+    try {
+      return await transaction(this.pool, async (client) => {
+        await requireEditableProject(client, creatorId, projectId);
+        const updated = await client.query<{ id: string }>(
+          `UPDATE project
+           SET theme = $3, accent = $4, mark_url = $5, cover_url = $6,
+             intro_video_url = $7, updated_at = $8
+           WHERE creator_id = $1 AND id = $2
+           RETURNING id`,
+          [
+            creatorId,
+            projectId,
+            marketplace.theme,
+            marketplace.accent,
+            marketplace.mark_url,
+            marketplace.cover_url,
+            marketplace.intro_video_url,
+            now,
+          ],
+        );
+        const row = updated.rows[0];
+        if (!row) throw new CommerceError('not_found', 'project not found');
+        const record = await countedProject(client, creatorId, row.id);
+        await appendAudit(client, creatorId, {
+          ...audit,
+          projectId: record.id,
+        });
+        return record;
+      });
+    } catch (error) {
+      throw constraintError(error) ?? error;
+    }
   }
 
   async archiveProject(input: Parameters<OfferStore['archiveProject']>[0]) {
@@ -1844,7 +1921,9 @@ export class PostgresOfferStore implements OfferStore {
           ['service_id', 'service_id'],
           ['creator_connection_id', 'creator_connection_id'],
           ['display_metadata', 'display_metadata'],
-          ['presentation', 'presentation'],
+          ['cover_url', 'cover_url'],
+          ['video_url', 'video_url'],
+          ['gallery_urls', 'gallery_urls'],
         ];
         const values: unknown[] = [creatorId, projectId, itemId];
         const assignments: string[] = [];
@@ -1852,7 +1931,9 @@ export class PostgresOfferStore implements OfferStore {
         for (const [requestKey, column] of columns) {
           const value = effective[requestKey];
           if (value === undefined) continue;
-          values.push(value);
+          values.push(
+            column === 'gallery_urls' ? JSON.stringify(value) : value,
+          );
           assignments.push(`${column} = $${values.length}`);
           const before = itemColumnValue(row, requestKey);
           if (!isDeepStrictEqual(value, before)) previous[requestKey] = before;

@@ -16,6 +16,7 @@
 // not vendored.
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -43,6 +44,12 @@ const onePixelGif =
 const project = {
   id: 'project_1',
   name: 'Default',
+  public_id: 'pub_project_1',
+  theme: 'slip',
+  accent: 'rust',
+  mark_url: null,
+  cover_url: null,
+  intro_video_url: null,
   status: 'live',
   config: {
     sandbox: {
@@ -99,12 +106,9 @@ const item = {
     description: 'A sellable item served from the stub Creator API.',
     image_url: onePixelGif,
   },
-  presentation: {
-    layout: 'classic',
-    icon_url: null,
-    hero_url: null,
-    gallery_urls: [],
-  },
+  cover_url: null,
+  video_url: null,
+  gallery_urls: [],
   stage: 'published',
   on_sale: { on_sale: true },
   published_at: fixtureTime,
@@ -3346,7 +3350,7 @@ describe('dashboard visual', () => {
             };
           }),
         );
-        expect(helpGeometry).toHaveLength(11);
+        expect(helpGeometry).toHaveLength(9);
         for (const geometry of helpGeometry) {
           expect(geometry.broken, geometry.name).toBe(false);
           expect(geometry.raised, geometry.name).toBe(false);
@@ -3775,17 +3779,20 @@ describe('dashboard visual', () => {
         expect(await editProductRef.inputValue()).toBe('prod_demo_1');
         expect(await sheet.locator('.help-mark').count()).toBe(0);
         expect(await sheet.locator('.help-text').count()).toBe(0);
-        expect(await sheet.locator('button.quiet-help').count()).toBe(11);
-        const layoutHelp = sheet.getByRole('button', { name: 'About Layout' });
-        expect(await layoutHelp.getAttribute('aria-expanded')).toBe('false');
-        await layoutHelp.click();
-        expect(await layoutHelp.getAttribute('aria-expanded')).toBe('true');
-        const layoutPop = page.getByRole('dialog', {
-          name: 'Layout',
+        expect(await sheet.locator('button.quiet-help').count()).toBe(9);
+        const videoHelp = sheet.getByRole('button', {
+          name: 'About Video link',
           exact: true,
         });
-        await visible(layoutPop, 'layout popover');
-        expect(await text(layoutPop)).toContain('classic: one column');
+        expect(await videoHelp.getAttribute('aria-expanded')).toBe('false');
+        await videoHelp.click();
+        expect(await videoHelp.getAttribute('aria-expanded')).toBe('true');
+        const videoPop = page.getByRole('dialog', {
+          name: 'Video link',
+          exact: true,
+        });
+        await visible(videoPop, 'video popover');
+        expect(await text(videoPop)).toContain('.mp4 or .webm');
         const serviceHelp = sheet.getByRole('button', {
           name: 'About Service',
         });
@@ -3793,7 +3800,7 @@ describe('dashboard visual', () => {
         expect(await page.locator('.qhelp-pop').count()).toBe(1);
         await serviceHelp.click();
         expect(await serviceHelp.getAttribute('aria-expanded')).toBe('true');
-        expect(await layoutHelp.getAttribute('aria-expanded')).toBe('false');
+        expect(await videoHelp.getAttribute('aria-expanded')).toBe('false');
         expect(await page.locator('.qhelp-pop').count()).toBe(1);
         const servicePop = page.getByRole('dialog', {
           name: 'Service',
@@ -7680,34 +7687,38 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'renders the three draft buyer layouts at both widths',
+    'renders the three draft buyer themes at both widths',
     { timeout: 240_000 },
     async () => {
-      const image = {
-        icon_url: 'https://img.example/ember.svg',
-        hero_url: 'https://img.example/aurora.svg',
+      const draft = {
+        ...item,
+        display_metadata: {
+          ...item.display_metadata,
+          name: 'Demo item draft',
+        },
+        cover_url: 'https://img.example/aurora.svg',
+        video_url: null,
         gallery_urls: [
           'https://img.example/tide.svg',
           'https://img.example/grove.svg',
         ],
+        stage: 'draft',
+        on_sale: {
+          on_sale: false,
+          reason_code: 'offer_draft',
+          reason: 'This offer is a draft. Publish it before it can sell.',
+          fix_url: '/offers',
+        },
+        published_at: null,
       };
+      const themes = [
+        { theme: 'slip', accent: 'rust' },
+        { theme: 'exhibit', accent: 'amber' },
+        { theme: 'index', accent: 'cobalt' },
+      ] as const;
       for (const width of [1440, 390]) {
-        const draft = {
-          ...item,
-          display_metadata: {
-            ...item.display_metadata,
-            name: 'Demo item draft',
-          },
-          stage: 'draft',
-          on_sale: {
-            on_sale: false,
-            reason_code: 'offer_draft',
-            reason: 'This offer is a draft. Publish it before it can sell.',
-            fix_url: '/offers',
-          },
-          published_at: null,
-        };
-        for (const layout of ['classic', 'split', 'poster'] as const) {
+        const previewDigests = new Set<string>();
+        for (const { theme, accent } of themes) {
           const { page, failures } = await openPage(
             browser!,
             width,
@@ -7715,7 +7726,8 @@ describe('dashboard visual', () => {
             '/offers/item_1',
             {
               overrides: {
-                '/v1/items': [{ ...draft, presentation: { layout, ...image } }],
+                '/v1/projects': [{ ...project, theme, accent }],
+                '/v1/items': [draft],
               },
             },
           );
@@ -7726,58 +7738,81 @@ describe('dashboard visual', () => {
               .click();
             const sheet = page.locator('.sheet.wide');
             await visible(sheet, 'wide buyer page sheet');
+            const preview = page.frameLocator('[data-offer-preview] iframe');
             await visible(
-              page.locator('[data-offer-preview] [data-presentation-layout]'),
-              `${layout} draft preview`,
+              preview.locator(`body.t-${theme}.acc-${accent}`),
+              `${theme} draft preview`,
             );
             await visible(
               sheet.getByText('This offer is a draft', { exact: false }),
               'draft notice',
             );
-            await page.waitForFunction(() =>
-              Array.from(document.images).every((entry) => entry.complete),
-            );
-            const buyer = page.locator('[data-offer-preview] .buyer-offer');
+            await preview.locator('body').evaluate(async (body) => {
+              await Promise.all(
+                Array.from(body.querySelectorAll('img'), (image) =>
+                  image.complete
+                    ? Promise.resolve()
+                    : new Promise<void>((resolve) => {
+                        image.addEventListener('load', () => resolve(), {
+                          once: true,
+                        });
+                        image.addEventListener('error', () => resolve(), {
+                          once: true,
+                        });
+                      }),
+                ),
+              );
+            });
+            const buyer = page.locator('[data-offer-preview] iframe');
+            await expect
+              .poll(async () => (await buyer.boundingBox())?.height ?? 0)
+              .toBeGreaterThan(480);
             const box = await buyer.boundingBox();
             expect(
               box,
-              `${layout} preview at ${width}px has a box`,
+              `${theme} preview at ${width}px has a box`,
             ).not.toBeNull();
             if (width === 1440) {
-              // The buyer page keeps its designed width: 560 classic/poster,
-              // 900 split capped by the frame's content width.
               expect(
                 box!.width,
-                `${layout} preview is not squeezed at desktop width`,
-              ).toBeGreaterThanOrEqual(layout === 'split' ? 760 : 540);
+                `${theme} preview is not squeezed at desktop width`,
+              ).toBeGreaterThanOrEqual(540);
             } else {
               expect(
                 box!.width,
-                `${layout} preview fits the phone sheet`,
+                `${theme} preview fits the phone sheet`,
               ).toBeLessThanOrEqual(340);
               const overflow = await page.evaluate(
                 () => document.documentElement.scrollWidth - window.innerWidth,
               );
               expect(
                 overflow,
-                `${layout} phone preview does not overflow`,
+                `${theme} phone preview does not overflow`,
               ).toBeLessThanOrEqual(1);
             }
             expect(failures).toEqual([]);
-            // A tall viewport lets the whole preview sit in the sheet for
-            // the evidence shot; the width stays the one under test.
             await page.setViewportSize({
               width,
               height: width === 1440 ? 2000 : 2400,
             });
+            const screenshot = `buyer-preview-${theme}-${width}.png`;
             await captureLocator(
               page.locator('[data-offer-preview]'),
-              `buyer-preview-${layout}-${width}.png`,
+              screenshot,
+            );
+            previewDigests.add(
+              createHash('sha256')
+                .update(readFileSync(join(screenshotDir, screenshot)))
+                .digest('hex'),
             );
           } finally {
             await page.context().close();
           }
         }
+        expect(
+          previewDigests.size,
+          `the three themes differ at ${width}px`,
+        ).toBe(3);
       }
     },
   );
@@ -8842,20 +8877,25 @@ describe('dashboard visual', () => {
           await offer.page
             .getByRole('link', { name: 'Edit', exact: true })
             .click();
-          const layout = offer.page.locator('.label', { hasText: 'Layout' });
-          await visible(layout, 'layout label');
-          const layoutSize = await layout.evaluate((node) =>
+          const mediaLabel = offer.page.locator('.field label', {
+            hasText: 'Cover image link',
+          });
+          await visible(mediaLabel, 'media label');
+          const labelSize = await mediaLabel.evaluate((node) =>
             parseFloat(getComputedStyle(node).fontSize),
           );
-          expect(layoutSize).toBeGreaterThanOrEqual(13);
+          expect(labelSize).toBeGreaterThanOrEqual(13);
           await offer.page
-            .getByRole('button', { name: 'About Layout', exact: true })
+            .getByRole('button', {
+              name: 'About Cover image link',
+              exact: true,
+            })
             .click();
           const hint = offer.page.getByRole('dialog', {
-            name: 'Layout',
+            name: 'Cover image link',
             exact: true,
           });
-          await visible(hint, 'layout help');
+          await visible(hint, 'media help');
           const hintSize = await hint.evaluate((node) =>
             parseFloat(getComputedStyle(node).fontSize),
           );
@@ -8864,6 +8904,50 @@ describe('dashboard visual', () => {
         } finally {
           await offer.page.context().close();
         }
+      }
+    },
+  );
+
+  it(
+    'uses the 3px ink focus ring on marketplace theme cards and accent chips',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/project/marketplace',
+      );
+      try {
+        for (const selector of ['.mk-theme-card', '.mk-accent-chip']) {
+          const control = page.locator(selector).first();
+          await visible(control, selector);
+          const ring = await control.evaluate((label) => {
+            const input = label.querySelector('input');
+            if (input instanceof HTMLInputElement)
+              input.focus({ focusVisible: true });
+            const style = getComputedStyle(label);
+            return {
+              focusVisible: input?.matches(':focus-visible') ?? false,
+              within: label.matches(':focus-within'),
+              style: style.outlineStyle,
+              color: style.outlineColor,
+              width: style.outlineWidth,
+              offset: style.outlineOffset,
+            };
+          });
+          expect(ring, selector).toEqual({
+            focusVisible: true,
+            within: true,
+            style: 'solid',
+            color: 'rgb(25, 26, 27)',
+            width: '2px',
+            offset: '3px',
+          });
+        }
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
       }
     },
   );
@@ -8990,13 +9074,10 @@ describe('dashboard visual', () => {
     async () => {
       const galleryItem = {
         ...item,
-        presentation: {
-          ...item.presentation,
-          gallery_urls: [
-            'https://img.example/tide.svg',
-            'https://img.example/grove.svg',
-          ],
-        },
+        gallery_urls: [
+          'https://img.example/tide.svg',
+          'https://img.example/grove.svg',
+        ],
       };
       for (const width of [1280, 390]) {
         const { page, failures } = await openPage(
@@ -10227,7 +10308,7 @@ describe('dashboard visual', () => {
         await visible(editSheet, 'edit sheet');
         expect(await editSheet.locator('.help-mark').count()).toBe(0);
         expect(await editSheet.locator('.help-text').count()).toBe(0);
-        expect(await editSheet.locator('button.quiet-help').count()).toBe(11);
+        expect(await editSheet.locator('button.quiet-help').count()).toBe(9);
         const nameHint =
           'the offer title in the console and part of the link. use lowercase letters, digits, and hyphens.';
         const displayHint =
@@ -10268,16 +10349,16 @@ describe('dashboard visual', () => {
         expect(await text(displayPop)).toContain(displayHint);
 
         await editSheet
-          .getByRole('button', { name: 'About Layout', exact: true })
+          .getByRole('button', { name: 'About Video link', exact: true })
           .click();
         expect(await page.locator('.qhelp-pop').count()).toBe(1);
         expect(await namePop.count()).toBe(0);
-        const layoutPop = page.getByRole('dialog', {
-          name: 'Layout',
+        const videoPop = page.getByRole('dialog', {
+          name: 'Video link',
           exact: true,
         });
-        await visible(layoutPop, 'edit Layout popover');
-        expect(await text(layoutPop)).toContain('classic: one column');
+        await visible(videoPop, 'edit Video link popover');
+        expect(await text(videoPop)).toContain('.mp4 or .webm');
         await page.keyboard.press('Escape');
         await expect.poll(() => page.locator('.qhelp-pop').count()).toBe(0);
 

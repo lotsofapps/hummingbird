@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { ItemView, PlanView } from '@hummingbird/contracts';
-import { OfferPreview } from './OfferPreview';
+import type { ItemView, PlanView, ProjectView } from '@hummingbird/contracts';
+import { OfferPreview, previewDocument } from './OfferPreview';
 
 const draft: ItemView = {
   id: 'item-1',
@@ -20,12 +20,9 @@ const draft: ItemView = {
     description: 'A draft item',
     image_url: 'https://img.example/metadata.png',
   },
-  presentation: {
-    layout: 'split',
-    icon_url: 'https://img.example/icon.png',
-    hero_url: 'https://img.example/hero.png',
-    gallery_urls: ['https://img.example/one.png'],
-  },
+  cover_url: 'https://img.example/cover.png',
+  video_url: 'https://img.example/demo.mp4',
+  gallery_urls: ['https://img.example/one.png'],
   stage: 'draft' as const,
   on_sale: {
     on_sale: false,
@@ -53,19 +50,72 @@ const plan: PlanView = {
   items: 1,
 };
 
+const project: ProjectView = {
+  id: 'project-1',
+  name: 'Willow Labs',
+  public_id: 'pub-project-1',
+  status: 'live',
+  config: {
+    sandbox: {
+      service_url: null,
+      payment_paths: [],
+      checkout_url: null,
+      params: {},
+    },
+    live: {
+      service_url: null,
+      payment_paths: [],
+      checkout_url: null,
+      params: {},
+    },
+  },
+  theme: 'exhibit',
+  accent: 'amber',
+  mark_url: 'https://img.example/mark.png',
+  cover_url: 'https://img.example/project-cover.png',
+  intro_video_url: null,
+  on_sale: { on_sale: true },
+  endpoint_count: 1,
+  plan_count: 1,
+  item_count: 1,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+};
+
 describe('offer preview', () => {
-  it("the preview renders a draft's choices", () => {
+  it("the preview renders a draft's media and project theme", () => {
     const html = renderToStaticMarkup(
-      <OfferPreview item={draft} plan={plan} sellerName="Willow Labs" />,
+      <OfferPreview item={draft} plan={plan} project={project} />,
     );
     expect(html).toContain('data-offer-preview');
-    expect(html).toContain('data-presentation-layout="split"');
-    expect(html).toContain('buyer-layout is-split');
-    expect(html).toContain('src="https://img.example/icon.png"');
-    expect(html).toContain('src="https://img.example/hero.png"');
-    expect(html).toContain('data-presentation-gallery');
-    expect(html).toContain('Starter draft');
-    expect(html).toContain('Willow Labs');
+    expect(html).toContain('title="Buyer page preview"');
+    expect(html).toContain('t-exhibit acc-amber');
+
+    const page = previewDocument(draft, plan, project);
+    expect(page).toContain('<body class="t-exhibit acc-amber">');
+    expect(page).toContain('class="mark" src="https://img.example/mark.png"');
+    expect(page).toContain('src="https://img.example/cover.png"');
+    expect(page).toContain('src="https://img.example/demo.mp4"');
+    expect(page).toContain('class="gal"');
+    expect(page).toContain('src="https://img.example/one.png"');
+    expect(page).toContain('Starter draft');
+    expect(page).toContain('Willow Labs');
+    expect(page).not.toContain('<script');
+  });
+
+  it('renders a different page for each theme and accent', () => {
+    const documents = (['slip', 'exhibit', 'index'] as const).map((theme) =>
+      previewDocument(draft, plan, {
+        ...project,
+        theme,
+        accent:
+          theme === 'slip' ? 'rust' : theme === 'exhibit' ? 'amber' : 'cobalt',
+      }),
+    );
+    expect(new Set(documents).size).toBe(3);
+    expect(documents[0]).toContain('<body class="t-slip acc-rust">');
+    expect(documents[1]).toContain('<body class="t-exhibit acc-amber">');
+    expect(documents[2]).toContain('<body class="t-index acc-cobalt">');
   });
 
   it('uses the slug when the display name is missing or blank', () => {
@@ -79,7 +129,7 @@ describe('offer preview', () => {
         <OfferPreview
           item={{ ...draft, display_metadata }}
           plan={plan}
-          sellerName="Willow Labs"
+          project={project}
         />,
       );
       expect(html).toContain('item-one');

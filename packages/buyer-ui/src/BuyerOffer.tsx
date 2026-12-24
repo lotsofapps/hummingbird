@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { PublicItem } from '@hummingbird/contracts';
-import { presentationView } from '@hummingbird/contracts';
 import { api, errorMessage } from './api';
 import { ErrorBanner } from './components';
 import { formatDuration, formatMoney } from './format';
@@ -52,7 +51,7 @@ function BuyerGallery({ urls }: { urls: string[] }) {
   const visible = urls.filter((_url, index) => !broken.has(index));
   if (visible.length === 0) return null;
   return (
-    <div className="buyer-gallery" data-presentation-gallery>
+    <div className="buyer-gallery" data-offer-gallery>
       {urls.map((url, index) =>
         broken.has(index) ? null : (
           <img
@@ -64,6 +63,29 @@ function BuyerGallery({ urls }: { urls: string[] }) {
         ),
       )}
     </div>
+  );
+}
+
+function OfferVideo({
+  src,
+  poster,
+}: {
+  src: string | null;
+  poster: string | null;
+}) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return null;
+  return (
+    <video
+      className="buyer-video"
+      controls
+      playsInline
+      preload="metadata"
+      poster={poster ?? undefined}
+      onError={() => setBroken(true)}
+    >
+      <source src={src} onError={() => setBroken(true)} />
+    </video>
   );
 }
 
@@ -80,9 +102,7 @@ export function BuyerOffer({
   linkId?: string;
   preview?: boolean;
 }) {
-  const presentation = presentationView(item.presentation);
-  const layout = presentation.layout;
-  const hero = presentation.hero_url ?? (item.image_url.trim() || null);
+  const cover = item.cover_url ?? (item.image_url.trim() || null);
   const [email, setEmail] = useState('');
   const [coupon, setCoupon] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
@@ -144,13 +164,14 @@ export function BuyerOffer({
   }
 
   const icon = (
-    <OfferImage src={presentation.icon_url} className="buyer-icon" />
+    <OfferImage src={item.project.mark_url} className="buyer-icon" />
   );
-  const heroImage = <OfferImage src={hero} className="buyer-hero-image" />;
+  const heroImage = <OfferImage src={cover} className="buyer-hero-image" />;
   const gallery =
-    presentation.gallery_urls.length > 0 ? (
-      <BuyerGallery urls={presentation.gallery_urls} />
+    item.gallery_urls.length > 0 ? (
+      <BuyerGallery urls={item.gallery_urls} />
     ) : null;
+  const video = <OfferVideo src={item.video_url} poster={cover} />;
 
   const nameline = (
     <div className="buyer-nameline">
@@ -281,68 +302,15 @@ export function BuyerOffer({
     </footer>
   );
 
-  if (layout === 'poster') {
-    return (
-      <article
-        className="buyer-offer is-poster"
-        data-buyer-page
-        data-presentation-layout={layout}
-      >
-        <div className="buyer-poster-hero" data-presentation-hero>
-          {heroImage}
-          <div className="buyer-poster-caption">
-            {seller}
-            {nameline}
-          </div>
-        </div>
-        <div className="buyer-details-col">
-          {gallery}
-          {description}
-          {pricePanel}
-          {benefits}
-          {purchase}
-          {foot}
-        </div>
-      </article>
-    );
-  }
-
-  if (layout === 'split') {
-    return (
-      <article
-        className="buyer-offer is-split"
-        data-buyer-page
-        data-presentation-layout={layout}
-      >
-        <div className="buyer-layout is-split">
-          <div className="buyer-media" data-presentation-hero>
-            {heroImage}
-            {gallery}
-          </div>
-          <div className="buyer-details-col">
-            {seller}
-            {nameline}
-            {description}
-            {pricePanel}
-            {benefits}
-            {purchase}
-            {foot}
-          </div>
-        </div>
-      </article>
-    );
-  }
-
   return (
     <article
-      className="buyer-offer is-classic"
+      className={`buyer-offer t-${item.project.theme} acc-${item.project.accent}`}
       data-buyer-page
-      data-presentation-layout={layout}
+      data-buyer-theme={item.project.theme}
     >
       <div className="buyer-details-col">
-        <div className="buyer-hero" data-presentation-hero>
-          {heroImage}
-        </div>
+        <div className="buyer-hero">{heroImage}</div>
+        {video}
         {gallery}
         {seller}
         {nameline}

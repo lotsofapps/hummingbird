@@ -60,8 +60,14 @@ const liveModeConfig = {
 const project = {
   id: projectId,
   name: 'Default',
+  publicId: 'default-public-id',
   status: 'live' as const,
   config: { sandbox: emptyModeConfig, live: liveModeConfig },
+  theme: 'slip' as const,
+  accent: 'rust' as const,
+  markUrl: null,
+  coverUrl: null,
+  introVideoUrl: null,
   endpointCount: 0,
   planCount: 0,
   itemCount: 0,
@@ -100,6 +106,16 @@ function offers(): OfferStore {
       async ({ mode, config }) => ({
         ...project,
         config: { ...project.config, [mode]: config },
+      }),
+    ),
+    saveProjectMarketplace: vi.fn<OfferStore['saveProjectMarketplace']>(
+      async ({ marketplace }) => ({
+        ...project,
+        theme: marketplace.theme,
+        accent: marketplace.accent,
+        markUrl: marketplace.mark_url,
+        coverUrl: marketplace.cover_url,
+        introVideoUrl: marketplace.intro_video_url,
       }),
     ),
     archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
@@ -142,12 +158,9 @@ function offers(): OfferStore {
           description: 'A starter item',
           image_url: 'https://creator.example/image.png',
         },
-        presentation: {
-          layout: 'classic',
-          icon_url: null,
-          hero_url: null,
-          gallery_urls: [],
-        },
+        coverUrl: null,
+        videoUrl: null,
+        galleryUrls: [],
         serviceId: null,
         serviceName: null,
         serviceUrl: null,
@@ -857,6 +870,131 @@ describe('creator API routes', () => {
       payload: live,
     });
     expect(missing.statusCode).toBe(404);
+  });
+
+  it('saves marketplace settings and refuses invalid theme, accent and media links', async () => {
+    const store = offers();
+    server = app(store);
+    const headers = { authorization: 'Bearer creator-token' };
+    const saved = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/marketplace`,
+      headers,
+      payload: {
+        theme: 'exhibit',
+        accent: 'sky',
+        mark_url: 'https://media.example/mark.png',
+        cover_url: null,
+        intro_video_url: 'https://media.example/intro.mp4',
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({
+      id: projectId,
+      theme: 'exhibit',
+      accent: 'sky',
+      mark_url: 'https://media.example/mark.png',
+      cover_url: null,
+      intro_video_url: 'https://media.example/intro.mp4',
+    });
+    expect(store.saveProjectMarketplace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creatorId: 'creator-1',
+        projectId,
+        marketplace: {
+          theme: 'exhibit',
+          accent: 'sky',
+          mark_url: 'https://media.example/mark.png',
+          cover_url: null,
+          intro_video_url: 'https://media.example/intro.mp4',
+        },
+        audit: expect.objectContaining({ action: 'project_marketplace_saved' }),
+      }),
+    );
+
+    for (const payload of [
+      {
+        theme: 'slip',
+        accent: 'amber',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
+      {
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: 'http://media.example/mark.png',
+        cover_url: null,
+        intro_video_url: null,
+      },
+      {
+        theme: 'grid',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
+    ]) {
+      const refused = await server.inject({
+        method: 'PUT',
+        url: `/v1/projects/${projectId}/marketplace`,
+        headers,
+        payload,
+      });
+      expect(refused.statusCode).toBe(400);
+    }
+
+    const anonymous = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/marketplace`,
+      payload: {
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
+    });
+    expect(anonymous.statusCode).toBe(401);
+
+    vi.mocked(store.findProject).mockResolvedValueOnce(null);
+    const missing = await server.inject({
+      method: 'PUT',
+      url: '/v1/projects/22222222-2222-4222-8222-222222222222/marketplace',
+      headers,
+      payload: {
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(store.saveProjectMarketplace).toHaveBeenCalledTimes(1);
+  });
+
+  it('defaults omitted marketplace media links to null', async () => {
+    const store = offers();
+    server = app(store);
+    const response = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/marketplace`,
+      headers: { authorization: 'Bearer creator-token' },
+      payload: { theme: 'slip', accent: 'rust' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(store.saveProjectMarketplace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        marketplace: {
+          theme: 'slip',
+          accent: 'rust',
+          mark_url: null,
+          cover_url: null,
+          intro_video_url: null,
+        },
+      }),
+    );
   });
 
   it('creates the plan version and the item in one offer request', async () => {
@@ -4309,12 +4447,9 @@ describe('creator-api server', () => {
                 description: 'A starter item',
                 image_url: 'https://creator.example/image.png',
               },
-              presentation: {
-                layout: 'classic',
-                icon_url: null,
-                hero_url: null,
-                gallery_urls: [],
-              },
+              coverUrl: null,
+              videoUrl: null,
+              galleryUrls: [],
               serviceId: null,
               serviceName: null,
               serviceUrl: null,
@@ -4339,12 +4474,9 @@ describe('creator-api server', () => {
       name: 'Starter',
       description: 'A starter item',
       image_url: 'https://creator.example/image.png',
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
+      cover_url: null,
+      video_url: null,
+      gallery_urls: [],
       price_minor: 500,
       currency: 'USD',
       quota: 100,
@@ -4357,6 +4489,17 @@ describe('creator-api server', () => {
       unavailable_reason: null,
       purchasable: true,
       on_sale: { on_sale: true },
+      offer_state: 'published',
+      project: {
+        public_id: 'default-public-id',
+        name: 'Default',
+        status: 'live',
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
     });
     expect(store.findItem).toHaveBeenCalledWith('creator-1', projectId, itemId);
     expect(store.createItem).not.toHaveBeenCalled();
@@ -4395,12 +4538,9 @@ describe('creator-api server', () => {
         description: 'A starter item',
         image_url: 'https://creator.example/image.png',
       },
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
+      coverUrl: null,
+      videoUrl: null,
+      galleryUrls: [],
       serviceId: null,
       serviceName: null,
       serviceUrl: null,
@@ -4466,12 +4606,9 @@ describe('creator-api server', () => {
         description: 'A starter item',
         image_url: 'https://creator.example/image.png',
       },
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
+      coverUrl: null,
+      videoUrl: null,
+      galleryUrls: [],
       serviceId: null,
       serviceName: null,
       serviceUrl: null,
@@ -4515,7 +4652,7 @@ describe('creator-api server', () => {
     expect(missing.statusCode).toBe(404);
   });
 
-  it('a gallery over five or a non-https URL is refused', async () => {
+  it('a gallery over six or a non-https URL is refused', async () => {
     const store = offers();
     server = app(store);
     const headers = { authorization: 'Bearer creator-token' };
@@ -4527,13 +4664,10 @@ describe('creator-api server', () => {
       headers,
       payload: {
         project_id: projectId,
-        presentation: {
-          layout: 'classic',
-          gallery_urls: Array.from(
-            { length: 6 },
-            (_value, index) => `https://img.example/${index}.png`,
-          ),
-        },
+        gallery_urls: Array.from(
+          { length: 7 },
+          (_value, index) => `https://img.example/${index}.png`,
+        ),
       },
     });
     expect(tooMany.statusCode).toBe(400);
@@ -4544,10 +4678,7 @@ describe('creator-api server', () => {
       headers,
       payload: {
         project_id: projectId,
-        presentation: {
-          layout: 'classic',
-          hero_url: 'http://img.example/hero.png',
-        },
+        video_url: 'http://img.example/video.mp4',
       },
     });
     expect(insecure.statusCode).toBe(400);
@@ -4576,12 +4707,9 @@ describe('creator-api server', () => {
         description: 'A starter item',
         image_url: 'https://creator.example/image.png',
       },
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
+      coverUrl: null,
+      videoUrl: null,
+      galleryUrls: [],
       stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -4655,12 +4783,9 @@ describe('creator-api server', () => {
             description: 'A starter item',
             image_url: 'https://creator.example/image.png',
           },
-      presentation: {
-        layout: 'classic' as const,
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
+      coverUrl: null,
+      videoUrl: null,
+      galleryUrls: [],
       stage: 'draft' as const,
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -4768,10 +4893,9 @@ describe('creator-api server', () => {
     const itemId = '22222222-2222-4222-8222-222222222222';
     const serviceId = '33333333-3333-4333-8333-333333333333';
     const planVersionId = '55555555-5555-4555-8555-555555555555';
-    const presentation = {
-      layout: 'poster' as const,
-      icon_url: 'https://creator.example/icon.png',
-      hero_url: null,
+    const media = {
+      cover_url: 'https://creator.example/cover.png',
+      video_url: null,
       gallery_urls: ['https://creator.example/one.png'],
     };
     const displayMetadata = {
@@ -4799,12 +4923,9 @@ describe('creator-api server', () => {
             image_url: input.changes.display_metadata.image_url,
           }
         : displayMetadata,
-      presentation: input.changes.presentation ?? {
-        layout: 'classic' as const,
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
+      coverUrl: input.changes.cover_url ?? null,
+      videoUrl: input.changes.video_url ?? null,
+      galleryUrls: input.changes.gallery_urls ?? [],
       stage: 'draft' as const,
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -4815,7 +4936,7 @@ describe('creator-api server', () => {
       project_id: projectId,
       slug: 'spring-sale',
       display_metadata: displayMetadata,
-      presentation,
+      ...media,
       product_ref: 'product-1',
       service_id: serviceId,
     };
@@ -4830,7 +4951,7 @@ describe('creator-api server', () => {
     expect(renamed.json()).toMatchObject({
       slug: 'spring-sale',
       display_metadata: displayMetadata,
-      presentation,
+      ...media,
       service_id: serviceId,
     });
     expect(store.updateItem).toHaveBeenCalledWith(
@@ -4839,7 +4960,7 @@ describe('creator-api server', () => {
         changes: {
           slug: 'spring-sale',
           display_metadata: displayMetadata,
-          presentation,
+          ...media,
           product_ref: 'product-1',
           service_id: serviceId,
         },
@@ -4878,12 +4999,9 @@ describe('creator-api server', () => {
         description: 'A starter item',
         image_url: 'https://creator.example/image.png',
       },
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
+      coverUrl: null,
+      videoUrl: null,
+      galleryUrls: [],
       stage: 'archived',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -4926,12 +5044,9 @@ describe('creator-api server', () => {
         description: 'A starter item',
         image_url: 'https://creator.example/image.png',
       },
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
+      coverUrl: null,
+      videoUrl: null,
+      galleryUrls: [],
       stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -5041,12 +5156,9 @@ describe('creator-api server', () => {
         description: 'A starter item',
         image_url: 'https://creator.example/image.png',
       },
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
-      },
+      coverUrl: null,
+      videoUrl: null,
+      galleryUrls: [],
       serviceId: null,
       serviceName: null,
       serviceUrl: null,
@@ -5091,12 +5203,9 @@ describe('creator-api server', () => {
           description: 'A starter item',
           image_url: 'https://creator.example/image.png',
         },
-        presentation: input.changes.presentation ?? {
-          layout: 'classic',
-          icon_url: null,
-          hero_url: null,
-          gallery_urls: [],
-        },
+        coverUrl: input.changes.cover_url ?? null,
+        videoUrl: input.changes.video_url ?? null,
+        galleryUrls: input.changes.gallery_urls ?? [],
         serviceId: null,
         serviceName: null,
         serviceUrl: null,
@@ -5114,7 +5223,7 @@ describe('creator-api server', () => {
       headers: { authorization: 'Bearer creator-token' },
       payload: {
         project_id: projectId,
-        presentation: { layout: 'split' },
+        cover_url: 'https://creator.example/cover.png',
       },
     });
     expect(response.statusCode).toBe(404);
@@ -5641,6 +5750,7 @@ function purchaseServer(
       plan: { paid: true, within_live_slots: true },
       offerStage: 'published' as const,
     })),
+    findPublicProject: vi.fn(async () => null),
     findCheckout: vi.fn(async () => checkout),
     findRecoverySession: vi.fn(async () => ({
       emailHash: 'email-hash',
@@ -6871,6 +6981,118 @@ describe('deployment contract', () => {
         clientHash: createHash('sha256').update('127.0.0.1').digest('hex'),
       }),
     );
+  });
+
+  it('serves a live public project page and hides a missing or non-live one', async () => {
+    const fixture = purchaseServer();
+    server = fixture.server;
+    const projectMeta = {
+      public_id: 'pub_project_1',
+      name: 'Default',
+      status: 'live' as const,
+      theme: 'exhibit' as const,
+      accent: 'sky' as const,
+      mark_url: 'https://media.example/mark.png',
+      cover_url: 'https://media.example/cover.png',
+      intro_video_url: null,
+    };
+    const offer = {
+      snapshot: {
+        sellableItemId: 'item-id',
+        creatorId: 'creator-id',
+        projectId,
+        slug: 'starter-pack',
+        productRef: 'starter-product',
+        planVersionId: 'plan-v1',
+        creatorConnectionId: 'creator-connection',
+        endpointUrl: 'https://creator.example/fulfillment',
+        priceMinor: 500,
+        currency: 'USD',
+        quota: 100,
+        quotaUnit: 'credits',
+        validitySeconds: 86_400,
+        metadata: {
+          name: 'Starter',
+          description: '',
+          image_url: 'https://example.test/item.png',
+        },
+      },
+      linkId: 'starter-pack',
+      coverUrl: 'https://media.example/offer.png',
+      videoUrl: null,
+      galleryUrls: ['https://media.example/gallery-1.png'],
+      project: projectMeta,
+      projectStatus: 'live' as const,
+      projectConfig: {
+        sandbox: emptyModeConfig,
+        live: liveModeConfig,
+      },
+      plan: { paid: true, within_live_slots: true },
+      offerStage: 'published' as const,
+      offerServiceUrl: null,
+    };
+    vi.mocked(fixture.store.findPublicProject).mockResolvedValueOnce({
+      sellerName: 'Willow Labs',
+      project: projectMeta,
+      offers: [
+        offer,
+        {
+          ...offer,
+          snapshot: {
+            ...offer.snapshot,
+            slug: 'archived',
+            metadata: { ...offer.snapshot.metadata, name: 'Archived' },
+          },
+          linkId: 'archived-link',
+          offerStage: 'archived' as const,
+        },
+      ],
+    });
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/public/projects/pub_project_1',
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      public_id: 'pub_project_1',
+      name: 'Default',
+      seller_name: 'Willow Labs',
+      theme: 'exhibit',
+      accent: 'sky',
+      mark_url: 'https://media.example/mark.png',
+      cover_url: 'https://media.example/cover.png',
+      intro_video_url: null,
+      offers: [
+        {
+          link_id: 'starter-pack',
+          slug: 'starter-pack',
+          name: 'Starter',
+          cover_url: 'https://media.example/offer.png',
+          price_minor: 500,
+          currency: 'USD',
+          quota: 100,
+          quota_unit: 'credits',
+          validity_seconds: 86_400,
+          purchasable: true,
+        },
+      ],
+    });
+
+    const missing = await server.inject({
+      method: 'GET',
+      url: '/v1/public/projects/missing',
+    });
+    expect(missing.statusCode).toBe(404);
+
+    vi.mocked(fixture.store.findPublicProject).mockResolvedValueOnce({
+      project: { ...projectMeta, status: 'sandbox' },
+      offers: [],
+    });
+    const hidden = await server.inject({
+      method: 'GET',
+      url: '/v1/public/projects/pub_project_1',
+    });
+    expect(hidden.statusCode).toBe(404);
   });
 
   it('keeps the purchase cookie Secure only when a trusted proxy reports HTTPS', async () => {

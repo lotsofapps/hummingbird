@@ -48,6 +48,7 @@ const rawToken = 'raw-creator-token';
 
 let creatorId = '';
 let projectId = '';
+let projectPublicId = '';
 let creatorConnectionId = '';
 let itemId = '';
 let linkId = '';
@@ -271,6 +272,12 @@ async function startHarness(): Promise<void> {
      WHERE creator_id = $1 AND id = $2`,
     [creatorId, projectId, now],
   );
+  projectPublicId = (
+    await pool.query<{ public_id: string }>(
+      'SELECT public_id FROM project WHERE id = $1',
+      [projectId],
+    )
+  ).rows[0]!.public_id;
   await pool.query(
     `UPDATE creator_service_plan
      SET status = 'active', tier = 'studio', studio_extra_blocks = 2
@@ -418,11 +425,19 @@ suite('publish against the fake creator', () => {
       name: 'Placeholder',
       description: 'Replaced on publish.',
       image_url: 'https://img.example/placeholder.png',
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
+      cover_url: null,
+      video_url: null,
+      gallery_urls: [],
+      offer_state: 'published',
+      project: {
+        public_id: projectPublicId,
+        name: 'Default',
+        status: 'live',
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
       },
       price_minor: 500,
       currency: 'USD',

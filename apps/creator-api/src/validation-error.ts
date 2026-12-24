@@ -35,10 +35,13 @@ const FIELD_LABELS: Record<string, string> = {
   display_metadata: 'Display details',
   description: 'Description',
   image_url: 'Image URL',
-  layout: 'Layout',
-  icon_url: 'Icon URL',
-  hero_url: 'Hero URL',
+  cover_url: 'Cover image URL',
+  video_url: 'Video URL',
   gallery_urls: 'Gallery image URL',
+  mark_url: 'Mark image URL',
+  intro_video_url: 'Intro video URL',
+  theme: 'Theme',
+  accent: 'Accent',
   price_minor: 'Price',
   currency: 'Currency',
   currencies: 'Currency',
@@ -129,8 +132,6 @@ function labelForKey(key: string, context: ValidationContext): Field {
   }
   if (remainder.startsWith('item.'))
     remainder = remainder.slice('item.'.length);
-  if (remainder.startsWith('presentation.'))
-    remainder = remainder.slice('presentation.'.length);
   const displayName = remainder === 'display_metadata.name';
   if (remainder.startsWith('display_metadata.'))
     remainder = remainder.slice('display_metadata.'.length);
@@ -215,11 +216,13 @@ function customMessage({ key, label, remainder }: Field): string {
     return 'Service URL must be an HTTPS URL with no username, password, or fragment.';
   if (key === 'checkout_url') return 'Checkout URL must be an HTTPS URL.';
   if (
-    remainder === 'icon_url' ||
-    remainder === 'hero_url' ||
-    remainder === 'gallery_urls'
+    remainder === 'cover_url' ||
+    remainder === 'video_url' ||
+    remainder === 'gallery_urls' ||
+    remainder === 'mark_url' ||
+    remainder === 'intro_video_url'
   )
-    return `${label} must be an HTTPS URL.`;
+    return 'Enter an HTTPS URL.';
   if (key === 'path')
     return 'Service path must start with /, stay on the endpoint host, and have no spaces, fragment, or backslash.';
   if (remainder === 'studio_extra_blocks')
