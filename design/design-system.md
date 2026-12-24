@@ -1,4 +1,4 @@
-<!-- design:locked:STAMP 2026-12-24 -->
+<!-- design:locked:8d67c65 2026-12-24 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -550,5 +550,5 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 - Re-locked again on 2026-12-24 so the sign-in world-map graphic keeps animating under
   reduced motion (owner decision 2026-12-24; a deliberate accessibility tradeoff for a
   decorative graphic hidden from assistive technology)
-  (`<!-- design:locked:STAMP 2026-12-24 -->`).
+  (`<!-- design:locked:8d67c65 2026-12-24 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

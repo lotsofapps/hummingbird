@@ -1,4 +1,4 @@
-<!-- design:locked:STAMP 2026-12-24 -->
+<!-- design:locked:8d67c65 2026-12-24 -->
 # Hummingbird UX (v1)
 
 Status: locked 2026-12-10. Re-locked 2026-12-11 to the owner-approved function map
@@ -639,7 +639,7 @@ covering inputs, buttons or links; row height does not change. On the
 - Re-locked again on 2026-12-24 so the sign-in world-map graphic keeps animating under
   reduced motion (owner decision 2026-12-24; a deliberate accessibility tradeoff for a
   decorative graphic hidden from assistive technology)
-  (`<!-- design:locked:STAMP 2026-12-24 -->`).
+  (`<!-- design:locked:8d67c65 2026-12-24 -->`).
 - Structure A stands: project status lives on the Setup / Project mode page, not in the header.
   B (a project page first) is dropped.
 - The pages are drawn in the v3.1 rally style and reviewed at 1440, 700 and 390: Sign in, Sales,
