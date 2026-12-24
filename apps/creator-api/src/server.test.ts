@@ -974,6 +974,29 @@ describe('creator API routes', () => {
     expect(store.saveProjectMarketplace).toHaveBeenCalledTimes(1);
   });
 
+  it('defaults omitted marketplace media links to null', async () => {
+    const store = offers();
+    server = app(store);
+    const response = await server.inject({
+      method: 'PUT',
+      url: `/v1/projects/${projectId}/marketplace`,
+      headers: { authorization: 'Bearer creator-token' },
+      payload: { theme: 'slip', accent: 'rust' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(store.saveProjectMarketplace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        marketplace: {
+          theme: 'slip',
+          accent: 'rust',
+          mark_url: null,
+          cover_url: null,
+          intro_video_url: null,
+        },
+      }),
+    );
+  });
+
   it('creates the plan version and the item in one offer request', async () => {
     const store = offers();
     server = app(store);

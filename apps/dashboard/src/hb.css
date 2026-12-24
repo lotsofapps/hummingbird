@@ -2452,7 +2452,7 @@ body:has(.hb) { padding-bottom: 0; }
 }
 .hb .mk-theme-card.sel { border-color: var(--hb-ink); box-shadow: 0 0 0 1px var(--hb-ink); }
 .hb .mk-theme-card input, .hb .mk-accent-chip input { position: absolute; opacity: 0; pointer-events: none; }
-.hb .mk-theme-card:focus-within, .hb .mk-accent-chip:focus-within { outline: 2px solid var(--hb-ink); outline-offset: 2px; }
+.hb .mk-theme-card:focus-within, .hb .mk-accent-chip:focus-within { outline: 2px solid var(--hb-ink); outline-offset: 3px; }
 .hb .mk-shot { display: block; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--hb-rule-soft); background: var(--hb-cream); }
 .hb .mk-shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 .hb .mk-theme-name { display: flex; align-items: center; justify-content: space-between; margin-top: 5px; font-family: var(--hb-cond); font-weight: 700; font-size: 16px; letter-spacing: .04em; text-transform: uppercase; }

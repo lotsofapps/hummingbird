@@ -16,6 +16,8 @@ export type BuyPageOptions = {
   emailError?: boolean;
   idempotencyKey: string;
   notice?: string | null;
+  /** Omit the client-side form behavior for the console's private preview. */
+  preview?: boolean;
 };
 
 const recoveryLink = '/recover';
@@ -627,7 +629,7 @@ export function renderBuyPage(
     theme,
     accent,
     content,
-    script: `<script>${formScript()}</script>`,
+    ...(options.preview ? {} : { script: `<script>${formScript()}</script>` }),
   });
 }
 

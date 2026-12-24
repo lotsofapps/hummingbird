@@ -16,6 +16,7 @@
 // not vendored.
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -7716,6 +7717,7 @@ describe('dashboard visual', () => {
         { theme: 'index', accent: 'cobalt' },
       ] as const;
       for (const width of [1440, 390]) {
+        const previewDigests = new Set<string>();
         for (const { theme, accent } of themes) {
           const { page, failures } = await openPage(
             browser!,
@@ -7736,20 +7738,35 @@ describe('dashboard visual', () => {
               .click();
             const sheet = page.locator('.sheet.wide');
             await visible(sheet, 'wide buyer page sheet');
+            const preview = page.frameLocator('[data-offer-preview] iframe');
             await visible(
-              page.locator(
-                `[data-offer-preview] .buyer-offer.t-${theme}.acc-${accent}`,
-              ),
+              preview.locator(`body.t-${theme}.acc-${accent}`),
               `${theme} draft preview`,
             );
             await visible(
               sheet.getByText('This offer is a draft', { exact: false }),
               'draft notice',
             );
-            await page.waitForFunction(() =>
-              Array.from(document.images).every((entry) => entry.complete),
-            );
-            const buyer = page.locator('[data-offer-preview] .buyer-offer');
+            await preview.locator('body').evaluate(async (body) => {
+              await Promise.all(
+                Array.from(body.querySelectorAll('img'), (image) =>
+                  image.complete
+                    ? Promise.resolve()
+                    : new Promise<void>((resolve) => {
+                        image.addEventListener('load', () => resolve(), {
+                          once: true,
+                        });
+                        image.addEventListener('error', () => resolve(), {
+                          once: true,
+                        });
+                      }),
+                ),
+              );
+            });
+            const buyer = page.locator('[data-offer-preview] iframe');
+            await expect
+              .poll(async () => (await buyer.boundingBox())?.height ?? 0)
+              .toBeGreaterThan(480);
             const box = await buyer.boundingBox();
             expect(
               box,
@@ -7778,14 +7795,24 @@ describe('dashboard visual', () => {
               width,
               height: width === 1440 ? 2000 : 2400,
             });
+            const screenshot = `buyer-preview-${theme}-${width}.png`;
             await captureLocator(
               page.locator('[data-offer-preview]'),
-              `buyer-preview-${theme}-${width}.png`,
+              screenshot,
+            );
+            previewDigests.add(
+              createHash('sha256')
+                .update(readFileSync(join(screenshotDir, screenshot)))
+                .digest('hex'),
             );
           } finally {
             await page.context().close();
           }
         }
+        expect(
+          previewDigests.size,
+          `the three themes differ at ${width}px`,
+        ).toBe(3);
       }
     },
   );
@@ -8877,6 +8904,50 @@ describe('dashboard visual', () => {
         } finally {
           await offer.page.context().close();
         }
+      }
+    },
+  );
+
+  it(
+    'uses the 3px ink focus ring on marketplace theme cards and accent chips',
+    { timeout: 120_000 },
+    async () => {
+      const { page, failures } = await openPage(
+        browser!,
+        1280,
+        origin,
+        '/setup/project/marketplace',
+      );
+      try {
+        for (const selector of ['.mk-theme-card', '.mk-accent-chip']) {
+          const control = page.locator(selector).first();
+          await visible(control, selector);
+          const ring = await control.evaluate((label) => {
+            const input = label.querySelector('input');
+            if (input instanceof HTMLInputElement)
+              input.focus({ focusVisible: true });
+            const style = getComputedStyle(label);
+            return {
+              focusVisible: input?.matches(':focus-visible') ?? false,
+              within: label.matches(':focus-within'),
+              style: style.outlineStyle,
+              color: style.outlineColor,
+              width: style.outlineWidth,
+              offset: style.outlineOffset,
+            };
+          });
+          expect(ring, selector).toEqual({
+            focusVisible: true,
+            within: true,
+            style: 'solid',
+            color: 'rgb(25, 26, 27)',
+            width: '2px',
+            offset: '3px',
+          });
+        }
+        expect(failures).toEqual([]);
+      } finally {
+        await page.context().close();
       }
     },
   );

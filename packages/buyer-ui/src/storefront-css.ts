@@ -470,7 +470,6 @@ button, input, summary { color: inherit; }
 .t-index .blocked a { display: inline-flex; align-items: center; min-height: 24px; margin-top: 18px; color: var(--accent); }
 .t-slip .blocked .back, .t-exhibit .blocked .back, .t-index .blocked .back { display: inline-flex; align-items: center; min-height: 24px; }
 .t-slip .home .foot, .t-exhibit .foot, .t-index .foot { margin-top: 0; }
-.t-slip .home .foot { margin-top: 22px; }
 .t-exhibit .foot { margin-top: 44px; }
 .t-index .foot { margin-top: 0; }
 .t-slip .vblock, .t-slip .gblock, .t-exhibit .vblock, .t-exhibit .gblock, .t-index .vblock, .t-index .gblock { min-width: 0; }

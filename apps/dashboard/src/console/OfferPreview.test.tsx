@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ItemView, PlanView, ProjectView } from '@hummingbird/contracts';
-import { OfferPreview } from './OfferPreview';
+import { OfferPreview, previewDocument } from './OfferPreview';
 
 const draft: ItemView = {
   id: 'item-1',
@@ -88,13 +88,34 @@ describe('offer preview', () => {
       <OfferPreview item={draft} plan={plan} project={project} />,
     );
     expect(html).toContain('data-offer-preview');
-    expect(html).toContain('buyer-offer t-exhibit acc-amber');
-    expect(html).toContain('src="https://img.example/mark.png"');
-    expect(html).toContain('src="https://img.example/cover.png"');
-    expect(html).toContain('src="https://img.example/demo.mp4"');
-    expect(html).toContain('data-offer-gallery');
-    expect(html).toContain('Starter draft');
-    expect(html).toContain('Willow Labs');
+    expect(html).toContain('title="Buyer page preview"');
+    expect(html).toContain('t-exhibit acc-amber');
+
+    const page = previewDocument(draft, plan, project);
+    expect(page).toContain('<body class="t-exhibit acc-amber">');
+    expect(page).toContain('class="mark" src="https://img.example/mark.png"');
+    expect(page).toContain('src="https://img.example/cover.png"');
+    expect(page).toContain('src="https://img.example/demo.mp4"');
+    expect(page).toContain('class="gal"');
+    expect(page).toContain('src="https://img.example/one.png"');
+    expect(page).toContain('Starter draft');
+    expect(page).toContain('Willow Labs');
+    expect(page).not.toContain('<script');
+  });
+
+  it('renders a different page for each theme and accent', () => {
+    const documents = (['slip', 'exhibit', 'index'] as const).map((theme) =>
+      previewDocument(draft, plan, {
+        ...project,
+        theme,
+        accent:
+          theme === 'slip' ? 'rust' : theme === 'exhibit' ? 'amber' : 'cobalt',
+      }),
+    );
+    expect(new Set(documents).size).toBe(3);
+    expect(documents[0]).toContain('<body class="t-slip acc-rust">');
+    expect(documents[1]).toContain('<body class="t-exhibit acc-amber">');
+    expect(documents[2]).toContain('<body class="t-index acc-cobalt">');
   });
 
   it('uses the slug when the display name is missing or blank', () => {

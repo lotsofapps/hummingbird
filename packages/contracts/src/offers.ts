@@ -189,9 +189,9 @@ const galleryUrlList = z
 export const saveProjectMarketplaceRequest = z.object({
   theme: z.enum(marketplaceThemes),
   accent: z.enum(marketplaceAccents),
-  mark_url: mediaUrl,
-  cover_url: mediaUrl,
-  intro_video_url: mediaUrl,
+  mark_url: mediaUrl.default(null),
+  cover_url: mediaUrl.default(null),
+  intro_video_url: mediaUrl.default(null),
 });
 
 export type SaveProjectMarketplaceRequest = z.infer<

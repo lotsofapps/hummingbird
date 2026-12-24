@@ -4,7 +4,7 @@ import type {
   ProjectView,
   PublicItem,
 } from '@hummingbird/contracts';
-import { BuyerOffer } from '@hummingbird/buyer-ui';
+import { renderBuyPage } from '@hummingbird/buyer-ui/storefront';
 import { offerName } from '../format';
 
 /** The draft item as the buyer page will see it after a save. */
@@ -46,6 +46,23 @@ export function draftPublicItem(
   };
 }
 
+/** The buyer page document for the draft, with its project's theme and accent. */
+export function previewDocument(
+  item: ItemView,
+  plan: PlanView | undefined,
+  project: ProjectView,
+): string {
+  return renderBuyPage(draftPublicItem(item, plan, project), item.link_id, {
+    idempotencyKey: '00000000-0000-4000-8000-000000000000',
+    preview: true,
+  });
+}
+
+function fitPreview(frame: HTMLIFrameElement): void {
+  const height = frame.contentDocument?.documentElement.scrollHeight ?? 0;
+  if (height > 0) frame.style.height = `${height}px`;
+}
+
 /** The console's buyer-page pane: the same composition, from draft data. */
 export function OfferPreview({
   item,
@@ -58,7 +75,13 @@ export function OfferPreview({
 }) {
   return (
     <div className="offer-preview" data-offer-preview>
-      <BuyerOffer item={draftPublicItem(item, plan, project)} preview />
+      <iframe
+        className="offer-preview-frame"
+        title="Buyer page preview"
+        sandbox="allow-same-origin allow-scripts"
+        srcDoc={previewDocument(item, plan, project)}
+        onLoad={(event) => fitPreview(event.currentTarget)}
+      />
     </div>
   );
 }

@@ -21,7 +21,7 @@ import {
   renderProjectPage,
   renderRemovedOfferPage,
   renderUnknownOfferPage,
-} from './storefront.js';
+} from '@hummingbird/buyer-ui/storefront';
 
 const defaultClientDir = fileURLToPath(new URL('../client', import.meta.url));
 const defaultUpstream = 'http://creator-api:3000';
