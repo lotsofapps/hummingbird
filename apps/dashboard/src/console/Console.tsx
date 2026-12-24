@@ -204,6 +204,7 @@ function placeHead(route: Route): { title: string; band: string } {
     'project/name': { title: 'Name', band: 'band-project' },
     'project/payment': { title: 'Payment', band: 'band-project' },
     'project/offer-options': { title: 'Offer options', band: 'band-project' },
+    'project/marketplace': { title: 'Marketplace', band: 'band-project' },
     'project/archive': { title: 'Archive', band: 'band-project' },
     mode: { title: 'Project mode', band: 'band-project' },
     'your-service': { title: 'Your service', band: 'band-service' },

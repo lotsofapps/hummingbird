@@ -18,7 +18,6 @@ import type {
   PlanView,
   ProjectServiceView,
   ProjectView,
-  PresentationLayout,
 } from '@hummingbird/contracts';
 import { api } from '../api';
 import {
@@ -34,6 +33,11 @@ import {
 import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
 import { buildIntegrationRequest } from './integrationRequest';
+import {
+  marketplaceThemeLabel,
+  marketplaceUrlProblem,
+  normalizedMediaUrl,
+} from './marketplace';
 import { OfferPreview } from './OfferPreview';
 import { SetupPrerequisiteSheet } from './SetupSheets';
 import {
@@ -78,28 +82,6 @@ function couponDiscount(coupon: CouponView): string {
   return 'discount';
 }
 
-const layoutChoices: {
-  value: PresentationLayout;
-  label: string;
-  hint: string;
-}[] = [
-  {
-    value: 'classic',
-    label: 'Classic',
-    hint: 'One column, with the image above the details.',
-  },
-  {
-    value: 'split',
-    label: 'Split',
-    hint: 'Image and gallery beside the details.',
-  },
-  {
-    value: 'poster',
-    label: 'Poster',
-    hint: 'Full-width image with the title over it.',
-  },
-];
-
 function priceText(minor: number, currency: string): string {
   return `${minorToMajor(minor, currency).toFixed(
     currencyDigits(currency),
@@ -113,6 +95,10 @@ function nameProblem(value: string): string | null {
   if (!offerNamePattern.test(value))
     return 'Use lowercase letters, digits, and hyphens, starting with a letter or digit.';
   return null;
+}
+
+function cartsEqual(left: string, right: string): boolean {
+  return left.trim() === right.trim();
 }
 
 function planChoices(
@@ -152,6 +138,7 @@ function OfferEditSheet({
   plans,
   services,
   connections,
+  navigate,
   onRefresh,
   onClose,
   onSaved,
@@ -161,6 +148,7 @@ function OfferEditSheet({
   plans: PlanView[];
   services: ProjectServiceView[];
   connections: CreatorConnectionView[];
+  navigate: (next: string) => void;
   onRefresh: () => void;
   onClose: () => void;
   onSaved: () => void;
@@ -176,12 +164,17 @@ function OfferEditSheet({
     item.display_metadata.description,
   );
   const [imageUrl, setImageUrl] = useState(item.display_metadata.image_url);
-  const [layout, setLayout] = useState<PresentationLayout>(
-    item.presentation.layout,
-  );
-  const [iconUrl, setIconUrl] = useState(item.presentation.icon_url ?? '');
-  const [heroUrl, setHeroUrl] = useState(item.presentation.hero_url ?? '');
-  const [gallery, setGallery] = useState(item.presentation.gallery_urls);
+  const [coverUrl, setCoverUrl] = useState(item.cover_url ?? '');
+  const [videoUrl, setVideoUrl] = useState(item.video_url ?? '');
+  const [gallery, setGallery] = useState<string[]>(item.gallery_urls);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [galleryErrors, setGalleryErrors] = useState<(string | null)[]>([]);
+  const coverInputId = useId();
+  const videoInputId = useId();
+  const galleryInputId = useId();
+  const coverErrorId = `${coverInputId}-error`;
+  const videoErrorId = `${videoInputId}-error`;
   const [productRef, setProductRef] = useState(item.product_ref);
   const [serviceId, setServiceId] = useState(item.service_id ?? '');
   const [planVersionId, setPlanVersionId] = useState(item.plan_version_id);
@@ -202,8 +195,46 @@ function OfferEditSheet({
     return problem === null;
   }
 
+  function checkMedia(): boolean {
+    const nextCover = marketplaceUrlProblem(coverUrl);
+    const nextVideo = marketplaceUrlProblem(videoUrl);
+    const nextGallery = gallery.map((value) => marketplaceUrlProblem(value));
+    setCoverError(nextCover);
+    setVideoError(nextVideo);
+    setGalleryErrors(nextGallery);
+    return (
+      nextCover === null &&
+      nextVideo === null &&
+      nextGallery.every((problem) => problem === null)
+    );
+  }
+
+  const dirty =
+    slug !== item.slug ||
+    displayName !== (item.display_metadata.name ?? '') ||
+    description !== item.display_metadata.description ||
+    imageUrl !== item.display_metadata.image_url ||
+    !cartsEqual(coverUrl, item.cover_url ?? '') ||
+    !cartsEqual(videoUrl, item.video_url ?? '') ||
+    gallery.length !== item.gallery_urls.length ||
+    gallery.some(
+      (value, index) => !cartsEqual(value, item.gallery_urls[index] ?? ''),
+    ) ||
+    productRef !== item.product_ref ||
+    serviceId !== (item.service_id ?? '') ||
+    planVersionId !== item.plan_version_id;
+
+  function resetMedia() {
+    setCoverUrl(item.cover_url ?? '');
+    setVideoUrl(item.video_url ?? '');
+    setGallery(item.gallery_urls);
+    setCoverError(null);
+    setVideoError(null);
+    setGalleryErrors([]);
+  }
+
   async function send() {
-    if (!checkName()) return;
+    if (!checkName() || !checkMedia()) return;
     setConfirmPlan(false);
     setBusy(true);
     setError(null);
@@ -216,12 +247,11 @@ function OfferEditSheet({
           description: description.trim(),
           image_url: imageUrl,
         },
-        presentation: {
-          layout,
-          icon_url: iconUrl.trim() || null,
-          hero_url: heroUrl.trim() || null,
-          gallery_urls: gallery.map((url) => url.trim()).filter(Boolean),
-        },
+        cover_url: normalizedMediaUrl(coverUrl),
+        video_url: normalizedMediaUrl(videoUrl),
+        gallery_urls: gallery
+          .map(normalizedMediaUrl)
+          .filter((value): value is string => value !== null),
         product_ref: productRef.trim(),
         service_id: serviceId,
         ...(planChanged ? { plan_version_id: planVersionId } : {}),
@@ -411,107 +441,164 @@ function OfferEditSheet({
                 ))}
               </select>
             </Field>
-            <div className="layout-block">
-              <div className="label">
-                Layout
-                <QuietHelp label="Layout" title="Layout">
-                  <p>
-                    {layoutChoices
-                      .map((choice) => `${choice.label}: ${choice.hint}`)
-                      .join(' ')}
-                  </p>
-                </QuietHelp>
-              </div>
-              <div
-                className="layout-choices"
-                role="radiogroup"
-                aria-label="Buyer page layout"
+            <div className="page-theme-line" data-offer-page-theme>
+              Page theme: <b>{marketplaceThemeLabel(project.theme)}</b> ·{' '}
+              <a
+                href="/setup/project/marketplace"
+                onClick={(event) => {
+                  event.preventDefault();
+                  navigate('/setup/project/marketplace');
+                }}
               >
-                {layoutChoices.map((choice) => (
-                  <label
-                    key={choice.value}
-                    className={
-                      layout === choice.value
-                        ? 'layout-choice on'
-                        : 'layout-choice'
-                    }
-                  >
+                Set in Setup → Project → Marketplace
+              </a>
+            </div>
+            <Field
+              label="Cover image link"
+              hint="16:9 at the top of the buy page in Slip; 3:2 on the offer card in Exhibit, and full-bleed behind the title on its buy page (520px tall, 440px on phones); 4:3 on the Index buy page and cropped to a square thumb in the Index list."
+              controlId={coverInputId}
+            >
+              <>
+                <input
+                  id={coverInputId}
+                  type="url"
+                  value={coverUrl}
+                  maxLength={2000}
+                  placeholder="https://…"
+                  aria-invalid={coverError ? true : undefined}
+                  aria-describedby={coverError ? coverErrorId : undefined}
+                  onChange={(event) => {
+                    setCoverUrl(event.target.value);
+                    if (coverError) setCoverError(null);
+                  }}
+                  onBlur={() => setCoverError(marketplaceUrlProblem(coverUrl))}
+                />
+                {coverError ? (
+                  <div className="note err" id={coverErrorId} role="alert">
+                    {coverError}
+                  </div>
+                ) : null}
+              </>
+            </Field>
+            <Field
+              label="Video link"
+              hint="Direct link to one .mp4 or .webm file. Shown under “Video” on the buy page. Leave empty for no video."
+              controlId={videoInputId}
+            >
+              <>
+                <div className="media-flags">
+                  <span className="media-flag">Exhibit only</span>
+                  {project.theme !== 'exhibit' ? (
+                    <span className="media-flag">Not shown in this theme</span>
+                  ) : null}
+                </div>
+                <input
+                  id={videoInputId}
+                  type="url"
+                  value={videoUrl}
+                  maxLength={2000}
+                  placeholder="https://…"
+                  aria-invalid={videoError ? true : undefined}
+                  aria-describedby={videoError ? videoErrorId : undefined}
+                  onChange={(event) => {
+                    setVideoUrl(event.target.value);
+                    if (videoError) setVideoError(null);
+                  }}
+                  onBlur={() => setVideoError(marketplaceUrlProblem(videoUrl))}
+                />
+                {videoError ? (
+                  <div className="note err" id={videoErrorId} role="alert">
+                    {videoError}
+                  </div>
+                ) : null}
+              </>
+            </Field>
+            <div className="field-gallery">
+              <div className="field-label">
+                <label>Gallery image links</label>
+                <span className="media-flag">Up to 6</span>
+              </div>
+              <div className="gallery-rows">
+                {gallery.map((url, index) => (
+                  <div className="gallery-row" key={index}>
+                    <span className="gallery-num">{index + 1}</span>
                     <input
-                      type="radio"
-                      name="buyer-layout"
-                      value={choice.value}
-                      checked={layout === choice.value}
-                      onChange={() => setLayout(choice.value)}
+                      type="url"
+                      value={url}
+                      maxLength={2000}
+                      placeholder="https://…"
+                      aria-label={`Gallery image ${index + 1}`}
+                      aria-invalid={galleryErrors[index] ? true : undefined}
+                      aria-describedby={
+                        galleryErrors[index]
+                          ? `${galleryInputId}-${index}-error`
+                          : undefined
+                      }
+                      onChange={(event) => {
+                        setGallery(
+                          gallery.map((entry, at) =>
+                            at === index ? event.target.value : entry,
+                          ),
+                        );
+                        setGalleryErrors((current) =>
+                          current.map((problem, at) =>
+                            at === index ? null : problem,
+                          ),
+                        );
+                      }}
+                      onBlur={() =>
+                        setGalleryErrors((current) =>
+                          gallery.map((value, at) =>
+                            at === index
+                              ? marketplaceUrlProblem(value)
+                              : (current[at] ?? null),
+                          ),
+                        )
+                      }
                     />
-                    <b>{choice.label}</b>
-                  </label>
-                ))}
-              </div>
-              <Field
-                label="Icon URL"
-                hint="A square image shown beside the name."
-              >
-                <input
-                  value={iconUrl}
-                  onChange={(event) => setIconUrl(event.target.value)}
-                  maxLength={2000}
-                  placeholder="https://…"
-                />
-              </Field>
-              <Field
-                label="Hero URL"
-                hint="A wide image at the top of the page; the item image is used when blank."
-              >
-                <input
-                  value={heroUrl}
-                  onChange={(event) => setHeroUrl(event.target.value)}
-                  maxLength={2000}
-                  placeholder="https://…"
-                />
-              </Field>
-              <Field
-                label="Gallery"
-                hint="Up to 5 more images for the offer page."
-              >
-                <div className="gallery-rows">
-                  {gallery.map((url, index) => (
-                    <div className="gallery-row" key={index}>
-                      <input
-                        value={url}
-                        onChange={(event) =>
-                          setGallery(
-                            gallery.map((entry, at) =>
-                              at === index ? event.target.value : entry,
-                            ),
-                          )
-                        }
-                        maxLength={2000}
-                        placeholder="https://…"
-                      />
-                      <button
-                        type="button"
-                        className="lnk"
-                        onClick={() =>
-                          setGallery(
-                            gallery.filter((_entry, at) => at !== index),
-                          )
-                        }
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                  {gallery.length < 5 ? (
                     <button
                       type="button"
                       className="lnk"
-                      onClick={() => setGallery([...gallery, ''])}
+                      onClick={() => {
+                        setGallery(
+                          gallery.filter((_entry, at) => at !== index),
+                        );
+                        setGalleryErrors((current) =>
+                          current.filter((_entry, at) => at !== index),
+                        );
+                      }}
                     >
-                      Add image
+                      Remove
                     </button>
-                  ) : null}
-                </div>
-              </Field>
+                    {galleryErrors[index] ? (
+                      <div
+                        className="note err"
+                        id={`${galleryInputId}-${index}-error`}
+                        role="alert"
+                      >
+                        {galleryErrors[index]}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+                {gallery.length < 6 ? (
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => {
+                      setGallery([...gallery, '']);
+                      setGalleryErrors((current) => [...current, null]);
+                    }}
+                  >
+                    Add image link
+                  </button>
+                ) : null}
+              </div>
+              <p className="note">
+                Square in Slip (a row of four), 4:3 in Exhibit (two columns, up
+                to 6) and in Index (two columns, up to 4). Up to 6 links; the
+                current theme shows its limit and the rest stay saved.
+              </p>
             </div>
             {confirmPlan && currentPlan && selectedPlan ? (
               <div className="confirm">
@@ -549,19 +636,31 @@ function OfferEditSheet({
                 </div>
               </div>
             ) : (
-              <div className="acts">
-                <button
-                  type="submit"
-                  className="btn"
-                  disabled={busy}
-                  aria-busy={busy || undefined}
-                >
-                  Save
-                </button>
-                <button type="button" className="lnk" onClick={onClose}>
-                  Cancel
-                </button>
-              </div>
+              <>
+                <p className="note edit-status" data-offer-edit-status>
+                  <b>{dirty ? 'Unsaved changes' : 'Saved'}</b>
+                </p>
+                <div className="acts">
+                  <button
+                    type="submit"
+                    className="btn"
+                    disabled={busy}
+                    aria-busy={busy || undefined}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => {
+                      resetMedia();
+                      onClose();
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
             )}
             <ErrorNote error={error} />
           </div>
@@ -644,7 +743,7 @@ function PreviewSheet({
       ) : null}
       <div className="pvpage">
         <div className="cardlab">Page</div>
-        <OfferPreview item={item} plan={plan} sellerName={project.name} />
+        <OfferPreview item={item} plan={plan} project={project} />
       </div>
     </Sheet>
   );
@@ -1543,6 +1642,9 @@ export function OfferPage({
         plan_version_id: item.plan_version_id,
         product_ref: item.product_ref,
         service_id: item.service_id,
+        cover_url: item.cover_url,
+        video_url: item.video_url,
+        gallery_urls: item.gallery_urls,
         display_metadata: {
           ...item.display_metadata,
           name: `${offerName(item.display_metadata, item.slug)} copy`.slice(
@@ -1839,6 +1941,7 @@ export function OfferPage({
           plans={data?.plans ?? []}
           services={data?.services ?? []}
           connections={data?.connections ?? []}
+          navigate={navigate}
           onRefresh={remote.reload}
           onClose={() => setEdit(false)}
           onSaved={remote.reload}

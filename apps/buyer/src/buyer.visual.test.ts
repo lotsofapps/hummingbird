@@ -11,11 +11,11 @@
 // vendored.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { extname, join, normalize, sep } from 'node:path';
+import { join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   chromium,
@@ -26,6 +26,7 @@ import {
 } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { build } from 'vite';
+import { createBuyerServer } from './server/server.js';
 
 const buyerRoot = fileURLToPath(new URL('..', import.meta.url));
 const defaultsDir = fileURLToPath(
@@ -70,32 +71,70 @@ const item = {
     description: 'A sellable item served from the stub Creator API.',
     image_url: onePixelGif,
   },
-  presentation: {
-    layout: 'classic',
-    icon_url: null,
-    hero_url: null,
-    gallery_urls: [],
-  },
+  cover_url: null,
+  video_url: null,
+  gallery_urls: [],
   published_at: fixtureTime,
   created_at: fixtureTime,
 };
 
+const project = {
+  public_id: 'willow-labs',
+  name: 'Willow Labs',
+  status: 'live',
+  theme: 'slip',
+  accent: 'rust',
+  mark_url: null,
+  cover_url: null,
+  intro_video_url: null,
+};
+
+const publicItem = {
+  slug: item.slug,
+  ...item.display_metadata,
+  cover_url: item.cover_url,
+  video_url: item.video_url,
+  gallery_urls: item.gallery_urls,
+  price_minor: order.price_minor,
+  currency: order.currency,
+  quota: order.quota,
+  quota_unit: order.quota_unit,
+  validity_seconds: order.validity_seconds,
+  endpoint_url: item.endpoint_url,
+  seller_name: 'Willow Labs',
+  operations: { classify: 1 },
+  available: true,
+  unavailable_reason: null,
+  purchasable: true,
+  offer_state: 'published',
+  project,
+};
+
 const stubs: Record<string, unknown> = {
-  [`/v1/public/items/${item.link_id}`]: {
-    slug: item.slug,
-    ...item.display_metadata,
-    presentation: item.presentation,
-    price_minor: order.price_minor,
-    currency: order.currency,
-    quota: order.quota,
-    quota_unit: order.quota_unit,
-    validity_seconds: order.validity_seconds,
-    endpoint_url: item.endpoint_url,
+  [`/v1/public/items/${item.link_id}`]: publicItem,
+  [`/v1/public/projects/${project.public_id}`]: {
+    public_id: project.public_id,
+    name: project.name,
     seller_name: 'Willow Labs',
-    operations: { classify: 1 },
-    available: true,
-    unavailable_reason: null,
-    purchasable: true,
+    theme: project.theme,
+    accent: project.accent,
+    mark_url: project.mark_url,
+    cover_url: project.cover_url,
+    intro_video_url: project.intro_video_url,
+    offers: [
+      {
+        link_id: item.link_id,
+        slug: item.slug,
+        name: item.display_metadata.name,
+        cover_url: item.cover_url,
+        price_minor: order.price_minor,
+        currency: order.currency,
+        quota: order.quota,
+        quota_unit: order.quota_unit,
+        validity_seconds: order.validity_seconds,
+        purchasable: true,
+      },
+    ],
   },
   '/v1/public/purchase': {
     payment_status: 'paid',
@@ -133,46 +172,26 @@ const stubs: Record<string, unknown> = {
   },
 };
 
-const mimeTypes: Record<string, string> = {
-  '.css': 'text/css',
-  '.html': 'text/html',
-  '.ico': 'image/x-icon',
-  '.js': 'text/javascript',
-  '.json': 'application/json',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-  '.woff2': 'font/woff2',
-};
+let activeOverrides: Record<string, unknown> = {};
 
-function staticServer(root: string): Promise<{ server: Server; url: string }> {
+function upstreamServer(): Promise<{ server: Server; url: string }> {
   const server = createServer((request, response) => {
-    const pathname = decodeURIComponent(
-      new URL(request.url ?? '/', 'http://127.0.0.1').pathname,
-    );
-    const target = normalize(join(root, pathname));
-    const insideRoot = target === root || target.startsWith(root + sep);
-    const candidate = insideRoot ? target : '';
-    const file =
-      candidate && existsSync(candidate) && statSync(candidate).isFile()
-        ? candidate
-        : extname(pathname)
-          ? ''
-          : join(root, 'index.html');
-    if (!file) {
-      response.writeHead(404).end();
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+    const body = activeOverrides[pathname] ?? stubs[pathname];
+    if (body === undefined) {
+      response.writeHead(404, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ code: 'not_found', message: 'missing' }));
       return;
     }
-    response.writeHead(200, {
-      'content-type': mimeTypes[extname(file)] ?? 'application/octet-stream',
-    });
-    response.end(readFileSync(file));
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(body));
   });
   return new Promise((ok, fail) => {
     server.once('error', fail);
     server.listen(0, '127.0.0.1', () => {
       const address = server.address();
       if (!address || typeof address === 'string') {
-        fail(new Error('static server did not get a port'));
+        fail(new Error('upstream server did not get a port'));
         return;
       }
       ok({ server, url: `http://127.0.0.1:${address.port}` });
@@ -240,6 +259,7 @@ async function openPage(
     reducedMotion: 'no-preference',
   });
   const apiRequests: string[] = [];
+  activeOverrides = options.overrides ?? {};
   if (options.cookies) await context.addCookies(options.cookies);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await context.route('**/*', async (route) => {
@@ -357,7 +377,8 @@ async function captureViewport(page: Page, name: string): Promise<void> {
 
 describe('buyer visual', () => {
   let browser: Browser | undefined;
-  let server: Server | undefined;
+  let buyer: ReturnType<typeof createBuyerServer> | undefined;
+  let upstream: Server | undefined;
   let origin = '';
   let output = '';
 
@@ -368,7 +389,13 @@ describe('buyer visual', () => {
       logLevel: 'silent',
       build: { outDir: output, emptyOutDir: true },
     });
-    ({ server, url: origin } = await staticServer(output));
+    const upstreamStub = await upstreamServer();
+    upstream = upstreamStub.server;
+    buyer = createBuyerServer({
+      clientDir: output,
+      creatorApiUpstream: upstreamStub.url,
+    });
+    ({ url: origin } = await buyer.listen(0, '127.0.0.1'));
     await rm(screenshotDir, { recursive: true, force: true });
     mkdirSync(screenshotDir, { recursive: true });
     browser = await chromium.launch({
@@ -379,12 +406,13 @@ describe('buyer visual', () => {
 
   afterAll(async () => {
     await browser?.close();
+    await buyer?.close();
     await new Promise<void>((closed) => {
-      if (!server) {
+      if (!upstream) {
         closed();
         return;
       }
-      server.close(() => closed());
+      upstream.close(() => closed());
     });
     if (output) await rm(output, { recursive: true, force: true });
   }, 60_000);
@@ -394,6 +422,12 @@ describe('buyer visual', () => {
     { timeout: 240_000 },
     async () => {
       const pages = [
+        {
+          name: 'home',
+          path: `/p/${project.public_id}`,
+          heading: 'Willow Labs',
+          content: `a[href="/buy/${item.link_id}"]`,
+        },
         {
           name: 'buy',
           path: `/buy/${item.link_id}`,
@@ -1057,54 +1091,73 @@ describe('buyer visual', () => {
   );
 
   it(
-    'renders the three buyer layouts at both widths',
+    'renders the three buyer themes at both widths',
     { timeout: 180_000 },
     async () => {
-      const image = {
-        icon_url: 'https://img.example/ember.svg',
-        hero_url: 'https://img.example/aurora.svg',
-        gallery_urls: [
-          'https://img.example/tide.svg',
-          'https://img.example/grove.svg',
-        ],
-      };
-      const publicItem = (layout: 'classic' | 'split' | 'poster') => ({
-        slug: item.slug,
-        ...item.display_metadata,
-        presentation: { layout, ...image },
-        price_minor: order.price_minor,
-        currency: order.currency,
-        quota: order.quota,
-        quota_unit: order.quota_unit,
-        validity_seconds: order.validity_seconds,
-        endpoint_url: item.endpoint_url,
-        seller_name: 'Willow Labs',
-        operations: { classify: 1 },
-        available: true,
-        unavailable_reason: null,
-        purchasable: true,
-      });
+      const themes = [
+        {
+          theme: 'slip',
+          accent: 'rust',
+          cover: 'https://img.example/aurora.svg',
+          video: null,
+          gallery: [
+            'https://img.example/tide.svg',
+            'https://img.example/grove.svg',
+          ],
+        },
+        {
+          theme: 'exhibit',
+          accent: 'amber',
+          cover: 'https://img.example/ember.svg',
+          video: null,
+          gallery: [
+            'https://img.example/tide.svg',
+            'https://img.example/grove.svg',
+          ],
+        },
+        {
+          theme: 'index',
+          accent: 'cobalt',
+          cover: 'https://img.example/grove.svg',
+          video: null,
+          gallery: ['https://img.example/tide.svg'],
+        },
+      ] as const;
 
       for (const width of [1440, 390]) {
-        for (const layout of ['classic', 'split', 'poster'] as const) {
-          const path = `/v1/public/items/${item.slug}`;
+        for (const entry of themes) {
+          const path = `/v1/public/items/${item.link_id}`;
           const { page, failures } = await openPage(
             browser!,
             width,
             origin,
-            `/buy/${item.slug}`,
-            { overrides: { [path]: publicItem(layout) } },
+            `/buy/${item.link_id}`,
+            {
+              overrides: {
+                [path]: {
+                  ...publicItem,
+                  cover_url: entry.cover,
+                  video_url: entry.video,
+                  gallery_urls: [...entry.gallery],
+                  project: {
+                    ...project,
+                    theme: entry.theme,
+                    accent: entry.accent,
+                  },
+                },
+              },
+            },
           );
           try {
             await visible(
-              page.locator(`[data-presentation-layout="${layout}"]`),
-              `${layout} buyer page`,
+              page.locator(`body.t-${entry.theme}.acc-${entry.accent}`),
+              `${entry.theme} buyer page`,
             );
             await page.waitForFunction(() =>
-              Array.from(document.images).every((entry) => entry.complete),
+              Array.from(document.images).every((image) => image.complete),
             );
             expect(failures).toEqual([]);
-            await captureViewport(page, `buyer-${layout}-${width}.png`);
+            await captureViewport(page, `buyer-${entry.theme}-${width}.png`);
           } finally {
             await page.context().close();
           }

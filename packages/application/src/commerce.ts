@@ -16,10 +16,11 @@ import type {
   CreatedIntegrationLink,
   IntegrationLinksView,
   IssueClaimCodeRequest,
-  ItemPresentation,
   MintedTicket,
   MintTicketRequest,
   PublicItem,
+  PublicProject,
+  PublicProjectMeta,
   PurchaseStatus,
   RecoveryOrders,
   RecoveryRequest,
@@ -29,7 +30,6 @@ import type {
   TicketRedeemResponse,
   TicketView,
 } from '@hummingbird/contracts';
-import { presentationView } from '@hummingbird/contracts';
 import { withCheckoutHandoff } from '@hummingbird/providers/commerce';
 import type {
   CreatorService,
@@ -186,13 +186,22 @@ export type PublishedItem = {
   sellerName?: string;
   /** Operation names the plan meters, for the sample request block. */
   operations?: Record<string, number>;
-  /** The creator's buyer-page layout and image slots. */
-  presentation?: ItemPresentation;
+  linkId: string;
+  coverUrl: string | null;
+  videoUrl: string | null;
+  galleryUrls: string[];
+  project: PublicProjectMeta;
   projectStatus: ProjectStatus;
   projectConfig: ProjectConfig;
   plan: OnSalePlan;
   offerStage: OfferStage;
   offerServiceUrl: string | null;
+};
+
+export type PublicProjectRecord = {
+  project: PublicProjectMeta;
+  sellerName?: string;
+  offers: PublishedItem[];
 };
 
 export type ClaimRedemptionResult =
@@ -347,6 +356,7 @@ export type TicketSpendResult =
 
 export type CommerceStore = {
   findPublishedItem(linkId: string): Promise<PublishedItem | null>;
+  findPublicProject(publicId: string): Promise<PublicProjectRecord | null>;
   findCheckout(input: {
     creatorId: string;
     sellableItemId: string;
@@ -1182,7 +1192,9 @@ export function createCommerceUseCases({
       name: metadata.name,
       description: metadata.description,
       image_url: metadata.image_url,
-      presentation: published.presentation ?? presentationView({}),
+      cover_url: published.coverUrl,
+      video_url: published.videoUrl,
+      gallery_urls: published.galleryUrls,
       price_minor: snapshot.priceMinor,
       currency: snapshot.currency,
       quota: snapshot.quota,
@@ -1200,6 +1212,53 @@ export function createCommerceUseCases({
           'provider_checkout',
         ),
       on_sale: onSale,
+      offer_state:
+        published.offerStage === 'published' ? 'published' : 'removed',
+      project: published.project,
+    };
+  }
+
+  async function getPublicProject(
+    publicId: string,
+  ): Promise<PublicProject | null> {
+    const record = await store.findPublicProject(publicId);
+    if (record?.project.status !== 'live') return null;
+    const offers = await Promise.all(
+      record.offers
+        .filter((offer) => offer.offerStage === 'published')
+        .map(async (offer) => {
+          const onSale = saleResult(offer);
+          const availability = await checkAvailability(offer, noRunLog);
+          const metadata = storedMetadata(offer);
+          return {
+            link_id: offer.linkId,
+            slug: offer.snapshot.slug,
+            name: metadata.name,
+            cover_url: offer.coverUrl,
+            price_minor: offer.snapshot.priceMinor,
+            currency: offer.snapshot.currency,
+            quota: offer.snapshot.quota,
+            quota_unit: offer.snapshot.quotaUnit,
+            validity_seconds: offer.snapshot.validitySeconds,
+            purchasable:
+              availability.available &&
+              onSale.on_sale &&
+              offer.projectConfig.live.payment_paths.includes(
+                'provider_checkout',
+              ),
+          };
+        }),
+    );
+    return {
+      public_id: record.project.public_id,
+      name: record.project.name,
+      seller_name: record.sellerName ?? 'the seller',
+      theme: record.project.theme,
+      accent: record.project.accent,
+      mark_url: record.project.mark_url,
+      cover_url: record.project.cover_url,
+      intro_video_url: record.project.intro_video_url,
+      offers,
     };
   }
 
@@ -1958,6 +2017,7 @@ export function createCommerceUseCases({
     retryLegacyConfirmations,
     deliverAlerts,
     getPublicItem,
+    getPublicProject,
 
     /**
      * Mint one off-platform ticket. It makes no creator call; the offer page

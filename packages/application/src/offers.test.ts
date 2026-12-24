@@ -58,12 +58,9 @@ const item: ItemRecord = {
     description: 'A starter item',
     image_url: 'https://creator.example/image.png',
   },
-  presentation: {
-    layout: 'classic',
-    icon_url: null,
-    hero_url: null,
-    gallery_urls: [],
-  },
+  coverUrl: null,
+  videoUrl: null,
+  galleryUrls: [],
   stage: 'draft',
   publishedAt: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -96,6 +93,12 @@ function fixture(options: { coupon?: CouponView } = {}) {
     createProject: vi.fn<OfferStore['createProject']>(async () => ({
       id: 'project-1',
       name: 'Default',
+      publicId: 'pub_project_1',
+      theme: 'slip' as const,
+      accent: 'rust' as const,
+      markUrl: null,
+      coverUrl: null,
+      introVideoUrl: null,
       status: 'sandbox',
       config: liveConfig(),
       endpointCount: 0,
@@ -107,6 +110,12 @@ function fixture(options: { coupon?: CouponView } = {}) {
     renameProject: vi.fn<OfferStore['renameProject']>(async () => ({
       id: 'project-1',
       name: 'Renamed',
+      publicId: 'pub_project_1',
+      theme: 'slip' as const,
+      accent: 'rust' as const,
+      markUrl: null,
+      coverUrl: null,
+      introVideoUrl: null,
       status: 'sandbox',
       config: liveConfig(),
       endpointCount: 0,
@@ -118,6 +127,12 @@ function fixture(options: { coupon?: CouponView } = {}) {
     archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
       id: 'project-1',
       name: 'Default',
+      publicId: 'pub_project_1',
+      theme: 'slip' as const,
+      accent: 'rust' as const,
+      markUrl: null,
+      coverUrl: null,
+      introVideoUrl: null,
       status: 'archived',
       config: liveConfig(),
       endpointCount: 0,
@@ -129,6 +144,12 @@ function fixture(options: { coupon?: CouponView } = {}) {
     unarchiveProject: vi.fn<OfferStore['unarchiveProject']>(async () => ({
       id: 'project-1',
       name: 'Default',
+      publicId: 'pub_project_1',
+      theme: 'slip' as const,
+      accent: 'rust' as const,
+      markUrl: null,
+      coverUrl: null,
+      introVideoUrl: null,
       status: 'sandbox',
       config: liveConfig(),
       endpointCount: 0,
@@ -142,6 +163,12 @@ function fixture(options: { coupon?: CouponView } = {}) {
       return {
         id: input.projectId,
         name: 'Default',
+        publicId: 'pub_project_1',
+        theme: 'slip' as const,
+        accent: 'rust' as const,
+        markUrl: null,
+        coverUrl: null,
+        introVideoUrl: null,
         status: 'sandbox',
         config: savedConfig,
         endpointCount: 0,
@@ -151,6 +178,25 @@ function fixture(options: { coupon?: CouponView } = {}) {
         updatedAt: input.now,
       };
     }),
+    saveProjectMarketplace: vi.fn<OfferStore['saveProjectMarketplace']>(
+      async (input) => ({
+        id: input.projectId,
+        name: 'Default',
+        publicId: 'pub_project_1',
+        theme: input.marketplace.theme,
+        accent: input.marketplace.accent,
+        markUrl: input.marketplace.mark_url,
+        coverUrl: input.marketplace.cover_url,
+        introVideoUrl: input.marketplace.intro_video_url,
+        status: 'sandbox',
+        config: savedConfig,
+        endpointCount: 0,
+        planCount: 1,
+        itemCount: 0,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: input.now,
+      }),
+    ),
     createPlan: vi.fn<OfferStore['createPlan']>(async () => plan),
     addPlanVersion: vi.fn<OfferStore['addPlanVersion']>(async () => plan),
     rollbackPlan: vi.fn<OfferStore['rollbackPlan']>(async () => plan),
@@ -254,6 +300,9 @@ function itemRequest() {
     product_ref: 'product-1',
     service_id: 'service-1',
     display_metadata: item.displayMetadata,
+    cover_url: null,
+    video_url: null,
+    gallery_urls: [],
   };
 }
 
@@ -395,11 +444,87 @@ describe('offer use cases', () => {
     ).rejects.toMatchObject({ code: 'invalid_request' });
   });
 
+  it('saves the project marketplace theme, accent and media links with audit', async () => {
+    const { useCases, store } = fixture();
+    const view = await useCases.saveProjectMarketplace(
+      'creator-1',
+      'project-1',
+      {
+        theme: 'exhibit',
+        accent: 'sky',
+        mark_url: '  https://media.example/mark.png ',
+        cover_url: '   ',
+        intro_video_url: 'https://media.example/intro.mp4',
+      },
+    );
+    expect(store.saveProjectMarketplace).toHaveBeenCalledWith({
+      creatorId: 'creator-1',
+      projectId: 'project-1',
+      marketplace: {
+        theme: 'exhibit',
+        accent: 'sky',
+        mark_url: 'https://media.example/mark.png',
+        cover_url: null,
+        intro_video_url: 'https://media.example/intro.mp4',
+      },
+      now: new Date('2026-01-01T00:00:00Z'),
+      audit: expect.objectContaining({
+        action: 'project_marketplace_saved',
+        after: {
+          theme: 'exhibit',
+          accent: 'sky',
+          mark_url: 'https://media.example/mark.png',
+          cover_url: null,
+          intro_video_url: 'https://media.example/intro.mp4',
+        },
+      }),
+    });
+    expect(view).toMatchObject({
+      theme: 'exhibit',
+      accent: 'sky',
+      mark_url: 'https://media.example/mark.png',
+      cover_url: null,
+      intro_video_url: 'https://media.example/intro.mp4',
+    });
+  });
+
+  it('refuses an accent from another theme and non-HTTPS marketplace links', async () => {
+    const { useCases, store } = fixture();
+    await expect(
+      useCases.saveProjectMarketplace('creator-1', 'project-1', {
+        theme: 'slip',
+        accent: 'amber',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(
+      useCases.saveProjectMarketplace('creator-1', 'project-1', {
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: 'http://media.example/mark.png',
+        cover_url: null,
+        intro_video_url: null,
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Enter an HTTPS URL.',
+    });
+    expect(store.saveProjectMarketplace).not.toHaveBeenCalled();
+  });
+
   it('publishes and archives an offer stage independently of its project', async () => {
     const { useCases, store } = fixture();
     vi.mocked(store.findProject).mockResolvedValue({
       id: 'project-1',
       name: 'Default',
+      publicId: 'pub_project_1',
+      theme: 'slip' as const,
+      accent: 'rust' as const,
+      markUrl: null,
+      coverUrl: null,
+      introVideoUrl: null,
       status: 'live',
       config: liveConfig(),
       endpointCount: 1,
@@ -696,6 +821,9 @@ describe('offer use cases', () => {
         product_ref: 'product-1',
         service_id: 'service-1',
         display_metadata: item.displayMetadata,
+        cover_url: null,
+        video_url: null,
+        gallery_urls: [],
       },
     });
     expect(view.plan).toMatchObject({ name: 'starter', version: 1 });
@@ -738,6 +866,9 @@ describe('offer use cases', () => {
           product_ref: 'product-1',
           service_id: 'service-1',
           display_metadata: item.displayMetadata,
+          cover_url: null,
+          video_url: null,
+          gallery_urls: [],
         },
       }),
     ).rejects.toMatchObject({ code: 'unavailable' });
@@ -800,6 +931,9 @@ describe('offer use cases', () => {
       useCases.updateItem('creator-1', 'project-1', 'item-1', {
         project_id: 'project-1',
         display_metadata: item.displayMetadata,
+        cover_url: null,
+        video_url: null,
+        gallery_urls: [],
       }),
     ).rejects.toMatchObject({ code: 'conflict' });
     expect(store.updateItem).not.toHaveBeenCalled();
@@ -849,6 +983,58 @@ describe('offer use cases', () => {
     );
     expect(view.slug).toBe('renamed-offer');
     expect(view.display_metadata.name).toBeUndefined();
+  });
+
+  it('previews the offer media and its project theme and accent', async () => {
+    const { useCases, store } = fixture();
+    vi.mocked(store.findItem).mockResolvedValueOnce({
+      ...item,
+      coverUrl: 'https://media.example/cover.png',
+      videoUrl: 'https://media.example/demo.webm',
+      galleryUrls: [
+        'https://media.example/one.png',
+        'https://media.example/two.png',
+      ],
+    });
+    vi.mocked(store.findProject).mockResolvedValueOnce({
+      id: 'project-1',
+      name: 'Index Studio',
+      publicId: 'pub_project_1',
+      theme: 'index',
+      accent: 'plum',
+      markUrl: 'https://media.example/mark.png',
+      coverUrl: 'https://media.example/project.png',
+      introVideoUrl: 'https://media.example/intro.mp4',
+      status: 'live',
+      config: liveConfig(),
+      endpointCount: 1,
+      planCount: 1,
+      itemCount: 1,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    });
+    await expect(
+      useCases.previewItem('creator-1', 'project-1', 'item-1'),
+    ).resolves.toMatchObject({
+      cover_url: 'https://media.example/cover.png',
+      video_url: 'https://media.example/demo.webm',
+      gallery_urls: [
+        'https://media.example/one.png',
+        'https://media.example/two.png',
+      ],
+      seller_name: 'Index Studio',
+      offer_state: 'published',
+      project: {
+        public_id: 'pub_project_1',
+        name: 'Index Studio',
+        status: 'live',
+        theme: 'index',
+        accent: 'plum',
+        mark_url: 'https://media.example/mark.png',
+        cover_url: 'https://media.example/project.png',
+        intro_video_url: 'https://media.example/intro.mp4',
+      },
+    });
   });
 
   it('uses the slug as the preview name when display name is blank', async () => {
@@ -1054,6 +1240,12 @@ describe('offer use cases', () => {
     vi.mocked(store.findProject).mockResolvedValue({
       id: 'project-1',
       name: 'Default',
+      publicId: 'pub_project_1',
+      theme: 'slip' as const,
+      accent: 'rust' as const,
+      markUrl: null,
+      coverUrl: null,
+      introVideoUrl: null,
       status: 'archived',
       config: liveConfig(),
       endpointCount: 1,
@@ -1154,6 +1346,9 @@ describe('offer use cases', () => {
           product_ref: 'product-1',
           service_id: 'service-1',
           display_metadata: item.displayMetadata,
+          cover_url: null,
+          video_url: null,
+          gallery_urls: [],
         },
       }),
     ).rejects.toMatchObject(refused);
@@ -1178,6 +1373,12 @@ describe('offer use cases', () => {
     const archived = {
       id: 'project-1',
       name: 'Default',
+      publicId: 'pub_project_1',
+      theme: 'slip' as const,
+      accent: 'rust' as const,
+      markUrl: null,
+      coverUrl: null,
+      introVideoUrl: null,
       status: 'archived' as const,
       config: liveConfig(),
       endpointCount: 1,
@@ -1581,12 +1782,9 @@ describe('offer use cases', () => {
           description: 'A starter item',
           image_url: 'https://old.example/image.png',
         },
-        presentation: {
-          layout: 'classic',
-          icon_url: null,
-          hero_url: null,
-          gallery_urls: [],
-        },
+        coverUrl: null,
+        videoUrl: null,
+        galleryUrls: [],
         serviceId: 'service-1',
         serviceName: 'Credit lookup',
         serviceUrl: 'https://new.example/use',
@@ -1626,6 +1824,12 @@ describe('offer use cases', () => {
     vi.mocked(store.findProject).mockResolvedValue({
       id: 'project-1',
       name: 'Default',
+      publicId: 'pub_project_1',
+      theme: 'slip' as const,
+      accent: 'rust' as const,
+      markUrl: null,
+      coverUrl: null,
+      introVideoUrl: null,
       status: 'archived',
       config: liveConfig(),
       endpointCount: 1,

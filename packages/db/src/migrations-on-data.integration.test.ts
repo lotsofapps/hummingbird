@@ -1278,4 +1278,275 @@ suite('migrations against rows', () => {
       ),
     ).rejects.toThrow('commerce_order_fulfillment_status_check');
   });
+
+  it('moves old offer presentation into offer and project marketplace fields', async () => {
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    await applyMigrations(pool, {
+      until: '0050_remove_payment_provider_fields.sql',
+    });
+
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const creatorId = creator.rows[0]!.id;
+    const insertProject = async (name: string) =>
+      (
+        await pool.query<{ id: string }>(
+          `INSERT INTO project (creator_id, name, status, made_live_at)
+           VALUES ($1, $2, 'live', now()) RETURNING id`,
+          [creatorId, name],
+        )
+      ).rows[0]!.id;
+    const projectOne = await insertProject('One');
+    const projectTwo = await insertProject('Two');
+    const insertPlan = async (projectId: string, name: string) =>
+      (
+        await pool.query<{ id: string }>(
+          `INSERT INTO plan_version
+             (creator_id, project_id, version, name, price_minor, currency,
+              quota, quota_unit, validity_seconds, operation_costs)
+           VALUES ($1, $2, 1, $3, 500, 'USD', 100, 'credits', 86400, '{}')
+           RETURNING id`,
+          [creatorId, projectId, name],
+        )
+      ).rows[0]!.id;
+    const planOne = await insertPlan(projectOne, 'one');
+    const planTwo = await insertPlan(projectTwo, 'two');
+    const insertItem = (
+      projectId: string,
+      planVersionId: string,
+      slug: string,
+      presentation: Record<string, unknown>,
+      createdAt: string,
+    ) =>
+      pool.query(
+        `INSERT INTO sellable_item
+           (creator_id, project_id, slug, plan_version_id, provider,
+            product_ref, endpoint_url, display_metadata, presentation,
+            created_at)
+         VALUES ($1, $2, $3, $4, 'stripe', 'product-1',
+           'https://seed.example/api', '{"name":"Seed"}'::jsonb, $5::jsonb, $6)`,
+        [
+          creatorId,
+          projectId,
+          slug,
+          planVersionId,
+          JSON.stringify(presentation),
+          createdAt,
+        ],
+      );
+    const gallery = [
+      'https://img.example/one.png',
+      'https://img.example/two.png',
+      'https://img.example/three.png',
+      'https://img.example/four.png',
+      'https://img.example/five.png',
+    ];
+    await insertItem(
+      projectOne,
+      planOne,
+      'hero-and-icon',
+      {
+        layout: 'poster',
+        hero_url: '  https://img.example/hero-one.png ',
+        icon_url: ' https://img.example/icon-one.png ',
+        gallery_urls: gallery,
+      },
+      '2026-01-01T00:00:00Z',
+    );
+    await insertItem(
+      projectOne,
+      planOne,
+      'icon-only',
+      {
+        layout: 'classic',
+        hero_url: '   ',
+        icon_url: 'https://img.example/icon-two.png',
+        gallery_urls: [],
+      },
+      '2026-01-02T00:00:00Z',
+    );
+    await insertItem(
+      projectOne,
+      planOne,
+      'empty',
+      { layout: 'split', hero_url: '', icon_url: '  ' },
+      '2026-01-03T00:00:00Z',
+    );
+    await insertItem(
+      projectTwo,
+      planTwo,
+      'hero-only',
+      {
+        layout: 'classic',
+        hero_url: 'https://img.example/hero-b.png',
+        icon_url: '',
+        gallery_urls: ['https://img.example/gallery-b.png'],
+      },
+      '2026-01-01T00:00:00Z',
+    );
+
+    await applyMigrations(pool);
+
+    const itemColumns = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'sellable_item'`,
+    );
+    const itemColumnNames = itemColumns.rows.map((row) => row.column_name);
+    expect(itemColumnNames).toEqual(
+      expect.arrayContaining(['cover_url', 'video_url', 'gallery_urls']),
+    );
+    expect(itemColumnNames).not.toContain('presentation');
+
+    const items = await pool.query<{
+      slug: string;
+      cover_url: string | null;
+      video_url: string | null;
+      gallery_urls: string[];
+    }>(
+      `SELECT slug, cover_url, video_url, gallery_urls FROM sellable_item
+       WHERE creator_id = $1 ORDER BY slug`,
+      [creatorId],
+    );
+    expect(
+      items.rows.map((row) => ({
+        slug: row.slug,
+        cover: row.cover_url,
+        video: row.video_url,
+        gallery: row.gallery_urls,
+      })),
+    ).toEqual([
+      {
+        slug: 'empty',
+        cover: null,
+        video: null,
+        gallery: [],
+      },
+      {
+        slug: 'hero-and-icon',
+        cover: 'https://img.example/hero-one.png',
+        video: null,
+        gallery,
+      },
+      {
+        slug: 'hero-only',
+        cover: 'https://img.example/hero-b.png',
+        video: null,
+        gallery: ['https://img.example/gallery-b.png'],
+      },
+      {
+        slug: 'icon-only',
+        cover: 'https://img.example/icon-two.png',
+        video: null,
+        gallery: [],
+      },
+    ]);
+
+    const projects = await pool.query<{
+      id: string;
+      public_id: string;
+      theme: string;
+      accent: string;
+      mark_url: string | null;
+      cover_url: string | null;
+      intro_video_url: string | null;
+    }>(
+      `SELECT id, public_id, theme, accent, mark_url, cover_url,
+              intro_video_url
+       FROM project WHERE id = ANY($1::uuid[]) ORDER BY name`,
+      [[projectOne, projectTwo]],
+    );
+    expect(projects.rows).toHaveLength(2);
+    for (const row of projects.rows)
+      expect(row.public_id).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(projects.rows[0]!.public_id).not.toBe(projects.rows[1]!.public_id);
+    expect(
+      projects.rows.map((row) => ({
+        name: row.id === projectOne ? 'One' : 'Two',
+        theme: row.theme,
+        accent: row.accent,
+        mark: row.mark_url,
+        cover: row.cover_url,
+        intro: row.intro_video_url,
+      })),
+    ).toEqual([
+      {
+        name: 'One',
+        theme: 'slip',
+        accent: 'rust',
+        mark: null,
+        cover: 'https://img.example/icon-one.png',
+        intro: null,
+      },
+      {
+        name: 'Two',
+        theme: 'slip',
+        accent: 'rust',
+        mark: null,
+        cover: null,
+        intro: null,
+      },
+    ]);
+
+    const fresh = await pool.query<{
+      public_id: string;
+      theme: string;
+      accent: string;
+    }>(
+      `INSERT INTO project (creator_id, name)
+       VALUES ($1, 'Fresh') RETURNING public_id, theme, accent`,
+      [creatorId],
+    );
+    expect(fresh.rows[0]!.public_id).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(fresh.rows[0]!.public_id).not.toBe(projects.rows[0]!.public_id);
+    expect(fresh.rows[0]!.theme).toBe('slip');
+    expect(fresh.rows[0]!.accent).toBe('rust');
+
+    await expect(
+      pool.query(`UPDATE project SET theme = 'exhibit' WHERE id = $1`, [
+        projectOne,
+      ]),
+    ).rejects.toThrow();
+    await pool.query(
+      `UPDATE project SET theme = 'exhibit', accent = 'sky' WHERE id = $1`,
+      [projectOne],
+    );
+    await expect(
+      pool.query(`UPDATE project SET accent = 'rust' WHERE id = $1`, [
+        projectOne,
+      ]),
+    ).rejects.toThrow();
+    await expect(
+      pool.query(`UPDATE project SET theme = 'grid' WHERE id = $1`, [
+        projectOne,
+      ]),
+    ).rejects.toThrow();
+
+    const tooLong = `https://img.example/${'a'.repeat(2000)}`;
+    for (const column of ['mark_url', 'cover_url', 'intro_video_url'])
+      await expect(
+        pool.query(`UPDATE project SET ${column} = $2 WHERE id = $1`, [
+          projectOne,
+          tooLong,
+        ]),
+      ).rejects.toThrow();
+    const item = await pool.query<{ id: string }>(
+      `SELECT id FROM sellable_item WHERE slug = 'hero-only'`,
+    );
+    const itemId = item.rows[0]!.id;
+    for (const column of ['cover_url', 'video_url'])
+      await expect(
+        pool.query(`UPDATE sellable_item SET ${column} = $2 WHERE id = $1`, [
+          itemId,
+          tooLong,
+        ]),
+      ).rejects.toThrow();
+    await expect(
+      pool.query(
+        `UPDATE sellable_item SET gallery_urls = $2::jsonb WHERE id = $1`,
+        [itemId, JSON.stringify([tooLong])],
+      ),
+    ).rejects.toThrow();
+  });
 });

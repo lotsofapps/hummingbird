@@ -9,6 +9,12 @@ const time = '2026-12-18T08:00:00.000Z';
 const project: ProjectView = {
   id: '11111111-1111-4111-8111-111111111111',
   name: 'Default',
+  public_id: 'pub_project_1',
+  theme: 'slip',
+  accent: 'rust',
+  mark_url: null,
+  cover_url: null,
+  intro_video_url: null,
   status: 'live',
   config: {
     sandbox: {

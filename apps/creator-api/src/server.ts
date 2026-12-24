@@ -56,6 +56,7 @@ import {
   saveCreatorEndpointRequest,
   saveOfferOptionsRequest,
   saveProjectConfigRequest,
+  saveProjectMarketplaceRequest,
   saveProfileRequest,
   checkoutRequest,
   claimRedemption,
@@ -1343,6 +1344,32 @@ export function createServer({
           creatorId,
           request.params.id,
           mode,
+          parsed.data,
+        );
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/v1/projects/:id/marketplace',
+    async (request, reply) => {
+      const creatorId = await creatorIdFrom(
+        request.headers.authorization,
+        request.headers.cookie,
+      );
+      if (!creatorId) return unauthorized(reply, 'API token');
+      if (!uuidPattern.test(request.params.id))
+        return notFound(reply, 'project');
+      const parsed = saveProjectMarketplaceRequest.safeParse(request.body);
+      if (!parsed.success) return invalid(reply, parsed.error.issues);
+      if (!(await projectExists(creatorId, request.params.id)))
+        return notFound(reply, 'project');
+      try {
+        return await offersUseCases.saveProjectMarketplace(
+          creatorId,
+          request.params.id,
           parsed.data,
         );
       } catch (error) {
@@ -2679,6 +2706,21 @@ export function createServer({
       return sendError(reply, error);
     }
   });
+
+  app.get<{ Params: { publicId: string } }>(
+    '/v1/public/projects/:publicId',
+    async (request, reply) => {
+      try {
+        const project = await commerce.getPublicProject(
+          request.params.publicId,
+        );
+        if (!project) return notFound(reply, 'project');
+        return project;
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
 
   app.get<{ Params: { linkId: string } }>(
     '/v1/public/items/:linkId',

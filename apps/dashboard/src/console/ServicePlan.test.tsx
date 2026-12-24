@@ -15,6 +15,12 @@ function project(overrides: Partial<ProjectView> = {}): ProjectView {
   return {
     id: '11111111-1111-4111-8111-111111111111',
     name: 'Default',
+    public_id: 'pub_project_1',
+    theme: 'slip',
+    accent: 'rust',
+    mark_url: null,
+    cover_url: null,
+    intro_video_url: null,
     status: 'sandbox',
     config: { sandbox: config, live: config },
     on_sale: {

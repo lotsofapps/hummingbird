@@ -28,6 +28,12 @@ function project(id: string, name: string, status: ProjectStatus): ProjectView {
   return {
     id,
     name,
+    public_id: `pub_${id}`,
+    theme: 'slip',
+    accent: 'rust',
+    mark_url: null,
+    cover_url: null,
+    intro_video_url: null,
     status,
     config: { sandbox: config, live: config },
     on_sale:

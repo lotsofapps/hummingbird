@@ -7,6 +7,7 @@ import type {
   ClaimPreviewRecord,
   ClaimRedemptionResult,
   PublishedItem,
+  PublicProjectRecord,
   PurchaseSnapshot,
   CheckoutRecord,
   ConfirmationWork,
@@ -20,7 +21,10 @@ import type {
   TicketSpendResult,
 } from '@hummingbird/application/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
-import { presentationView } from '@hummingbird/contracts';
+import {
+  marketplaceAccentView,
+  marketplaceThemeView,
+} from '@hummingbird/contracts';
 import { offerWithinLiveServicesSql, planPaidSql } from './service-plan-sql.js';
 import {
   claimClientAttemptLimit,
@@ -259,6 +263,7 @@ type TicketItemRow = {
   price_minor: string;
   currency: string;
   quota: string;
+  operations: Record<string, number>;
   quota_unit: string;
   validity_seconds: string;
   display_metadata: TicketItemRecord['displayMetadata'];
@@ -535,6 +540,166 @@ function integrationLinkRecord(row: IntegrationLinkRow): IntegrationLinkRecord {
   };
 }
 
+type PublishedItemRow = {
+  sellable_item_id: string;
+  link_id: string;
+  creator_id: string;
+  project_id: string;
+  slug: string;
+  product_ref: string;
+  plan_version_id: string;
+  creator_connection_id: string;
+  endpoint_url: string;
+  price_minor: string;
+  currency: string;
+  quota: string;
+  quota_unit: string;
+  validity_seconds: string;
+  display_metadata: object;
+  operations: Record<string, number>;
+  cover_url: string | null;
+  video_url: string | null;
+  gallery_urls: unknown;
+  seller_name: string | null;
+  project_name: string;
+  project_public_id: string;
+  project_theme: unknown;
+  project_accent: unknown;
+  project_mark_url: string | null;
+  project_cover_url: string | null;
+  project_intro_video_url: string | null;
+  project_status: PublishedItem['projectStatus'];
+  project_config: unknown;
+  plan_paid: boolean;
+  plan_within_live_slots: boolean;
+  offer_stage: PublishedItem['offerStage'];
+  service_path: string | null;
+  service_endpoint_url: string | null;
+};
+
+const publishedItemSelect = `item.id AS sellable_item_id, item.link_id,
+  item.creator_id, item.project_id, item.slug, item.product_ref,
+  item.plan_version_id, item.creator_connection_id,
+  connection.endpoint_url, item.display_metadata,
+  item.cover_url, item.video_url, item.gallery_urls,
+  plan.price_minor, plan.currency, plan.quota,
+  plan.quota_unit, plan.validity_seconds,
+  plan.operation_costs AS operations,
+  creator.display_name AS seller_name,
+  project.name AS project_name,
+  project.public_id AS project_public_id,
+  project.theme AS project_theme,
+  project.accent AS project_accent,
+  project.mark_url AS project_mark_url,
+  project.cover_url AS project_cover_url,
+  project.intro_video_url AS project_intro_video_url,
+  project.status AS project_status,
+  project.config AS project_config,
+  ${planPaidSql('service_plan')} AS plan_paid,
+  ${offerWithinLiveServicesSql(
+    'item.service_id',
+    'item_service',
+    'project',
+    'service_plan',
+  )} AS plan_within_live_slots,
+  item.stage AS offer_stage,
+  item_service.normalized_path AS service_path,
+  endpoint.endpoint_url AS service_endpoint_url
+
+  FROM sellable_item AS item
+  JOIN project
+    ON project.creator_id = item.creator_id
+   AND project.id = item.project_id
+  LEFT JOIN creator_service_plan AS service_plan
+    ON service_plan.creator_id = item.creator_id
+  LEFT JOIN project_service AS item_service
+    ON item_service.creator_id = item.creator_id
+   AND item_service.project_id = item.project_id
+   AND item_service.id = item.service_id
+  LEFT JOIN LATERAL (
+    SELECT connection.endpoint_url
+    FROM creator_connection AS connection
+    WHERE connection.creator_id = item.creator_id
+      AND connection.project_id = item.project_id
+    ORDER BY connection.created_at DESC, connection.id DESC
+    LIMIT 1
+  ) AS endpoint ON true
+  JOIN creator
+    ON creator.id = item.creator_id
+  JOIN plan_version AS plan
+    ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
+  JOIN creator_connection AS connection
+    ON connection.creator_id = item.creator_id
+   AND connection.id = item.creator_connection_id`;
+
+function galleryUrlsView(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .slice(0, 6);
+}
+
+function publishedItemRecord(row: PublishedItemRow): PublishedItem {
+  const metadata = row.display_metadata as Record<string, unknown>;
+  const projectConfig = normalizeProjectConfig(row.project_config);
+  const projectMode =
+    row.project_status === 'live' ? ('live' as const) : ('sandbox' as const);
+  const active = projectConfig[projectMode];
+  const theme = marketplaceThemeView(row.project_theme);
+  const accent = marketplaceAccentView(theme, row.project_accent);
+  return {
+    snapshot: {
+      sellableItemId: row.sellable_item_id,
+      creatorId: row.creator_id,
+      projectId: row.project_id,
+      slug: row.slug,
+      productRef: row.product_ref,
+      planVersionId: row.plan_version_id,
+      creatorConnectionId: row.creator_connection_id,
+      endpointUrl: row.endpoint_url,
+      priceMinor: Number(row.price_minor),
+      currency: row.currency,
+      quota: Number(row.quota),
+      quotaUnit: row.quota_unit,
+      validitySeconds: Number(row.validity_seconds),
+      metadata,
+      checkoutUrl: projectConfig.live.checkout_url,
+      mode: projectMode,
+      paymentPath: active.payment_paths[0] ?? null,
+      handoffUrl: projectConfig.live.checkout_url,
+      handoffParams: active.params,
+      serviceUrl: active.service_url,
+    },
+    linkId: row.link_id,
+    sellerName: row.seller_name ?? row.project_name,
+    operations: row.operations,
+    coverUrl: row.cover_url,
+    videoUrl: row.video_url,
+    galleryUrls: galleryUrlsView(row.gallery_urls),
+    project: {
+      public_id: row.project_public_id,
+      name: row.project_name,
+      status: row.project_status,
+      theme,
+      accent,
+      mark_url: row.project_mark_url,
+      cover_url: row.project_cover_url,
+      intro_video_url: row.project_intro_video_url,
+    },
+    projectStatus: row.project_status,
+    projectConfig,
+    plan: {
+      paid: row.plan_paid,
+      within_live_slots: row.plan_within_live_slots,
+    },
+    offerStage: row.offer_stage,
+    offerServiceUrl: resolveServiceUrl(
+      row.service_endpoint_url,
+      row.service_path,
+    ),
+  };
+}
+
 export class PostgresCommerceStore implements CommerceStore {
   constructor(private readonly pool: Pool) {}
 
@@ -552,129 +717,67 @@ export class PostgresCommerceStore implements CommerceStore {
   }
 
   async findPublishedItem(linkId: string): Promise<PublishedItem | null> {
-    const result = await this.pool.query<{
-      sellable_item_id: string;
-      creator_id: string;
-      project_id: string;
-      slug: string;
-      product_ref: string;
-      plan_version_id: string;
-      creator_connection_id: string;
-      endpoint_url: string;
-      price_minor: string;
-      currency: string;
-      quota: string;
-      quota_unit: string;
-      validity_seconds: string;
-      display_metadata: object;
-      presentation: unknown;
-      seller_name: string | null;
-      project_name: string;
-      operations: Record<string, number>;
-      project_status: PublishedItem['projectStatus'];
-      project_config: unknown;
-      plan_paid: boolean;
-      plan_within_live_slots: boolean;
-      offer_stage: PublishedItem['offerStage'];
-      service_path: string | null;
-      service_endpoint_url: string | null;
-    }>(
-      `SELECT item.id AS sellable_item_id, item.creator_id, item.project_id,
-              item.slug,
-              item.product_ref, item.plan_version_id,
-              item.creator_connection_id,
-              connection.endpoint_url, item.display_metadata,
-              item.presentation,
-              plan.price_minor, plan.currency, plan.quota,
-              plan.quota_unit, plan.validity_seconds,
-              plan.operation_costs AS operations,
-              creator.display_name AS seller_name,
-              project.name AS project_name,
-              project.status AS project_status,
-              project.config AS project_config,
-              ${planPaidSql('service_plan')} AS plan_paid,
-              ${offerWithinLiveServicesSql(
-                'item.service_id',
-                'item_service',
-                'project',
-                'service_plan',
-              )} AS plan_within_live_slots,
-              item.stage AS offer_stage,
-              item_service.normalized_path AS service_path,
-              endpoint.endpoint_url AS service_endpoint_url
-       FROM sellable_item AS item
-       JOIN project
-         ON project.creator_id = item.creator_id
-        AND project.id = item.project_id
-       LEFT JOIN creator_service_plan AS service_plan
-         ON service_plan.creator_id = item.creator_id
-       LEFT JOIN project_service AS item_service
-         ON item_service.creator_id = item.creator_id
-        AND item_service.project_id = item.project_id
-        AND item_service.id = item.service_id
-       LEFT JOIN LATERAL (
-         SELECT connection.endpoint_url
-         FROM creator_connection AS connection
-         WHERE connection.creator_id = item.creator_id
-           AND connection.project_id = item.project_id
-         ORDER BY connection.created_at DESC, connection.id DESC
-         LIMIT 1
-       ) AS endpoint ON true
-       JOIN creator
-         ON creator.id = item.creator_id
-       JOIN plan_version AS plan
-         ON plan.creator_id = item.creator_id AND plan.id = item.plan_version_id
-       JOIN creator_connection AS connection
-         ON connection.creator_id = item.creator_id AND connection.id = item.creator_connection_id
+    const result = await this.pool.query<PublishedItemRow>(
+      `SELECT ${publishedItemSelect}
        WHERE item.link_id = $1`,
       [linkId],
     );
     const row = result.rows[0];
-    if (!row) return null;
-    const metadata = row.display_metadata as Record<string, unknown>;
-    const projectConfig = normalizeProjectConfig(row.project_config);
-    const projectMode =
-      row.project_status === 'live' ? ('live' as const) : ('sandbox' as const);
-    const active = projectConfig[projectMode];
-    const published: PublishedItem = {
-      snapshot: {
-        sellableItemId: row.sellable_item_id,
-        creatorId: row.creator_id,
-        projectId: row.project_id,
-        slug: row.slug,
-        productRef: row.product_ref,
-        planVersionId: row.plan_version_id,
-        creatorConnectionId: row.creator_connection_id,
-        endpointUrl: row.endpoint_url,
-        priceMinor: Number(row.price_minor),
-        currency: row.currency,
-        quota: Number(row.quota),
-        quotaUnit: row.quota_unit,
-        validitySeconds: Number(row.validity_seconds),
-        metadata,
-        checkoutUrl: projectConfig.live.checkout_url,
-        mode: projectMode,
-        paymentPath: active.payment_paths[0] ?? null,
-        handoffUrl: projectConfig.live.checkout_url,
-        handoffParams: active.params,
-        serviceUrl: active.service_url,
+    return row ? publishedItemRecord(row) : null;
+  }
+
+  async findPublicProject(
+    publicId: string,
+  ): Promise<PublicProjectRecord | null> {
+    const projectResult = await this.pool.query<{
+      id: string;
+      creator_id: string;
+      name: string;
+      public_id: string;
+      status: PublishedItem['projectStatus'];
+      theme: unknown;
+      accent: unknown;
+      mark_url: string | null;
+      cover_url: string | null;
+      intro_video_url: string | null;
+      seller_name: string;
+    }>(
+      `SELECT project.id, project.creator_id, project.name,
+              project.public_id, project.status,
+              project.theme, project.accent, project.mark_url,
+              project.cover_url, project.intro_video_url,
+              COALESCE(creator.display_name, project.name) AS seller_name
+       FROM project
+       JOIN creator ON creator.id = project.creator_id
+       WHERE project.public_id = $1 AND project.status = 'live'`,
+      [publicId],
+    );
+    const project = projectResult.rows[0];
+    if (!project) return null;
+    const offerResult = await this.pool.query<PublishedItemRow>(
+      `SELECT ${publishedItemSelect}
+       WHERE item.creator_id = $1
+         AND item.project_id = $2
+         AND item.stage = 'published'
+       ORDER BY item.created_at, item.id`,
+      [project.creator_id, project.id],
+    );
+    const theme = marketplaceThemeView(project.theme);
+    const accent = marketplaceAccentView(theme, project.accent);
+    return {
+      project: {
+        public_id: project.public_id,
+        name: project.name,
+        status: project.status,
+        theme,
+        accent,
+        mark_url: project.mark_url,
+        cover_url: project.cover_url,
+        intro_video_url: project.intro_video_url,
       },
-      sellerName: row.seller_name ?? row.project_name,
-      operations: row.operations,
-      presentation: presentationView(row.presentation),
-      projectStatus: row.project_status,
-      projectConfig,
-      plan: {
-        paid: row.plan_paid,
-        within_live_slots: row.plan_within_live_slots,
-      },
-      offerStage: row.offer_stage,
-      offerServiceUrl: resolveServiceUrl(
-        row.service_endpoint_url,
-        row.service_path,
-      ),
+      sellerName: project.seller_name,
+      offers: offerResult.rows.map(publishedItemRecord),
     };
-    return published;
   }
 
   async beginCheckout(input: {

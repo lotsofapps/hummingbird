@@ -1,0 +1,456 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  PublicItem,
+  PublicProject,
+  PublicProjectOffer,
+} from '@hummingbird/contracts';
+import {
+  isValidEmail,
+  renderBuyPage,
+  renderProjectNotAvailablePage,
+  renderProjectPage,
+  renderRemovedOfferPage,
+  renderUnknownOfferPage,
+} from './storefront.js';
+
+function offer(
+  overrides: Partial<PublicProjectOffer> = {},
+): PublicProjectOffer {
+  return {
+    link_id: 'offerLink1234',
+    slug: 'pro',
+    name: 'Northline Pro',
+    cover_url: 'https://img.example/cover.svg',
+    price_minor: 2000,
+    currency: 'USD',
+    quota: 500,
+    quota_unit: 'credits',
+    validity_seconds: 2_592_000,
+    purchasable: true,
+    ...overrides,
+  };
+}
+
+function project(overrides: Partial<PublicProject> = {}): PublicProject {
+  return {
+    public_id: 'pubProject01',
+    name: 'Northline Maps',
+    seller_name: 'Northline',
+    theme: 'slip',
+    accent: 'rust',
+    mark_url: 'https://img.example/mark.svg',
+    cover_url: 'https://img.example/banner.svg',
+    intro_video_url: null,
+    offers: [offer()],
+    ...overrides,
+  };
+}
+
+function item(overrides: Partial<PublicItem> = {}): PublicItem {
+  return {
+    slug: 'pro',
+    name: 'Northline Pro',
+    description: 'Turn sketches into maps.',
+    image_url: '',
+    cover_url: 'https://img.example/offer.svg',
+    video_url: 'https://media.example/demo.mp4',
+    gallery_urls: [
+      'https://img.example/g1.svg',
+      'https://img.example/g2.svg',
+      'https://img.example/g3.svg',
+      'https://img.example/g4.svg',
+      'https://img.example/g5.svg',
+      'https://img.example/g6.svg',
+    ],
+    price_minor: 2000,
+    currency: 'USD',
+    quota: 500,
+    quota_unit: 'credits',
+    validity_seconds: 2_592_000,
+    endpoint_url: 'https://api.northline.example/maps',
+    seller_name: 'Northline',
+    operations: {},
+    available: true,
+    unavailable_reason: null,
+    purchasable: true,
+    offer_state: 'published',
+    project: {
+      public_id: 'pubProject01',
+      name: 'Northline Maps',
+      status: 'live',
+      theme: 'slip',
+      accent: 'rust',
+      mark_url: 'https://img.example/mark.svg',
+      cover_url: 'https://img.example/banner.svg',
+      intro_video_url: 'https://media.example/intro.mp4',
+    },
+    ...overrides,
+  };
+}
+
+function imageUrls(html: string, container: string): string[] {
+  const start = html.indexOf(`class="${container}"`);
+  if (start < 0) return [];
+  const end = html.indexOf('</div>', start);
+  const part = html.slice(start, end);
+  return [...part.matchAll(/<img src="([^"]+)"/g)].map(
+    (match) => match[1] ?? '',
+  );
+}
+
+function count(html: string, needle: string): number {
+  return html.split(needle).length - 1;
+}
+
+describe('marketplace project page', () => {
+  it('renders Slip with its cover, offers, paused row, and no Exhibit media', () => {
+    const html = renderProjectPage(
+      project({
+        intro_video_url: 'https://media.example/intro.mp4',
+        offers: [
+          offer(),
+          offer({
+            link_id: 'pausedLink12',
+            slug: 'pass',
+            name: 'Starter Pass',
+            purchasable: false,
+          }),
+        ],
+      }),
+    );
+    expect(html).toContain('<body class="t-slip acc-rust">');
+    expect(html).toContain('Northline Maps — Northline');
+    expect(html).toContain('src="https://img.example/mark.svg"');
+    expect(html).toContain(
+      'class="cover" src="https://img.example/banner.svg"',
+    );
+    expect(html).toContain('2 offers');
+    expect(html).toContain('class="row off"');
+    expect(html).toContain('<span class="tag">Unavailable</span>');
+    expect(html).toContain('<div class="meta">Paused</div>');
+    expect(html).toContain('href="/buy/offerLink1234"');
+    expect(html).not.toContain('href="/buy/pausedLink12"');
+    expect(html).not.toContain('<video');
+    expect(html).toContain('Sold by Northline');
+    expect(html).toContain('href="/recover"');
+  });
+
+  it('renders an empty Slip project in the empty state', () => {
+    const html = renderProjectPage(project({ offers: [] }));
+    expect(html).toContain('0 offers');
+    expect(html).toContain('No offers yet. Check back soon.');
+    expect(html).not.toContain('class="olist"');
+  });
+
+  it('renders Exhibit hero, intro video, cards and paused card', () => {
+    const html = renderProjectPage(
+      project({
+        theme: 'exhibit',
+        accent: 'sky',
+        intro_video_url: 'https://media.example/intro.webm',
+        offers: [
+          offer(),
+          offer({
+            link_id: 'pausedLink12',
+            name: 'Starter Pass',
+            purchasable: false,
+            cover_url: null,
+          }),
+        ],
+      }),
+    );
+    expect(html).toContain('<body class="t-exhibit acc-sky">');
+    expect(html).toContain('class="bg" src="https://img.example/banner.svg"');
+    expect(html).toContain('class="vblock videoblock"');
+    expect(html).toContain('poster="https://img.example/banner.svg"');
+    expect(html).toContain('src="https://media.example/intro.webm"');
+    expect(html).toContain('<p class="vcap">Intro video</p>');
+    expect(html).toContain('class="card"');
+    expect(html).toContain('class="card off"');
+    expect(html).toContain('<span class="badge">Unavailable</span>');
+    expect(html).toContain('2 offers');
+  });
+
+  it('hides an intro video link that is not a direct video file', () => {
+    const html = renderProjectPage(
+      project({
+        theme: 'exhibit',
+        accent: 'lime',
+        intro_video_url: 'https://video.example/watch?v=1',
+        offers: [],
+      }),
+    );
+    expect(html).not.toContain('class="vblock videoblock"');
+    expect(html).not.toContain('Intro video');
+    expect(html).toContain('No offers yet. Check back soon.');
+  });
+
+  it('renders Index banner, thumbs, paused row, and hidden thumb class', () => {
+    const html = renderProjectPage(
+      project({
+        theme: 'index',
+        accent: 'green',
+        offers: [
+          offer(),
+          offer({
+            link_id: 'pausedLink12',
+            name: 'Starter Pass',
+            purchasable: false,
+            cover_url: 'https://img.example/thumb.svg',
+          }),
+          offer({
+            link_id: 'noThumbLink1',
+            name: 'No Thumb',
+            cover_url: null,
+          }),
+        ],
+      }),
+    );
+    expect(html).toContain('<body class="t-index acc-green">');
+    expect(html).toContain(
+      'class="banner" src="https://img.example/banner.svg"',
+    );
+    expect(html).toContain('class="thumb" src="https://img.example/thumb.svg"');
+    expect(html).toContain('class="row nothumb" href="/buy/noThumbLink1"');
+    expect(html).toContain('class="row off"');
+    expect(html).not.toContain('row off nothumb');
+    expect(html).toContain('row nothumb');
+    expect(html).toContain('3 offers');
+    expect(html).toContain('Paused');
+  });
+
+  it('filters invalid media URLs and falls back on unknown theme or accent', () => {
+    const html = renderProjectPage({
+      ...project(),
+      theme: 'unknown-theme' as PublicProject['theme'],
+      accent: 'nope' as PublicProject['accent'],
+      mark_url: 'http://insecure.example/mark.svg',
+      cover_url: 'not-a-url',
+      intro_video_url: 'javascript:alert(1)',
+      offers: [
+        offer({
+          cover_url: 'https://img.example/' + 'a'.repeat(2100),
+          name: '<b>Names & stuff</b>',
+        }),
+      ],
+    });
+    expect(html).toContain('<body class="t-slip acc-rust">');
+    expect(html).not.toContain('mark.svg');
+    expect(html).not.toContain('insecure.example');
+    expect(html).not.toContain('not-a-url');
+    expect(html).not.toContain('<video');
+    expect(html).toContain('&lt;b&gt;Names &amp; stuff&lt;/b&gt;');
+  });
+
+  it('escapes text in titles, names, seller lines and search data', () => {
+    const html = renderProjectPage(
+      project({
+        name: '<script>alert("x")</script>',
+        seller_name: 'A & B "Co"',
+        offers: [offer({ name: 'Offer <3>' })],
+      }),
+    );
+    expect(html).not.toContain('<script>alert');
+    expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
+    expect(html).toContain('A &amp; B &quot;Co&quot;');
+    expect(html).toContain('Offer &lt;3&gt;');
+  });
+});
+
+describe('marketplace buy page', () => {
+  const key = '11111111-1111-4111-8111-111111111111';
+
+  it('renders Slip cover, gallery of four, buy form and price', () => {
+    const html = renderBuyPage(item(), 'offerLink1234', {
+      idempotencyKey: key,
+    });
+    expect(html).toContain('<body class="t-slip acc-rust">');
+    expect(html).toContain('href="/p/pubProject01"');
+    expect(html).toContain('class="cover" src="https://img.example/offer.svg"');
+    expect(html).toContain('Sold by Northline');
+    expect(html).toContain('<h1 class="buy-title">Northline Pro</h1>');
+    expect(html).toContain('<p class="desc">Turn sketches into maps.</p>');
+    expect(imageUrls(html, 'gallery')).toEqual([
+      'https://img.example/g1.svg',
+      'https://img.example/g2.svg',
+      'https://img.example/g3.svg',
+      'https://img.example/g4.svg',
+    ]);
+    expect(html).toContain(
+      'class="buyform" action="/buy/offerLink1234" method="post" novalidate data-buy-form',
+    );
+    expect(html).toContain('name="idempotency_key" value="' + key + '"');
+    expect(html).toContain('Email · for recovery only');
+    expect(html).toContain(
+      'No account needed. By buying, you agree to the seller’s terms.',
+    );
+    expect(html).not.toContain('<video');
+    expect(html).not.toContain('<footer');
+  });
+
+  it('renders Exhibit hero, video with cover poster, gallery of six, and no form when paused', () => {
+    const html = renderBuyPage(
+      item({
+        purchasable: false,
+        project: { ...item().project, theme: 'exhibit', accent: 'amber' },
+      }),
+      'offerLink1234',
+      { idempotencyKey: key },
+    );
+    expect(html).toContain('<body class="t-exhibit acc-amber">');
+    expect(html).toContain('class="bg" src="https://img.example/offer.svg"');
+    expect(html).toContain('class="vframe"');
+    expect(html).toContain('poster="https://img.example/offer.svg"');
+    expect(html).toContain('src="https://media.example/demo.mp4"');
+    expect(html).toContain('<p class="vcap">Demo</p>');
+    expect(imageUrls(html, 'gal')).toHaveLength(6);
+    expect(html).toContain('class="paused"');
+    expect(html).toContain('<b>Not available right now</b>');
+    expect(html).toContain(
+      'This offer is paused by the seller. Check back later or ask Northline.',
+    );
+    expect(html).toContain(
+      '<button class="btn" type="button" disabled>Not available</button>',
+    );
+    expect(html).not.toContain('<form class="buyform"');
+    expect(html).not.toContain('class="email"');
+    expect(html).toContain('<video');
+    expect(html).not.toContain('<footer');
+  });
+
+  it('renders Index buy page gallery of four without video', () => {
+    const html = renderBuyPage(
+      item({
+        project: { ...item().project, theme: 'index', accent: 'plum' },
+      }),
+      'offerLink1234',
+      { idempotencyKey: key },
+    );
+    expect(html).toContain('<body class="t-index acc-plum">');
+    expect(html).toContain('class="cover" src="https://img.example/offer.svg"');
+    expect(imageUrls(html, 'gal')).toHaveLength(4);
+    expect(html).not.toContain('<video');
+    expect(html).toContain('data-buy-form');
+  });
+
+  it('shows the email error with the saved value and error accessibility attributes', () => {
+    const html = renderBuyPage(item(), 'offerLink1234', {
+      idempotencyKey: key,
+      email: 'bad@example',
+      emailError: true,
+    });
+    expect(html).toContain('value="bad@example"');
+    expect(html).toContain(
+      'aria-invalid="true" aria-describedby="email-error"',
+    );
+    expect(html).toContain(
+      '<p class="errmsg" id="email-error">Check that email address.</p>',
+    );
+    expect(html).toContain('input[aria-invalid="true"]');
+  });
+
+  it('shows a checkout notice and escapes it', () => {
+    const html = renderBuyPage(item(), 'offerLink1234', {
+      idempotencyKey: key,
+      notice: 'Payment <refused> & "closed"',
+    });
+    expect(html).toContain(
+      '<div class="paused"><b>Checkout did not start</b>Payment &lt;refused&gt; &amp; &quot;closed&quot;</div>',
+    );
+  });
+
+  it('omits empty descriptions and unsafe media, keeping a valid gallery order', () => {
+    const html = renderBuyPage(
+      item({
+        description: '   ',
+        cover_url: 'http://insecure.example/offer.svg',
+        gallery_urls: [
+          'http://insecure.example/one.svg',
+          'https://img.example/second.svg',
+          'javascript:alert(1)',
+          'https://img.example/fourth.svg',
+        ],
+        video_url: 'https://media.example/demo.avi',
+      }),
+      'offer/with space',
+      { idempotencyKey: key },
+    );
+    expect(html).not.toContain('class="desc"');
+    expect(html).not.toContain('insecure.example');
+    expect(html).not.toContain('javascript:');
+    expect(html).not.toContain('demo.avi');
+    expect(imageUrls(html, 'gallery')).toEqual([
+      'https://img.example/second.svg',
+      'https://img.example/fourth.svg',
+    ]);
+    expect(html).toContain('action="/buy/offer%2Fwith%20space"');
+  });
+
+  it('renders the removed offer page from a removed item', () => {
+    const html = renderBuyPage(
+      item({ offer_state: 'removed' }),
+      'offerLink1234',
+      { idempotencyKey: key },
+    );
+    expect(html).toContain('This offer is no longer sold.');
+    expect(html).toContain('href="/p/pubProject01"');
+    expect(html).not.toContain('data-buy-form');
+  });
+});
+
+describe('marketplace state pages and helpers', () => {
+  it('renders project not available with and without a seller', () => {
+    const known = renderProjectNotAvailablePage('Northline');
+    expect(known).toContain('This page is not available.');
+    expect(known).toContain('Check the link you were given.');
+    expect(known).toContain('Sold by Northline');
+    expect(known).not.toContain('img.example');
+
+    const unknown = renderProjectNotAvailablePage();
+    expect(unknown).toContain('This page is not available.');
+    expect(unknown).not.toContain('Sold by');
+    expect(unknown).toContain('href="/recover"');
+  });
+
+  it('renders removed offer states in each theme and the unknown offer', () => {
+    for (const [theme, accent] of [
+      ['slip', 'rust'],
+      ['exhibit', 'amber'],
+      ['index', 'cobalt'],
+    ] as const) {
+      const html = renderRemovedOfferPage(
+        item({ project: { ...item().project, theme, accent } }),
+      );
+      expect(html).toContain(`<body class="t-${theme} acc-${accent}">`);
+      expect(html).toContain('This offer is no longer sold.');
+      expect(html).toContain('Other offers are on the project page.');
+      expect(html).toContain('href="/p/pubProject01"');
+      expect(html).toContain('See Northline Maps');
+    }
+    const unknown = renderUnknownOfferPage();
+    expect(unknown).toContain('This offer is no longer sold.');
+    expect(unknown).not.toContain('data-buy-form');
+  });
+
+  it('validates recovery email values', () => {
+    expect(isValidEmail('buyer@example.com')).toBe(true);
+    expect(isValidEmail('')).toBe(false);
+    expect(isValidEmail('no-at.example.com')).toBe(false);
+    expect(isValidEmail('a@b')).toBe(false);
+    expect(isValidEmail('a b@example.com')).toBe(false);
+    expect(isValidEmail(`${'a'.repeat(315)}@b.com`)).toBe(false);
+  });
+
+  it('counts offers with singular and plural labels', () => {
+    expect(renderProjectPage(project({ offers: [offer()] }))).toContain(
+      '1 offer',
+    );
+    expect(renderProjectPage(project({ offers: [] }))).toContain('0 offers');
+    expect(
+      count(
+        renderProjectPage(project({ offers: [offer(), offer()] })),
+        'offers',
+      ),
+    ).toBeGreaterThan(0);
+  });
+});

@@ -1,20 +1,17 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { ItemPresentation, PublicItem } from '@hummingbird/contracts';
+import type { PublicItem } from '@hummingbird/contracts';
 import { BuyerOffer } from '@hummingbird/buyer-ui';
 
-function publicItem(presentation?: ItemPresentation): PublicItem {
-  const item: PublicItem = {
+function publicItem(overrides: Partial<PublicItem> = {}): PublicItem {
+  return {
     slug: 'item-one',
     name: 'Starter',
     description: 'A starter item',
     image_url: 'https://img.example/metadata.png',
-    presentation: presentation ?? {
-      layout: 'classic',
-      icon_url: null,
-      hero_url: null,
-      gallery_urls: [],
-    },
+    cover_url: null,
+    video_url: null,
+    gallery_urls: [],
     price_minor: 500,
     currency: 'USD',
     quota: 100,
@@ -26,87 +23,54 @@ function publicItem(presentation?: ItemPresentation): PublicItem {
     available: true,
     unavailable_reason: null,
     purchasable: true,
+    offer_state: 'published',
+    project: {
+      public_id: 'pub-1',
+      name: 'Willow',
+      status: 'live',
+      theme: 'slip',
+      accent: 'rust',
+      mark_url: null,
+      cover_url: null,
+      intro_video_url: null,
+    },
+    ...overrides,
   };
-  if (presentation === undefined) {
-    delete (item as Partial<PublicItem>).presentation;
-  }
-  return item;
 }
 
-describe('buyer presentation', () => {
-  it('an item with no presentation renders classic', () => {
+describe('buyer offer', () => {
+  it('renders the offer content from the public item', () => {
     const html = renderToStaticMarkup(<BuyerOffer item={publicItem()} />);
-    expect(html).toContain('data-presentation-layout="classic"');
-    expect(html).toContain('buyer-offer is-classic');
+    expect(html).toContain('data-buyer-page');
+    expect(html).toContain('buyer-offer t-slip acc-rust');
     expect(html).toContain('Starter');
+    expect(html).toContain('Willow Labs');
   });
 
-  it('each layout renders its section', () => {
-    const classic = renderToStaticMarkup(
+  it('renders video and gallery media when links are set', () => {
+    const html = renderToStaticMarkup(
       <BuyerOffer
         item={publicItem({
-          layout: 'classic',
-          icon_url: 'https://img.example/icon.png',
-          hero_url: 'https://img.example/hero.png',
+          cover_url: 'https://img.example/cover.png',
+          video_url: 'https://img.example/demo.mp4',
           gallery_urls: ['https://img.example/one.png'],
         })}
       />,
     );
-    expect(classic).toContain('data-presentation-layout="classic"');
-    expect(classic).toContain('class="buyer-hero"');
-    expect(classic).toContain('src="https://img.example/hero.png"');
-    expect(classic).toContain('class="buyer-icon"');
-    expect(classic).toContain('data-presentation-gallery');
+    expect(html).toContain('src="https://img.example/cover.png"');
+    expect(html).toContain('src="https://img.example/demo.mp4"');
+    expect(html).toContain('data-offer-gallery');
+    expect(html).toContain('src="https://img.example/one.png"');
+  });
 
-    const split = renderToStaticMarkup(
-      <BuyerOffer
-        item={publicItem({
-          layout: 'split',
-          icon_url: null,
-          hero_url: 'https://img.example/hero.png',
-          gallery_urls: ['https://img.example/one.png'],
-        })}
-      />,
-    );
-    expect(split).toContain('data-presentation-layout="split"');
-    expect(split).toContain('buyer-layout is-split');
-    expect(split).toContain('class="buyer-media"');
-    expect(split).toContain('data-presentation-gallery');
-
-    const poster = renderToStaticMarkup(
-      <BuyerOffer
-        item={publicItem({
-          layout: 'poster',
-          icon_url: null,
-          hero_url: 'https://img.example/hero.png',
-          gallery_urls: [],
-        })}
-      />,
-    );
-    expect(poster).toContain('data-presentation-layout="poster"');
-    expect(poster).toContain('class="buyer-poster-hero"');
-    expect(poster).toContain('src="https://img.example/hero.png"');
+  it('falls back to the item image for the cover', () => {
+    const html = renderToStaticMarkup(<BuyerOffer item={publicItem()} />);
+    expect(html).toContain('src="https://img.example/metadata.png"');
   });
 
   it('does not render the sample request block', () => {
-    for (const layout of ['classic', 'split', 'poster'] as const) {
-      const html = renderToStaticMarkup(
-        <BuyerOffer
-          item={publicItem({
-            layout,
-            icon_url: null,
-            hero_url: null,
-            gallery_urls: [],
-          })}
-        />,
-      );
-      expect(html).not.toContain('buyer-sample');
-      expect(html).not.toContain('SAMPLE REQUEST');
-    }
-  });
-
-  it('falls back to the item image for the hero', () => {
     const html = renderToStaticMarkup(<BuyerOffer item={publicItem()} />);
-    expect(html).toContain('src="https://img.example/metadata.png"');
+    expect(html).not.toContain('buyer-sample');
+    expect(html).not.toContain('SAMPLE REQUEST');
   });
 });

@@ -52,6 +52,20 @@ const saleBase = {
   plan: { paid: true, within_live_slots: true },
   offerStage: 'published' as const,
   offerServiceUrl: null,
+  linkId: 'linkid123456',
+  coverUrl: null,
+  videoUrl: null,
+  galleryUrls: [],
+  project: {
+    public_id: 'pub_project_1',
+    name: 'Default',
+    status: 'live' as const,
+    theme: 'slip' as const,
+    accent: 'rust' as const,
+    mark_url: null,
+    cover_url: null,
+    intro_video_url: null,
+  },
 };
 
 const cachedMetadata = {
@@ -78,6 +92,7 @@ function fixture(
       projectConfig: fixtureConfig,
       snapshot: { ...snapshot, metadata: cachedMetadata },
     })),
+    findPublicProject: vi.fn(async () => null),
     findCheckout: vi.fn(async () => record),
     beginCheckout: vi.fn(async (input) => {
       if (record) return record;
@@ -1174,12 +1189,20 @@ describe('commerce use cases', () => {
       name: 'Starter',
       description: 'A starter plan',
       image_url: 'https://img.example/starter.png',
-      presentation: {
-        layout: 'classic',
-        icon_url: null,
-        hero_url: null,
-        gallery_urls: [],
+      cover_url: null,
+      video_url: null,
+      gallery_urls: [],
+      project: {
+        public_id: 'pub_project_1',
+        name: 'Default',
+        status: 'live',
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
       },
+      offer_state: 'published',
       price_minor: 500,
       currency: 'USD',
       quota: 100,
@@ -1204,6 +1227,154 @@ describe('commerce use cases', () => {
       serviceUrl: null,
     });
     expect(f.reserve).not.toHaveBeenCalled();
+  });
+
+  it('serves a live project page with its theme and only published offers', async () => {
+    const f = fixture({ checkoutUrl: 'https://creator.example/checkout' });
+    const publishedOffer = {
+      ...saleBase,
+      projectConfig,
+      snapshot: { ...snapshot, metadata: cachedMetadata },
+    };
+    const secondOffer = {
+      ...saleBase,
+      snapshot: {
+        ...snapshot,
+        slug: 'second',
+        productRef: 'product-2',
+        metadata: { ...cachedMetadata, name: 'Second' },
+      },
+      coverUrl: 'https://media.example/second.png',
+    };
+    const archivedOffer = {
+      ...publishedOffer,
+      offerStage: 'archived' as const,
+    };
+    vi.mocked(f.store.findPublicProject).mockResolvedValueOnce({
+      sellerName: 'Willow Labs',
+      project: {
+        public_id: 'pub_project_1',
+        name: 'Default',
+        status: 'live',
+        theme: 'index',
+        accent: 'plum',
+        mark_url: 'https://media.example/mark.png',
+        cover_url: 'https://media.example/cover.png',
+        intro_video_url: 'https://media.example/intro.mp4',
+      },
+      offers: [publishedOffer, archivedOffer, secondOffer],
+    });
+    await expect(f.useCases.getPublicProject('pub_project_1')).resolves.toEqual(
+      {
+        public_id: 'pub_project_1',
+        name: 'Default',
+        seller_name: 'Willow Labs',
+        theme: 'index',
+        accent: 'plum',
+        mark_url: 'https://media.example/mark.png',
+        cover_url: 'https://media.example/cover.png',
+        intro_video_url: 'https://media.example/intro.mp4',
+        offers: [
+          {
+            link_id: 'linkid123456',
+            slug: 'starter',
+            name: 'Starter',
+            cover_url: null,
+            price_minor: 500,
+            currency: 'USD',
+            quota: 100,
+            quota_unit: 'credits',
+            validity_seconds: 86400,
+            purchasable: true,
+          },
+          {
+            link_id: 'linkid123456',
+            slug: 'second',
+            name: 'Second',
+            cover_url: 'https://media.example/second.png',
+            price_minor: 500,
+            currency: 'USD',
+            quota: 100,
+            quota_unit: 'credits',
+            validity_seconds: 86400,
+            purchasable: true,
+          },
+        ],
+      },
+    );
+    expect(f.checkAvailability).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats an unavailable or direct-sale offer on a project page as not purchasable', async () => {
+    const f = fixture();
+    f.checkAvailability.mockResolvedValueOnce({
+      available: false,
+      reason: 'maintenance',
+    });
+    vi.mocked(f.store.findPublicProject).mockResolvedValueOnce({
+      project: {
+        public_id: 'pub_project_1',
+        name: 'Default',
+        status: 'live',
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
+      offers: [
+        {
+          ...saleBase,
+          projectConfig,
+          snapshot: { ...snapshot, metadata: cachedMetadata },
+        },
+        {
+          ...saleBase,
+          projectConfig: {
+            ...projectConfig,
+            live: { ...projectConfig.live, payment_paths: ['direct_sale'] },
+          },
+          snapshot: {
+            ...snapshot,
+            slug: 'direct',
+            metadata: { ...cachedMetadata, name: 'Direct' },
+          },
+        },
+      ],
+    });
+    const project = await f.useCases.getPublicProject('pub_project_1');
+    expect(project?.seller_name).toBe('the seller');
+    expect(project?.offers).toEqual([
+      expect.objectContaining({
+        slug: 'starter',
+        purchasable: false,
+      }),
+      expect.objectContaining({
+        slug: 'direct',
+        purchasable: false,
+      }),
+    ]);
+  });
+
+  it('hides a project page that is not live or missing', async () => {
+    const f = fixture();
+    await expect(f.useCases.getPublicProject('missing')).resolves.toBeNull();
+    vi.mocked(f.store.findPublicProject).mockResolvedValueOnce({
+      project: {
+        public_id: 'pub_project_1',
+        name: 'Default',
+        status: 'sandbox',
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
+      offers: [],
+    });
+    await expect(
+      f.useCases.getPublicProject('pub_project_1'),
+    ).resolves.toBeNull();
   });
 
   it('shows the reason the creator returned when availability is false', async () => {

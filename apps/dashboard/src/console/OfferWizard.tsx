@@ -156,6 +156,9 @@ export function OfferWizard({
       const shared = {
         slug,
         service_id: service.id,
+        cover_url: null,
+        video_url: null,
+        gallery_urls: [],
         ...(productRef.trim() ? { product_ref: productRef.trim() } : {}),
         display_metadata: {
           ...(displayName.trim() ? { name: displayName.trim() } : {}),

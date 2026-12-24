@@ -8,8 +8,9 @@ import type {
   CreatePlanVersionRequest,
   CouponView,
   ItemDetailView,
-  ItemPresentation,
   ItemView,
+  MarketplaceAccent,
+  MarketplaceTheme,
   ModeConfigView,
   OfferStage,
   OfferOptionsView,
@@ -18,6 +19,7 @@ import type {
   PlanDetailView,
   PlanView,
   ProjectConfigView,
+  ProjectMarketplaceView,
   ProjectMode,
   ProjectServiceView,
   ProjectStatus,
@@ -26,6 +28,7 @@ import type {
   RenamePlanRequest,
   SaveOfferOptionsRequest,
   SaveProjectConfigRequest,
+  SaveProjectMarketplaceRequest,
   UpdateCouponRequest,
   UpdateItemRequest,
 } from '@hummingbird/contracts';
@@ -34,6 +37,12 @@ import {
   normalizeServicePath,
   resolveServiceUrl,
 } from '@hummingbird/domain';
+import {
+  isAccentForTheme,
+  isMarketplaceHttpsUrl,
+  marketplaceAccentView,
+  marketplaceThemeView,
+} from '@hummingbird/contracts';
 import { CommerceError } from '@hummingbird/domain/errors';
 import { normalizeVerifiedEmail } from './session.js';
 
@@ -76,8 +85,14 @@ export type PlanAccessRecord = {
 export type ProjectRecord = {
   id: string;
   name: string;
+  publicId: string;
   status: ProjectStatus;
   config: ProjectConfigView;
+  theme: MarketplaceTheme;
+  accent: MarketplaceAccent;
+  markUrl: string | null;
+  coverUrl: string | null;
+  introVideoUrl: string | null;
   plan?: PlanAccessRecord;
   endpointCount: number;
   planCount: number;
@@ -116,7 +131,9 @@ export type ItemRecord = {
   withinLiveSlots: boolean;
   creatorConnectionId: string | null;
   displayMetadata: ItemView['display_metadata'];
-  presentation: ItemPresentation;
+  coverUrl: string | null;
+  videoUrl: string | null;
+  galleryUrls: string[];
   stage: OfferStage;
   publishedAt: Date | null;
   createdAt: Date;
@@ -149,6 +166,101 @@ export type ProjectServiceRecord = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+function assertArchivedItemAllowsUpdate(
+  stage: OfferStage | undefined,
+  changes: Omit<UpdateItemRequest, 'project_id'>,
+): void {
+  if (stage !== 'archived') return;
+  const otherChanges = Object.keys(changes).filter(
+    (key) =>
+      key !== 'service_id' &&
+      changes[key as keyof typeof changes] !== undefined,
+  );
+  if (otherChanges.length > 0 || changes.service_id === undefined)
+    throw new CommerceError('conflict', 'The offer is archived.');
+}
+
+function itemChangesFromRequest(
+  rawChanges: Omit<UpdateItemRequest, 'project_id'>,
+  existingSlug: string | undefined,
+): ItemChanges {
+  const nextSlug = rawChanges.slug ?? existingSlug ?? '';
+  const changes: ItemChanges = { ...rawChanges };
+  if (rawChanges.product_ref !== undefined)
+    changes.product_ref = rawChanges.product_ref.trim() || nextSlug;
+  if (rawChanges.cover_url !== undefined)
+    changes.cover_url = marketplaceUrlValue(rawChanges.cover_url);
+  if (rawChanges.video_url !== undefined)
+    changes.video_url = marketplaceUrlValue(rawChanges.video_url);
+  if (rawChanges.gallery_urls !== undefined)
+    changes.gallery_urls = marketplaceGalleryValue(rawChanges.gallery_urls);
+  return changes;
+}
+
+function previewItemView(
+  item: ItemRecord,
+  version: PlanRecord,
+  project: ProjectRecord | null,
+): PublicItem {
+  const onSale = project
+    ? onSaleFor(project, { stage: item.stage }, item.withinLiveSlots)
+    : { on_sale: true as const };
+  const purchasable =
+    onSale.on_sale &&
+    project?.config.live.payment_paths.includes('provider_checkout');
+  return {
+    slug: item.slug,
+    name: offerName(item.displayMetadata, item.slug),
+    description: item.displayMetadata.description,
+    image_url: item.displayMetadata.image_url,
+    cover_url: item.coverUrl,
+    video_url: item.videoUrl,
+    gallery_urls: item.galleryUrls,
+    price_minor: version.priceMinor,
+    currency: version.currency,
+    quota: version.quota,
+    quota_unit: version.quotaUnit,
+    validity_seconds: version.validitySeconds,
+    endpoint_url: item.endpointUrl,
+    seller_name: project?.name ?? 'the seller',
+    operations: version.operations,
+    available: true,
+    unavailable_reason: null,
+    purchasable: purchasable === true,
+    on_sale: onSale,
+    offer_state: 'published',
+    project: previewProjectMeta(project),
+  };
+}
+
+function previewProjectMeta(
+  project: ProjectRecord | null,
+): PublicItem['project'] {
+  if (!project) {
+    const theme = marketplaceThemeView(null);
+    return {
+      public_id: '',
+      name: 'the seller',
+      status: 'live',
+      theme,
+      accent: marketplaceAccentView(theme, null),
+      mark_url: null,
+      cover_url: null,
+      intro_video_url: null,
+    };
+  }
+  return {
+    public_id: project.publicId,
+    name: project.name,
+    status: project.status,
+    theme: project.theme,
+    accent: project.accent,
+    mark_url: project.markUrl,
+    cover_url: project.coverUrl,
+    intro_video_url: project.introVideoUrl,
+  };
+}
 
 /**
  * The platform template only seeds a project. The project owns the lists once
@@ -242,6 +354,13 @@ export type OfferStore = {
     projectId: string;
     mode: ProjectMode;
     config: ModeConfigView;
+    now: Date;
+    audit: OfferAudit;
+  }): Promise<ProjectRecord>;
+  saveProjectMarketplace(input: {
+    creatorId: string;
+    projectId: string;
+    marketplace: ProjectMarketplaceView;
     now: Date;
     audit: OfferAudit;
   }): Promise<ProjectRecord>;
@@ -491,8 +610,14 @@ function projectView(project: ProjectRecord): ProjectView {
   return {
     id: project.id,
     name: project.name,
+    public_id: project.publicId,
     status: project.status,
     config: project.config,
+    theme: project.theme,
+    accent: project.accent,
+    mark_url: project.markUrl,
+    cover_url: project.coverUrl,
+    intro_video_url: project.introVideoUrl,
     on_sale: onSaleFor(project),
     endpoint_count: project.endpointCount,
     plan_count: project.planCount,
@@ -543,7 +668,9 @@ function itemView(
     service_url: item.serviceUrl,
     creator_connection_id: item.creatorConnectionId,
     display_metadata: item.displayMetadata,
-    presentation: item.presentation,
+    cover_url: item.coverUrl,
+    video_url: item.videoUrl,
+    gallery_urls: item.galleryUrls,
     stage: item.stage,
     on_sale: onSale,
     published_at: item.publishedAt?.toISOString() ?? null,
@@ -647,6 +774,26 @@ function planInput(request: {
     validitySeconds: request.validity_seconds,
     operations: request.operations,
   };
+}
+
+function marketplaceUrlValue(value: string | null): string | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 2000 || !isMarketplaceHttpsUrl(trimmed))
+    throw new CommerceError('invalid_request', 'Enter an HTTPS URL.');
+  return trimmed;
+}
+
+function marketplaceGalleryValue(values: readonly (string | null)[]): string[] {
+  if (values.length > 6)
+    throw new CommerceError(
+      'invalid_request',
+      'Gallery image URLs can include at most 6 items.',
+    );
+  return values
+    .map((value) => marketplaceUrlValue(value))
+    .filter((value): value is string => value !== null);
 }
 
 function validateCoupon(request: CreateCouponRequest): void {
@@ -819,6 +966,44 @@ export function createOfferUseCases({
           'project_config_saved',
           {},
           { mode, config },
+          at,
+        ),
+      });
+      return projectView(project);
+    },
+
+    async saveProjectMarketplace(
+      creatorId: string,
+      projectId: string,
+      request: SaveProjectMarketplaceRequest,
+    ): Promise<ProjectView> {
+      await requireEditableProject(creatorId, projectId);
+      if (!isAccentForTheme(request.theme, request.accent))
+        throw new CommerceError(
+          'invalid_request',
+          'Accent is not available for this theme.',
+        );
+      const marketplace: ProjectMarketplaceView = {
+        theme: request.theme,
+        accent: request.accent,
+        mark_url: marketplaceUrlValue(request.mark_url),
+        cover_url: marketplaceUrlValue(request.cover_url),
+        intro_video_url: marketplaceUrlValue(request.intro_video_url),
+      };
+      const at = now();
+      const project = await store.saveProjectMarketplace({
+        creatorId,
+        projectId,
+        marketplace,
+        now: at,
+        audit: audit(
+          'creator_service',
+          creatorId,
+          'project',
+          projectId,
+          'project_marketplace_saved',
+          {},
+          { ...marketplace },
           at,
         ),
       });
@@ -1324,6 +1509,9 @@ export function createOfferUseCases({
         projectId,
         item: {
           ...request,
+          cover_url: marketplaceUrlValue(request.cover_url ?? null),
+          video_url: marketplaceUrlValue(request.video_url ?? null),
+          gallery_urls: marketplaceGalleryValue(request.gallery_urls ?? []),
           product_ref: trimmedOr(request.product_ref, request.slug),
         },
         linkId: newLinkId(),
@@ -1361,6 +1549,9 @@ export function createOfferUseCases({
         plan: planInput(request.plan),
         item: {
           ...request.item,
+          cover_url: marketplaceUrlValue(request.item.cover_url ?? null),
+          video_url: marketplaceUrlValue(request.item.video_url ?? null),
+          gallery_urls: marketplaceGalleryValue(request.item.gallery_urls),
           product_ref: trimmedOr(request.item.product_ref, request.item.slug),
         },
         linkId: newLinkId(),
@@ -1407,25 +1598,9 @@ export function createOfferUseCases({
       await requireEditableProject(creatorId, projectId);
       const existing = await store.findItem(creatorId, projectId, itemId);
       const { project_id: _projectId, ...rawChanges } = request;
-      if (existing?.stage === 'archived') {
-        const otherChanges = Object.keys(rawChanges).filter(
-          (key) =>
-            key !== 'service_id' &&
-            rawChanges[key as keyof typeof rawChanges] !== undefined,
-        );
-        if (otherChanges.length > 0 || rawChanges.service_id === undefined)
-          throw new CommerceError('conflict', 'The offer is archived.');
-      }
+      assertArchivedItemAllowsUpdate(existing?.stage, rawChanges);
       const at = now();
-      const nextSlug = rawChanges.slug ?? existing?.slug ?? '';
-      const changes: ItemChanges = {
-        ...rawChanges,
-        ...(rawChanges.product_ref !== undefined
-          ? {
-              product_ref: rawChanges.product_ref.trim() || nextSlug,
-            }
-          : {}),
-      };
+      const changes = itemChangesFromRequest(rawChanges, existing?.slug);
       const updated = await store.updateItem({
         creatorId,
         projectId,
@@ -1611,31 +1786,7 @@ export function createOfferUseCases({
       if (!version)
         throw new CommerceError('not_found', 'plan version not found');
       const project = await store.findProject(creatorId, projectId);
-      const onSale = project
-        ? onSaleFor(project, { stage: item.stage }, item.withinLiveSlots)
-        : { on_sale: true as const };
-      return {
-        slug: item.slug,
-        name: offerName(item.displayMetadata, item.slug),
-        description: item.displayMetadata.description,
-        image_url: item.displayMetadata.image_url,
-        presentation: item.presentation,
-        price_minor: version.priceMinor,
-        currency: version.currency,
-        quota: version.quota,
-        quota_unit: version.quotaUnit,
-        validity_seconds: version.validitySeconds,
-        endpoint_url: item.endpointUrl,
-        seller_name: project?.name ?? 'the seller',
-        operations: version.operations,
-        available: true,
-        unavailable_reason: null,
-        purchasable:
-          onSale.on_sale &&
-          (project?.config.live.payment_paths.includes('provider_checkout') ??
-            false),
-        on_sale: onSale,
-      };
+      return previewItemView(item, version, project);
     },
     async listCoupons(creatorId: string): Promise<CouponView[]> {
       return (await store.listCoupons?.(creatorId)) ?? [];

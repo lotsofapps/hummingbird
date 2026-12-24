@@ -36,6 +36,7 @@ import type {
   ProjectView,
   SaveOfferOptionsRequest,
   SaveProjectConfigRequest,
+  SaveProjectMarketplaceRequest,
   ServicePlanChangeRequest,
   ServicePlanCheckoutRequest,
   ServicePlanCheckoutView,
@@ -131,6 +132,12 @@ export const api = {
     request<ProjectView>(
       'PUT',
       `/v1/projects/${encodeURIComponent(id)}/config/${mode}`,
+      input,
+    ),
+  saveProjectMarketplace: (id: string, input: SaveProjectMarketplaceRequest) =>
+    request<ProjectView>(
+      'PUT',
+      `/v1/projects/${encodeURIComponent(id)}/marketplace`,
       input,
     ),
   archiveProject: (id: string) =>
