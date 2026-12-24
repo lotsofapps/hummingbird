@@ -2,9 +2,9 @@
 # Marketplace design system — buyer-facing storefront
 
 - Status: locked 2026-12-24. Owner ianluo approved 2026-12-24 via item 427: direction A "One shop, one theme"; one unlisted link-only project page per project (spec N13/N6 re-open); random public id link; themes Slip (default), Exhibit, Index; native inline `<video>` from a direct mp4/webm URL, Exhibit only, hidden if broken; old offer layout picker and icon/hero/gallery fields replaced by theme + cover/video/gallery link slots.
-- Look artifacts: `home-slip.html`, `buy-slip.html`, `home-exhibit.html`, `buy-exhibit.html`, `home-index.html`, `buy-index.html`, `themes.css`, `edit.html` (creator sketch), `states.html`, `evidence/*.png` (1280 and 390). This document wins when a mockup disagrees.
-- This document covers the buyer-facing project page, offer list, offer buy page in all three themes, and the creator-side rules that feed them. Console visual style: N/A — `edit.html` is a functional sketch; the built editor follows the console visual system.
-- Last reviewed: 2026-12-24 · independent review round run before lock; findings fixed and evidence re-shot.
+- Look artifacts: `home-slip.html`, `buy-slip.html`, `home-exhibit.html`, `buy-exhibit.html`, `home-index.html`, `buy-index.html`, `themes.css`, `edit.html` (creator fields sketch; console look applies when built), `states.html`, `evidence/*.png` (1280 and 390). This document wins when a mockup disagrees.
+- This document covers the buyer-facing project page, offer list, offer buy page in all three themes, and the creator-side rules that feed them. The creator surfaces are console pages under the dashboard and follow the console design system (`design/design-system.md`); `edit.html` is a fields-and-behaviour sketch only.
+- Last reviewed: 2026-12-24 · independent review round run before lock; findings fixed and evidence re-shot. Revised 2026-12-24 after owner questions (e5697): Marketplace settings is a Setup → Project topic (`/setup/project/marketplace`); offer media is in the Offers → <offer> → Edit sheet; both are console pages and share the console design.
 
 ## Scope
 
@@ -164,7 +164,7 @@
 
 ## Creator edit side rules
 
-- Entry: Setup → Projects → <project> → Marketplace. Two surfaces: project settings page and each offer's `Media` section inside the offer editor (replaces old Layout picker, Icon URL, Hero URL, Gallery URLs fields).
+- Entry: the console (dashboard), one project per account. Two surfaces: (1) Setup → Project → Marketplace — a new topic row `Marketplace` on the Setup → Project index (alongside Name, Payment, Offer options, Archive); route `/setup/project/marketplace`; trail `← Back · Setup / Project / Marketplace`; title `Marketplace` in the band; then paper rows in `.sect` (mono label key column `.k`, value column `.v`). (2) Offers → <offer> → Edit — the existing `Offer / Edit` sheet; its media block (Layout picker, Icon URL, Hero URL, Gallery URLs) is replaced by the offer media fields. Buyer themes never style console pages.
 - Project settings fields, in order: (1) Project link: read-only URL `https://hmb.sh/p/<random-id>`, Copy, Open; fixed after first publish; only live projects serve it. (2) Theme: three radio cards Slip (default), Exhibit, Index with preview image, one-line description, and a mono line listing the slots that theme shows; Save + Cancel appear only when a value changed; status line `Unsaved changes` / `Saved`. (3) Project media: Mark image link, Cover image link, Intro video link (marked `Not shown in this theme` when theme ≠ Exhibit). (4) helper copy with crop ratios per theme and error example.
 - Offer media fields, in order: read-only line `Page theme: <theme> · Set in Setup → Project → Marketplace`; Cover image link; Video link (marked Exhibit only); Gallery image links up to 6 rows with Add/Remove buttons (theme shows 4 or 6). Save is all-or-nothing; Cancel restores last saved values; `Unsaved changes` / `Saved` visible.
 - Slot values persist across theme switches; hidden slots are kept and never deleted on save.
@@ -174,8 +174,8 @@
 - Live offers listed; a paused offer stays listed, marked unavailable, with its buy page closed. Order = Offers list order; no reorder in this feature. Sandbox/archived projects have no buyer page.
 - Empty states: settings still show link + theme cards; project with no live offers shows the buyer empty state; an offer with no media shows no media slots filled (allowed).
 - Errors: invalid theme/save failure keeps entered values and shows the console's save-error pattern; no partial save.
-- Theme radio cards are a native `<input type="radio">` inside a `<label>` with phrasing content only (`span`, `img`); each input has an `aria-label` (Slip, Exhibit, Index); the card shows a 2px `#1f5eff` outline with 2px offset on `:focus-within`/`:focus-visible`; the selected card has a cobalt border, dot and 1px ring.
-- Console visual style: follows the console design when built — N/A here.
+- Theme radio cards are a native `<input type="radio">` inside a `<label>` with phrasing content only (`span`, `img`); each input has an `aria-label` (Slip, Exhibit, Index); the card shows a visible focus ring on `:focus-within`/`:focus-visible` using the console focus token (fields sketch `edit.html`: 2px `#1f5eff` outline, 2px offset); the selected card has a selected border, dot and ring from console tokens (sketch: cobalt border, dot, 1px ring).
+- Console visual style: both creator surfaces follow the console design system (`design/design-system.md`: rail, band, trail, paper rows, console buttons and sheets); no new visual style is designed for them. The three buyer themes dress buyer pages only.
 
 ## Migration and spec record
 
@@ -189,7 +189,7 @@
 - Long-string stress (unbroken titles, names, meta labels and URLs injected into every text slot) at 320 and 390: `scrollWidth == clientWidth`, zero elements past the viewport, on all six buyer pages.
 - Sticky check at 1280×400: Exhibit and Index buy boxes compute `position: sticky; top: 24px; max-height: 352px; overflow-y: auto` (box height 352, content 435/406 scrolls inside); at 390 wide both are `static; max-height: none; overflow: visible`.
 - Native video check: home-exhibit and buy-exhibit each have one `<video class="vplayer" controls playsinline preload="metadata" poster="<cover>">`, zero `.vplay` mock buttons; captions `Intro video` and `Demo`.
-- Edit focus check: focusing the Exhibit radio gives the card `outline: solid 2px rgb(31,94,255); outline-offset: 2px`; labels contain zero block (`div`/`p`) children; inputs have `aria-label` Slip, Exhibit, Index.
+- Edit sketch focus check: focusing the Exhibit radio gives the card `outline: solid 2px rgb(31,94,255); outline-offset: 2px`; labels contain zero block (`div`/`p`) children; inputs have `aria-label` Slip, Exhibit, Index.
 - Error state check (Slip): input border and 1px ring `rgb(181,52,22)`, message same colour, 12.5px 500. Input borders and placeholders: Slip ink `rgb(23,19,13)` / muted `rgb(106,98,84)` opacity 1; Exhibit muted `rgb(156,149,135)` on `rgb(30,33,37)`; Index muted `rgb(91,102,98)` on `rgb(247,249,248)`; all three forms have `novalidate`.
 - Screenshots reviewed by eye after fixes: `evidence/home-{slip,exhibit,index}-{1280,390}.png`, `evidence/buy-{slip,exhibit,index}-{1280,390}.png`, `evidence/{directions,edit,states}-1280.png` (states 1280×2877, edit 1280×2894, directions 1280×1905).
 - Contrast numbers in §Accessibility computed from the token hex values with the WCAG relative-luminance formula (node script).

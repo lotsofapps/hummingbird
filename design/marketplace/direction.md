@@ -4,7 +4,7 @@ Item: **#427** · Date: 2026-12-24 · Status: **owner-approved 2026-12-24; locke
 Requester: ann (repo `lotsofapps/hummingbird`, project `IanLuo/hummingbird`)
 Owner decisions: all five recommendations accepted 2026-12-24 (see §9). Mockups: `home-slip.html`, `buy-slip.html`, `home-exhibit.html`, `buy-exhibit.html`, `home-index.html`, `buy-index.html` · `themes.css` · `edit.html` · `states.html` · `directions.html` · screenshots in `evidence/`.
 
-This is a fresh, buyer-facing design. No existing Hummingbird page, console kit, or older design was used as a visual reference. Product facts (offer fields, credit/validity wording, email note, link ids, existing old offer media fields) come from the current product and spec only.
+This is a fresh, buyer-facing design. No existing Hummingbird page, console kit, or older design was used as a visual reference for the buyer pages; the creator side (§6) is console pages and follows the console design system. Product facts (offer fields, credit/validity wording, email note, link ids, existing old offer media fields) come from the current product and spec only.
 
 ---
 
@@ -167,12 +167,12 @@ Other behaviour rules:
 
 ## 6. Creator edit side (functional rules)
 
-Rendered in `edit.html` (functional sketch; visual style follows the console when built — no existing Hummingbird styling is referenced here).
+Rendered in `edit.html` — a fields-and-behaviour sketch only (plain styling). When built, both surfaces are console pages under the dashboard and follow the console design system (`design/design-system.md`): rail, band, trail, paper rows, console buttons and sheets. The three buyer themes dress buyer pages only; they never style console pages, and no Hummingbird console styling is copied into the buyer mockups.
 
-Placement: **Setup → Projects → <project> → Marketplace**. Two screens:
+Placement: the console has one project per account. Project settings are the **Setup → Project** index (topics Name, Payment, Offer options, Archive; each topic is its own page at `/setup/project/<topic>` with trail `← Back · Setup / Project / <Topic>`). Two surfaces:
 
-1. **Marketplace settings** (project level): Project link (read-only URL + Copy + Open) · Theme (three preview cards as radios; Save/Cancel appear when changed; a live note of which slots the chosen theme shows) · Project media rows: Mark image link, Cover image link, Intro video link (marked “Not shown in this theme” when hidden) · inline error example and helper copy.
-2. **Offer editor → Media** (per offer, replaces the old Layout picker + icon/hero/gallery fields): Cover image link, Video link, Gallery image links (list rows, Add, Remove; max 6 stored, theme shows 4 or 6) · read-only context line `Page theme: <name> · Set in Setup → Project → Marketplace`.
+1. **Setup → Project → Marketplace** (new topic row on the index; page `/setup/project/marketplace`): Project link (read-only URL + Copy + Open) · Theme (three preview cards as radios; Save/Cancel appear when changed; a live note of which slots the chosen theme shows) · Project media rows: Mark image link, Cover image link, Intro video link (marked “Not shown in this theme” when hidden) · inline error example and helper copy.
+2. **Offers → <offer> → Edit sheet → Media** (inside the existing `Offer / Edit` sheet, replacing the Layout picker, Icon URL, Hero URL and Gallery URLs fields): Cover image link, Video link, Gallery image links (list rows, Add, Remove; max 6 stored, theme shows 4 or 6) · read-only context line `Page theme: <name> · Set in Setup → Project → Marketplace`.
 
 Rules:
 - Only `https://` URLs. Inline error `Enter an HTTPS URL.` on blur or Save, field marked red, `aria-invalid`, links to the message. Empty is valid (slot hidden).
@@ -198,7 +198,7 @@ Rules:
 ## 8. Verification evidence
 
 - Rendered in headless Chrome (Google Fonts loaded) at 1280, 390 and 320; 2000 checked for long lines. All pages report `scrollWidth == clientWidth` at 320, 390, 1280 and 2000. Long-string stress at 320 and 390 (unbroken titles, names, meta, URLs in every text slot) also reports `scrollWidth == clientWidth` with no element past the viewport.
-- Sticky buy box checked at 1280×400: `max-height: 352px`, `overflow-y: auto`, content scrolls inside; static at 390. Edit radios show a 2px cobalt focus outline on the card. Native video elements have controls and the cover as poster; no custom play button.
+- Sticky buy box checked at 1280×400: `max-height: 352px`, `overflow-y: auto`, content scrolls inside; static at 390. Edit sketch radios show a 2px cobalt focus outline on the card (console focus token when built). Native video elements have controls and the cover as poster; no custom play button.
 - Independent review round run 2026-12-24 before lock; findings fixed (video mockup, mark slot, paused state, edit focus/copy, missing-media rules, padding, tap targets, long strings, sticky height) and all evidence re-shot after the fixes.
 - Screenshots: `evidence/{home,buy}-{slip,exhibit,index}-{1280,390}.png`, plus `evidence/{directions,edit,states}-1280.png`.
 - Contrast values in §4.3 computed from the token hex values with the WCAG relative-luminance formula; error accent contrast in `design-system.md`.
