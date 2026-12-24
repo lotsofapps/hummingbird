@@ -1271,7 +1271,10 @@ it costs no instance hours — which keeps the fleet to five services in a
 750-hour workspace — and it is the one artifact here whose bytes a release did
 not smoke. The images (including the buyer image) are built once by Nix and
 deployed by digest; the static site is built by Render on every deploy, from the
-same lockfile. `pnpm check` builds the same app on every push, so a broken build
+same lockfile. The dashboard bundle imports `@hummingbird/buyer-ui/storefront`,
+which resolves to buyer-ui's built `dist`, so the dashboard build needs
+buyer-ui built first (after contracts); the dashboard's own `build` script runs
+that prerequisite. `pnpm check` builds the same app on every push, so a broken build
 never reaches Render, but the bytes are not the ones a release produced.
 Recording the exception is the point: the alternative is a fourth image
 instance, which the free plan cannot run.

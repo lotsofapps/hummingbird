@@ -410,6 +410,7 @@ describe('stack contract', () => {
       /- type: rewrite\n\s+source: \/\*\n\s+destination: \/index\.html/,
     );
     expect(dashboard).toContain('pnpm --filter @hummingbird/contracts build');
+    expect(dashboard).toContain('pnpm --filter @hummingbird/buyer-ui build');
     // engine-strict refuses a Node outside the range every package asks for,
     // so the version is pinned instead of left to the platform default.
     expect(dashboard).toMatch(/- key: NODE_VERSION\n\s+value: '24'/);
