@@ -1,4 +1,4 @@
-<!-- design:locked:STAMP 2026-12-24 -->
+<!-- design:locked:deeb850 2026-12-24 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -555,5 +555,5 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
 - Re-locked again on 2026-12-24 so the sign-in world-map motion is continuous: an 8 s
   loop, trace passes starting 4 s apart with a slight overlap, exchange dots started evenly
   staggered with no wait before returning (owner decision 2026-12-24)
-  (`<!-- design:locked:STAMP 2026-12-24 -->`).
+  (`<!-- design:locked:deeb850 2026-12-24 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.
