@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buyer-side states — empty, unavailable, paused, missing media, form error</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="themes.css">
+<style>
+  body { margin: 0; background: #e9e6df; font: 14px/1.5 "Inter", system-ui, sans-serif; color: #17130d; }
+  .board { max-width: 1180px; margin: 0 auto; padding: 28px 24px 72px; }
+  .board > h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -.015em; }
+  .board > p.intro { margin: 0 0 24px; color: #5b5548; max-width: 76ch; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+  .demo { background: #fffdf8; border: 1px solid #cfc8ba; border-radius: 10px; overflow: hidden; }
+  .demo.wide { grid-column: 1 / -1; }
+  .demo .cap { padding: 12px 16px; border-bottom: 1px solid #e2dccf; background: #f7f4ec; }
+  .demo .cap b { display: block; font-size: 13.5px; }
+  .demo .cap span { font-size: 12.5px; color: #5b5548; }
+  .demo .frame { padding: 0; }
+  .t-slip { font-size: 14px; }
+  .t-slip .wrap { max-width: none; }
+  .t-slip.mini .cover { max-height: 130px; }
+  .t-slip.mini h1.title { font-size: 30px; margin-top: 16px; }
+  .t-slip.mini .row .name { font-size: 21px; }
+  .t-slip.mini .row .price { font-size: 20px; }
+  .t-slip.mini .price-lg { font-size: 36px; }
+  .t-slip.mini h1.buy-title { font-size: 30px; }
+  .t-slip .row.off { grid-template-columns: minmax(0, 1fr) auto; display: grid; gap: 4px 24px; padding: 18px 0; border-bottom: 1px solid var(--rule-soft); }
+  .t-slip .row.off .price { color: var(--muted); }
+  .t-slip.mini .row.off .name { font-size: 21px; }
+  .t-slip.mini .row.off .price { font-size: 20px; }
+  .t-slip .paused b { color: var(--ink); }
+  .t-slip .btn.off-btn { margin-top: 14px; }
+  .t-slip .blocked { padding: 44px 0 8px; }
+  .t-slip .blocked h1 { font-family: var(--display); font-weight: 500; font-size: 34px; line-height: 1.08; margin: 0 0 10px; }
+  .t-slip .blocked p { margin: 0; color: var(--ink2); font-size: 15px; max-width: 42ch; }
+  .t-slip .blocked a { display: inline-block; margin-top: 18px; }
+  .t-slip .errmsg { margin: 6px 0 0; font-size: 12.5px; color: var(--error); font-weight: 500; }
+  .t-slip.mini .slipbox { padding: 16px 16px 18px; }
+  .t-slip.mini .btn { height: 44px; margin-top: 12px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } .demo.wide { grid-column: auto; } }
+  .small-note { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>Buyer-side states</h1>
+  <p class="intro">Drawn in theme Slip for layout; Exhibit and Index show the same states and words in their own layout. Every state uses the same slots as the normal page: no new layout, no dialogs. Buyers never see a broken image icon or an error code.</p>
+
+  <div class="grid">
+
+    <!-- 1. Empty storefront -->
+    <div class="demo">
+      <div class="cap"><b>Empty project page</b><span>Live project with no live offers yet.</span></div>
+      <div class="frame t-slip mini">
+        <div class="wrap">
+          <div class="top">
+            <div class="top-r"><img class="mark" src="media/mark-northline.svg" alt=""><span class="bname">Northline</span></div>
+            <span class="count">0 offers</span>
+          </div>
+          <div class="home">
+            <img class="cover" src="media/cover-northline.svg" alt="">
+            <h1 class="title">Northline Maps</h1>
+            <div class="listhead"><span>Offers</span><span>0 offers</span></div>
+            <p class="empty">No offers yet. Check back soon.</p>
+          </div>
+          <div class="foot"><span>Sold by Northline</span><a href="#">Recover purchase</a></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Project not available -->
+    <div class="demo">
+      <div class="cap"><b>Project not available</b><span>Sandbox or archived project, or a link that never existed. Same page for all three.</span></div>
+      <div class="frame t-slip mini">
+        <div class="wrap">
+          <div class="top">
+            <div class="top-r"><span class="bname">Northline</span></div>
+          </div>
+          <div class="blocked">
+            <h1>This page is not available.</h1>
+            <p>The seller may have closed it, or the link is wrong. Check the link you were given.</p>
+          </div>
+          <div class="foot" style="margin-top:40px"><span>Sold by Northline</span><a href="#">Recover purchase</a></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Unavailable offer in list -->
+    <div class="demo">
+      <div class="cap"><b>Unavailable offer in the list</b><span>Offer is live in the list but paused. Row is not a link; price is muted; a quiet tag says why. Other offers stay buyable.</span></div>
+      <div class="frame t-slip mini">
+        <div class="wrap">
+          <div class="home">
+            <div class="listhead"><span>Offers</span><span>4 offers</span></div>
+            <div class="olist">
+              <a class="row" href="#">
+                <div><div class="name">Northline Pro</div><div class="sub">500 credits · valid 30 days</div></div>
+                <div><div class="price">$20.00</div><div class="meta">One payment</div></div>
+              </a>
+              <div class="row off">
+                <div><div class="name">Starter Pass</div><div class="sub">100 credits · valid 30 days</div><span class="tag">Unavailable</span></div>
+                <div><div class="price">$5.00</div><div class="meta">Paused</div></div>
+              </div>
+              <a class="row" href="#">
+                <div><div class="name">Team Pack</div><div class="sub">2,000 credits · valid 90 days</div></div>
+                <div><div class="price">$60.00</div><div class="meta">One payment</div></div>
+              </a>
+              <a class="row" href="#">
+                <div><div class="name">Studio Pack</div><div class="sub">250 credits · valid 30 days</div></div>
+                <div><div class="price">$12.00</div><div class="meta">One payment</div></div>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Paused offer buy page -->
+    <div class="demo">
+      <div class="cap"><b>Paused offer buy page</b><span>Reached from an old or shared link. Cover, description, gallery and price stay; the buy form is replaced by one notice and a disabled button.</span></div>
+      <div class="frame t-slip mini">
+        <div class="wrap">
+          <div class="buy-top">
+            <a class="back" href="#">← Northline Maps</a>
+            <a class="side" href="#">Recover purchase</a>
+          </div>
+          <div class="buy">
+            <img class="cover" src="media/offer-starter.svg" alt="">
+            <p class="seller">Sold by Northline</p>
+            <h1 class="buy-title">Starter Pass</h1>
+            <p class="desc">A small starter pack for trying the tools. 100 credits to test maps and notes before you commit.</p>
+            <div class="gallery">
+              <img src="media/gallery-1.svg" alt="">
+              <img src="media/gallery-2.svg" alt="">
+              <img src="media/gallery-3.svg" alt="">
+              <img src="media/gallery-4.svg" alt="">
+            </div>
+            <div class="slipbox">
+              <div class="slip-row">
+                <span class="plabel">Price</span>
+                <span class="price-lg">$5.00</span>
+              </div>
+              <p class="slip-meta">100 credits · valid 30 days from claim</p>
+              <div class="paused"><b>Not available right now</b>This offer is paused by the seller. Check back later or ask Northline.</div>
+              <button class="btn off-btn" disabled>Not available</button>
+              <p class="fine">No account needed. By buying, you agree to the seller's terms.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Missing / broken media -->
+    <div class="demo wide">
+      <div class="cap"><b>Missing or broken media</b><span>The link is empty or fails to load. The slot is removed and the page closes up; nothing is replaced by a placeholder.</span></div>
+      <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr)); gap:0">
+        <div class="frame t-slip mini" style="border-right:1px solid #e2dccf">
+          <div class="wrap">
+            <div class="top">
+              <div class="top-r"><span class="bname">Northline</span></div>
+              <span class="count">2 offers</span>
+            </div>
+            <div class="home">
+              <h1 class="title" style="margin-top:26px">Northline Maps</h1>
+              <div class="listhead"><span>Offers</span><span>2 offers</span></div>
+              <a class="row" href="#">
+                <div><div class="name">Northline Pro</div><div class="sub">500 credits · valid 30 days</div></div>
+                <div><div class="price">$20.00</div><div class="meta">One payment</div></div>
+              </a>
+              <a class="row" href="#">
+                <div><div class="name">Starter Pass</div><div class="sub">100 credits · valid 30 days</div></div>
+                <div><div class="price">$5.00</div><div class="meta">One payment</div></div>
+              </a>
+            </div>
+          </div>
+        </div>
+        <div class="frame t-slip mini">
+          <div class="wrap">
+            <div class="buy-top">
+              <a class="back" href="#">← Northline Maps</a>
+              <a class="side" href="#">Recover purchase</a>
+            </div>
+            <div class="buy">
+              <div class="seller">Sold by Northline</div>
+              <h1 class="buy-title">Northline Pro</h1>
+              <div class="slipbox">
+                <div class="slip-row">
+                  <span class="plabel">Price</span>
+                  <span class="price-lg">$20.00</span>
+                </div>
+                <p class="slip-meta">500 credits · valid 30 days from claim</p>
+                <button class="btn" style="margin-top:14px">Buy now</button>
+              </div>
+              <p class="small-note" style="padding:0 0 14px">Mark missing → seller name stays. Cover missing → title starts the page. Gallery: 3 of 4 loaded → 3 tiles, same size. Video broken (Exhibit) → Video block hidden. Cover broken on buy page → title block stays on the theme background.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Form error -->
+    <div class="demo">
+      <div class="cap"><b>Email error on the buy form</b><span>Checked only when the buyer presses Buy now, not while typing. Empty is allowed. A wrong address is reported here in the fixed error colour (not the chosen accent) and blocks the buy until it is fixed or cleared.</span></div>
+      <div class="frame t-slip mini">
+        <div class="wrap">
+          <div class="buy">
+            <div class="slipbox">
+              <div class="slip-row">
+                <span class="plabel">Price</span>
+                <span class="price-lg">$20.00</span>
+              </div>
+              <p class="slip-meta">500 credits · valid 30 days from claim</p>
+              <div class="buyform" style="margin-top:0;border-top:0;padding-top:0">
+                <label class="fieldlab" for="em">Email · for recovery only</label>
+                <input class="email" id="em" type="email" value="northline@example" aria-invalid="true" aria-describedby="emerr">
+                <p class="errmsg" id="emerr">Check that email address.</p>
+                <details class="disc"><summary>Why add an email?</summary></details>
+                <button class="btn" type="button">Buy now</button>
+              </div>
+              <p class="fine">No account needed. By buying, you agree to the seller's terms.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. Offer not found -->
+    <div class="demo">
+      <div class="cap"><b>Offer no longer sold</b><span>Old buy link for an offer removed from the project. Back link returns to the project page.</span></div>
+      <div class="frame t-slip mini">
+        <div class="wrap">
+          <div class="buy-top">
+            <a class="back" href="#">← Northline Maps</a>
+            <a class="side" href="#">Recover purchase</a>
+          </div>
+          <div class="blocked" style="padding-bottom:40px">
+            <h1>This offer is no longer sold.</h1>
+            <p>It was removed by the seller. Other offers are on the project page.</p>
+            <a class="back" href="#">← See Northline Maps</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

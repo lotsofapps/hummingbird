@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Northline Pro — marketplace theme Slip (offer buy page)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="themes.css">
+</head>
+<body class="t-slip">
+  <div class="wrap">
+    <header class="buy-top">
+      <a class="back" href="home-slip.html">← Northline Maps</a>
+      <a class="side" href="#">Recover purchase</a>
+    </header>
+
+    <main class="buy">
+      <img class="cover" src="media/offer-pro.svg" alt="">
+      <p class="seller">Sold by Northline</p>
+      <h1 class="buy-title">Northline Pro</h1>
+      <p class="desc">Turn sketches and route notes into print-ready trail maps. Paste a photo of your sketch, add notes by voice, and get back a clean map with elevation and waypoints.</p>
+
+      <div class="gallery">
+        <img src="media/gallery-1.svg" alt="">
+        <img src="media/gallery-2.svg" alt="">
+        <img src="media/gallery-3.svg" alt="">
+        <img src="media/gallery-4.svg" alt="">
+      </div>
+
+      <section class="slipbox" aria-label="Price and purchase">
+        <div class="slip-row"><span class="plabel">Price</span><span class="price-lg">$20.00</span></div>
+        <p class="slip-meta">500 credits · valid 30 days from claim</p>
+
+        <ul class="included">
+          <li>500 credits, counted per call</li>
+          <li>Starts when you claim, not when you pay</li>
+          <li>One code, one buyer, no account</li>
+          <li>api.northline.example/maps · Docs, limits and error codes</li>
+        </ul>
+
+        <form class="buyform" action="#" method="post" novalidate>
+          <label class="fieldlab" for="slip-email">Email · for recovery only</label>
+          <input class="email" id="slip-email" type="email" name="email" placeholder="you@example.com" autocomplete="email">
+          <details class="disc">
+            <summary>Why add an email?</summary>
+            <p>We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.</p>
+          </details>
+          <details class="disc">
+            <summary>Have a coupon?</summary>
+            <p>Coupon codes are entered at checkout.</p>
+          </details>
+          <button class="btn" type="submit">Buy now</button>
+          <p class="fine">No account needed. By buying, you agree to the seller’s terms.</p>
+        </form>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
