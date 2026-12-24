@@ -1,4 +1,4 @@
-<!-- design:locked:8d67c65 2026-12-24 -->
+<!-- design:locked:STAMP 2026-12-24 -->
 # Hummingbird design system — v3.1 rally
 
 Status: locked 2026-12-11. Re-locked 2026-12-17 to the readability and layout pass: a 1200 px
@@ -211,9 +211,10 @@ used for type.
   identity note and side block lists are removed; the refused, no-provider and handoff
   messages stay. Beside the card sits the decorative world-map graphic (`.entry-side`,
   `.signin-graphic`): an inline SVG drawn with `--hb-ink`, `--hb-orange` and `--hb-muted`,
-  hidden from assistive technology, with a 16 s trace loop that keeps animating under
-  reduced motion (owner decision 2026-12-24; the graphic is decorative but this is motion a
-  reduced-motion request would normally stop). At 760 and below it stacks under the card.
+  hidden from assistive technology, with an 8 s continuous trace loop that keeps animating
+  under reduced motion (owner decision 2026-12-24; the graphic is decorative but this is
+  motion a reduced-motion request would normally stop). At 760 and below it stacks under
+  the card.
 - **Sections and rows** (`.sect`, `.srow`): label column in mono, value in condensed; whole row
   is the link where it navigates.
 - **Stamps**: `CODE ISSUED`, `IN USE`, `LIVE` and `ACTIVE` are solid charcoal-2 with cream text
@@ -551,4 +552,8 @@ Checkable rules for the nine 2026-12-22 pages (`project.html`, `project-name.htm
   reduced motion (owner decision 2026-12-24; a deliberate accessibility tradeoff for a
   decorative graphic hidden from assistive technology)
   (`<!-- design:locked:8d67c65 2026-12-24 -->`).
+- Re-locked again on 2026-12-24 so the sign-in world-map motion is continuous: an 8 s
+  loop, trace passes starting 4 s apart with a slight overlap, exchange dots started evenly
+  staggered with no wait before returning (owner decision 2026-12-24)
+  (`<!-- design:locked:STAMP 2026-12-24 -->`).
 - The style comes from the Avixo exploration of 2026-12-11, now retired into this kit.

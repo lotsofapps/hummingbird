@@ -129,7 +129,7 @@ describe('dashboard sign-in world-map graphic', () => {
     vi.unstubAllGlobals();
   });
 
-  it('uses design tokens and loops every 16 s', () => {
+  it('uses design tokens and loops every 8 s', () => {
     vi.stubGlobal('document', {
       createElementNS: (_ns: string, name: string) => new FakeNode(name),
     });
@@ -152,12 +152,12 @@ describe('dashboard sign-in world-map graphic', () => {
       graphic.update(t);
       return svg.serialize();
     };
-    expect(snap(18)).toBe(snap(2));
-    expect(snap(2)).not.toBe(snap(10));
-    expect(snap(16)).toBe(snap(0));
+    expect(snap(10)).toBe(snap(2));
+    expect(snap(2)).not.toBe(snap(4));
+    expect(snap(8)).toBe(snap(0));
   });
 
-  it('keeps the 16 s loop on the phone layout', () => {
+  it('keeps the 8 s loop on the phone layout', () => {
     vi.stubGlobal('document', {
       createElementNS: (_ns: string, name: string) => new FakeNode(name),
     });
@@ -173,8 +173,8 @@ describe('dashboard sign-in world-map graphic', () => {
       graphic.update(t);
       return svg.serialize();
     };
-    expect(snap(18)).toBe(snap(2));
-    expect(snap(2)).not.toBe(snap(10));
+    expect(snap(10)).toBe(snap(2));
+    expect(snap(2)).not.toBe(snap(4));
   });
 
   it('animates on desktop when reduced motion is requested', () => {

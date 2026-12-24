@@ -46,7 +46,7 @@ const DESKTOP: GraphicLayout = {
   w: 521,
   h: 556,
   map: { x: 10, y: 300, w: 500, h: 189.7 },
-  period: 16,
+  period: 8,
   coastW: 0.85,
   coastOp: 0.26,
   flowW: 0.8,
@@ -71,7 +71,7 @@ const PHONE: GraphicLayout = {
   w: 358,
   h: 250,
   map: { x: 8, y: 112, w: 342, h: 129.7 },
-  period: 16,
+  period: 8,
   coastW: 0.75,
   coastOp: 0.26,
   flowW: 0.7,
@@ -672,7 +672,7 @@ function buildGraphic({
       ],
     },
     {
-      t0: 8,
+      t0: 4,
       dur: 4.4,
       pts: catmullPts(
         [
@@ -698,6 +698,8 @@ function buildGraphic({
 
   const gTrace = el('g', {}, gMap);
   const gPieces = el('g', {}, gMap);
+  const exchangeCount = traces.reduce((n, tr) => n + tr.exchanges.length, 0);
+  let exchangeStart = 0;
 
   const traceObjs = traces.map((tr) => {
     const cum = polyLen(tr.pts);
@@ -737,7 +739,9 @@ function buildGraphic({
     );
 
     const progOf = (u: number) => easeInOutPow(u, 1.3);
-    const pairs = tr.exchanges.map((ex) => {
+    const ordered = [...tr.exchanges].sort((a, b) => a.u - b.u);
+    const pairs = ordered.map((ex) => {
+      const start = (exchangeStart++ * T) / exchangeCount;
       const sRel = progOf(ex.u) * len;
       const q = polyAt(tr.pts, cum, sRel);
       const dst = P(ex.lon, ex.lat);
@@ -749,10 +753,10 @@ function buildGraphic({
         dstPt: dst,
         returnPt: retPt,
         cfg: {
-          t0: mod(tr.t0 + ex.u * tr.dur, T),
+          t0: mod(start, T),
           outDur: ex.outDur,
           retDur: ex.retDur,
-          retDelay: 0.26,
+          retDelay: 0,
         },
         L,
         T,

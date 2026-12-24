@@ -1,4 +1,4 @@
-<!-- design:locked:8d67c65 2026-12-24 -->
+<!-- design:locked:STAMP 2026-12-24 -->
 # Hummingbird design kit (v3.1 rally)
 
 - `design/` is the only design in this repository. It replaces every earlier design.
@@ -132,6 +132,10 @@ Open `index.html` in a browser to see the pack.
   motion (owner decision 2026-12-24; a deliberate accessibility tradeoff for a decorative
   graphic hidden from assistive technology). No kit HTML page was redrawn
   (`<!-- design:locked:8d67c65 2026-12-24 -->`).
+- Re-locked again on 2026-12-24 so the sign-in world-map motion is continuous: an 8 s
+  loop, trace passes starting 4 s apart with a slight overlap, exchange dots started evenly
+  staggered with no wait before returning (owner decision 2026-12-24)
+  (`<!-- design:locked:STAMP 2026-12-24 -->`).
 - The offer and sales mocks were rendered at 1280 and 390 on 2026-12-16:
   `docs/evidence/design-kit-claim-code/` (`offer-desktop.png`, `offer-390.png`,
   `sales-desktop.png`, `sales-390.png`).
