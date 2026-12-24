@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marketplace design direction — one shop, one theme</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5f4f0; color: #14181b; font: 15px/1.55 "Inter", system-ui, sans-serif; }
+  .page { max-width: 1120px; margin: 0 auto; padding: 36px 24px 84px; }
+  .eyebrow { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: #5b6468; }
+  h1 { margin: 8px 0 10px; font-size: 32px; line-height: 1.08; letter-spacing: -.03em; }
+  .lede { margin: 0 0 30px; max-width: 68ch; font-size: 16px; color: #3c4448; }
+  h2 { margin: 38px 0 6px; font-size: 19px; letter-spacing: -.015em; }
+  .sub { margin: 0 0 16px; color: #5b6468; max-width: 72ch; font-size: 14px; }
+  .themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .theme { background: #fff; border: 1px solid #dde1e3; border-radius: 12px; overflow: hidden; }
+  .theme .pair { display: grid; grid-template-columns: 1.55fr 1fr; gap: 4px; background: #e7e9ea; }
+  .theme .shot { height: auto; max-height: 300px; overflow: hidden; background: #ddd; position: relative; }
+  .theme .shot img { width: 100%; display: block; }
+  .theme .shot.buy { border-left: 2px solid #e7e9ea; }
+  .theme .body { padding: 14px 16px 16px; }
+  .theme .nm { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .theme h3 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
+  .theme .tag { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #5b6468; }
+  .theme p { margin: 6px 0 0; font-size: 13.5px; color: #3c4448; }
+  .theme .links { margin-top: 10px; display: flex; gap: 12px; font-size: 13px; }
+  .theme .links a { color: #1f5eff; text-decoration: none; font-weight: 500; }
+  .theme .links a:hover { text-decoration: underline; }
+  .vary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
+  .vary div { background: #fff; border: 1px solid #dde1e3; border-radius: 10px; padding: 14px 16px; }
+  .vary b { display: block; font-size: 13px; margin-bottom: 4px; }
+  .vary span { font-size: 13px; color: #5b6468; }
+  .alts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .alt { background: #fff; border: 1px solid #dde1e3; border-radius: 12px; padding: 18px 20px; }
+  .alt h3 { margin: 0 0 4px; font-size: 16px; }
+  .alt .k { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #9b2a0f; }
+  .alt p { margin: 6px 0 0; font-size: 13.5px; color: #3c4448; }
+  .alt .why { color: #5b6468; font-size: 13px; margin-top: 10px; }
+  .open { margin-top: 34px; background: #14181b; color: #f3f4f5; border-radius: 12px; padding: 20px 22px; }
+  .open h2 { margin: 0 0 8px; color: #fff; font-size: 16px; }
+  .open ol { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6; color: #cfd4d6; }
+  .open b { color: #ffcf70; font-weight: 500; }
+  .files { margin-top: 26px; font-size: 13px; color: #5b6468; }
+  .files code { font-family: "IBM Plex Mono", monospace; font-size: 12px; background: #e7e9ea; padding: 1px 5px; border-radius: 4px; }
+  @media (max-width: 900px) { .themes, .vary { grid-template-columns: 1fr; } .alts { grid-template-columns: 1fr; } .theme .shot { max-height: 520px; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="eyebrow">Hummingbird · Marketplace · design direction for review</div>
+  <h1>One shop, one theme.</h1>
+  <p class="lede">A buyer-facing storefront for one project: a project page that lists its offers, and an offer buy page. The creator picks one of three fixed themes. The theme dresses every buyer page for that project, so the creator never lays out a page, picks a colour, or uploads a file. Images and video come from links the creator pastes.</p>
+
+  <h2>Recommended direction — A: One shop, one theme</h2>
+  <p class="sub">Three complete themes. Each one owns layout, colour, type and which media slots appear. Switching theme changes the whole project consistently: project page, offer list and buy page move together. Each theme is built so the same content reads well in a list-first, a media-first and a catalogue style.</p>
+
+  <div class="themes">
+    <div class="theme">
+      <div class="pair">
+        <div class="shot"><img src="evidence/home-slip-1280.png" alt="Slip project page"></div>
+        <div class="shot buy"><img src="evidence/buy-slip-1280.png" alt="Slip buy page"></div>
+      </div>
+      <div class="body">
+        <div class="nm"><h3>Slip</h3><span class="tag">Default</span></div>
+        <p>Warm paper, serif titles, vermilion accent. One centred column; offers are hairline rows; the buy box is a bordered slip. Quiet, typographic, works with one good cover image.</p>
+        <div class="links"><a href="home-slip.html">Project page</a><a href="buy-slip.html">Buy page</a></div>
+      </div>
+    </div>
+    <div class="theme">
+      <div class="pair">
+        <div class="shot"><img src="evidence/home-exhibit-1280.png" alt="Exhibit project page"></div>
+        <div class="shot buy"><img src="evidence/buy-exhibit-1280.png" alt="Exhibit buy page"></div>
+      </div>
+      <div class="body">
+        <div class="nm"><h3>Exhibit</h3><span class="tag">Media-led</span></div>
+        <p>Near-black, heavy uppercase display, amber accent. Full-bleed cover, optional intro video, two-column media cards, sticky buy box. Made for creators with strong images or a demo video.</p>
+        <div class="links"><a href="home-exhibit.html">Project page</a><a href="buy-exhibit.html">Buy page</a></div>
+      </div>
+    </div>
+    <div class="theme">
+      <div class="pair">
+        <div class="shot"><img src="evidence/home-index-1280.png" alt="Index project page"></div>
+        <div class="shot buy"><img src="evidence/buy-index-1280.png" alt="Index buy page"></div>
+      </div>
+      <div class="body">
+        <div class="nm"><h3>Index</h3><span class="tag">Compact</span></div>
+        <p>Cool white, tight sans, cobalt accent, rounded corners. Short banner, one white card of offer rows, two-column buy page with a sticky card. Best when a project has four or more offers.</p>
+        <div class="links"><a href="home-index.html">Project page</a><a href="buy-index.html">Buy page</a></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="vary">
+    <div><b>What the theme changes</b><span>Layout, palette, display and body type, corner shape, button style, which media slots render, and the size of the buy box on the buy page.</span></div>
+    <div><b>What never changes</b><span>Wording, field order, price and credit facts, the email field and fine print, offer order, and all states (empty, paused, missing media, errors).</span></div>
+    <div><b>What the creator controls</b><span>One theme for the project; image links for the mark, cover, offer cover and a gallery of up to 6; one optional video link per project or offer. Nothing else.</span></div>
+  </div>
+
+  <h2>Alternatives considered</h2>
+  <p class="sub">Both were dropped because they either give the creator too little to make the page feel like theirs, or open a combinatorial layout space the “very limited customization” limit is meant to prevent.</p>
+  <div class="alts">
+    <div class="alt">
+      <span class="k">Not recommended</span>
+      <h3>B: One fixed house style, three page formats</h3>
+      <p>One Hummingbird look for every storefront; the creator only chooses whether offers show as a list, a grid or a single-column buy page.</p>
+      <p class="why">Safest to build and easiest to keep consistent, but every creator's page looks the same. Creators cannot make the page match their own product's mood, which is the main reason a creator would customise at all.</p>
+    </div>
+    <div class="alt">
+      <span class="k">Not recommended</span>
+      <h3>C: Separate project theme and offer layouts</h3>
+      <p>The project page picks one theme; each offer independently picks its own buy-page layout from three.</p>
+      <p class="why">More freedom, but the buy page can show a different world from the link the buyer just left. It multiplies combinations (3 project themes × 3 offer layouts) and doubles the settings. Also breaks the “one small set of best themes” limit.</p>
+    </div>
+  </div>
+
+  <div class="open">
+    <h2>Owner decisions — answered 2026-12-24 (all five accepted)</h2>
+    <p class="sub" style="margin:0 0 10px">The five questions below were put to the owner in the design item on 2026-12-24. Every recommended option was accepted; the checkable rules are locked in <code>design-system.md</code>.</p>
+    <ol>
+      <li><b>Spec conflict.</b> Locked spec rules N13 and N6 say one global buy link per item, the buyer never sees a project, and there is no discovery. A per-project storefront is a second public page. Recommended: allow one <b>unlisted</b> per-project page reached only by its link; no global discovery, no listing; re-open the spec to record it.</li>
+      <li><b>Project link format.</b> Random public id (<code>hmb.sh/p/7Kq2mR</code>) or creator-chosen slug? Recommended: random id; no squatting, no rename breaks, no moderation of names.</li>
+      <li><b>Theme set.</b> Approve these three (Slip, Exhibit, Index), or ask for more or fewer? Recommended: these three; no custom colours, fonts or layout.</li>
+      <li><b>Video.</b> Native inline <code>&lt;video&gt;</code> from a direct file link (MP4/WebM), poster = cover, hidden if broken, Exhibit only. Recommended: yes, no third-party embeds. Alternative: a “Watch video” text link, or allow YouTube/Vimeo links.</li>
+      <li><b>Old per-offer media.</b> Replace the existing offer layout picker (classic / split / poster) and icon / hero / gallery fields with the theme plus cover / video / gallery links? Accepted: yes; carry existing icon → mark or cover, hero → cover, gallery → gallery (up to 5 kept as-is); drop the layout choice.</li>
+    </ol>
+  </div>
+
+  <p class="files">Files: <code>direction.md</code> (full direction and checkable rules) · <code>themes.css</code> · <code>home-*.html</code>, <code>buy-*.html</code> · <code>edit.html</code> (creator side) · <code>states.html</code> · <code>evidence/</code>.</p>
+</div>
+</body>
+</html>
