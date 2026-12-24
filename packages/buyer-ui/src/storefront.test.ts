@@ -349,6 +349,22 @@ describe('marketplace buy page', () => {
     expect(html).toContain('input[aria-invalid="true"]');
   });
 
+  it('keeps the inline media handlers and form script as progressive enhancement', () => {
+    const html = renderBuyPage(item(), 'offerLink1234', {
+      idempotencyKey: key,
+    });
+    expect(html).toContain('onerror="this.remove()"');
+    expect(html).toContain('<script>');
+    expect(html).toContain("email.addEventListener('input',clear)");
+    const preview = renderBuyPage(item(), 'offerLink1234', {
+      idempotencyKey: key,
+      preview: true,
+    });
+    expect(preview).not.toContain('<script');
+    expect(preview).toContain('class="buyform"');
+    expect(preview).toContain('onerror="this.remove()"');
+  });
+
   it('shows a checkout notice and escapes it', () => {
     const html = renderBuyPage(item(), 'offerLink1234', {
       idempotencyKey: key,

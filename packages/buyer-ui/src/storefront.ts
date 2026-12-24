@@ -185,7 +185,7 @@ function galleryHtml(input: {
   const images = valid
     .map(
       (url) =>
-        `<img src="${escapeHtml(url)}" alt="" onerror="this.remove();if(!this.parentElement.querySelector('img'))this.parentElement.closest('.gblock').remove();">`,
+        `<img src="${escapeHtml(url)}" alt="" onerror="var i=this;setTimeout(function(){var p=i.parentElement;if(!p)return;i.remove();if(!p.querySelector('img'))p.closest('.gblock').remove();},0)">`,
     )
     .join('');
   const headingHtml = heading

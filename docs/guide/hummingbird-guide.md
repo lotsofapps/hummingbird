@@ -458,7 +458,10 @@ titles and a quiet list; Exhibit uses a dark ground, bold uppercase titles, an
 optional intro video and offer video; Index uses a cool white catalogue. The
 project mark, cover, intro video, offer cover, video and gallery slots appear in
 the themes listed in [Media slots](#media-slots). The buyer server renders the
-pages as HTML and CSS, so layout and states need no JavaScript.
+pages as HTML and CSS, so layout and states work without JavaScript; an inline
+script is used only as progressive enhancement to hide media that fails to load
+and clear the email error while typing, without changing layout, content or
+appearance.
 
 ### Media slots
 

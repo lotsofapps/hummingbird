@@ -110,32 +110,35 @@ const publicItem = {
   project,
 };
 
+const projectStub = {
+  public_id: project.public_id,
+  name: project.name,
+  seller_name: 'Willow Labs',
+  theme: project.theme,
+  accent: project.accent,
+  mark_url: project.mark_url,
+  cover_url: project.cover_url,
+  intro_video_url: project.intro_video_url,
+  offers: [
+    {
+      link_id: item.link_id,
+      slug: item.slug,
+      name: item.display_metadata.name,
+      cover_url: item.cover_url,
+      price_minor: order.price_minor,
+      currency: order.currency,
+      quota: order.quota,
+      quota_unit: order.quota_unit,
+      validity_seconds: order.validity_seconds,
+      purchasable: true,
+    },
+  ],
+};
+
 const stubs: Record<string, unknown> = {
   [`/v1/public/items/${item.link_id}`]: publicItem,
-  [`/v1/public/projects/${project.public_id}`]: {
-    public_id: project.public_id,
-    name: project.name,
-    seller_name: 'Willow Labs',
-    theme: project.theme,
-    accent: project.accent,
-    mark_url: project.mark_url,
-    cover_url: project.cover_url,
-    intro_video_url: project.intro_video_url,
-    offers: [
-      {
-        link_id: item.link_id,
-        slug: item.slug,
-        name: item.display_metadata.name,
-        cover_url: item.cover_url,
-        price_minor: order.price_minor,
-        currency: order.currency,
-        quota: order.quota,
-        quota_unit: order.quota_unit,
-        validity_seconds: order.validity_seconds,
-        purchasable: true,
-      },
-    ],
-  },
+  [`/v1/public/projects/${project.public_id}`]: projectStub,
+  '/v1/public/checkouts': { checkout_url: '/purchase' },
   '/v1/public/purchase': {
     payment_status: 'paid',
     fulfillment_status: 'fulfilled',
@@ -245,6 +248,8 @@ type PageOptions = {
   cookies?: Parameters<BrowserContext['addCookies']>[0];
   /** Handles a public API request before the default stubs; true if handled. */
   api?: ApiHandler;
+  /** Loads pages with browser JavaScript disabled. Defaults to true. */
+  javaScript?: boolean;
 };
 
 async function openPage(
@@ -257,6 +262,7 @@ async function openPage(
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 844 : 900 },
     reducedMotion: 'no-preference',
+    javaScriptEnabled: options.javaScript !== false,
   });
   const apiRequests: string[] = [];
   activeOverrides = options.overrides ?? {};
@@ -1086,6 +1092,217 @@ describe('buyer visual', () => {
         ).toEqual([]);
       } finally {
         await redeem.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'renders and buys with JavaScript disabled',
+    { timeout: 120_000 },
+    async () => {
+      const home = await openPage(
+        browser!,
+        390,
+        origin,
+        `/p/${project.public_id}`,
+        { javaScript: false },
+      );
+      try {
+        await visible(
+          home.page.getByRole('heading', { level: 1, name: 'Willow Labs' }),
+          'JavaScript-off project page heading',
+        );
+        const offerLink = home.page.getByRole('link', { name: /Demo item/ });
+        await visible(offerLink, 'JavaScript-off offer link');
+        expect(await offerLink.getAttribute('href')).toBe(
+          `/buy/${item.link_id}`,
+        );
+        expect(home.failures).toEqual([]);
+      } finally {
+        await home.page.context().close();
+      }
+
+      const buy = await openPage(
+        browser!,
+        390,
+        origin,
+        `/buy/${item.link_id}`,
+        { javaScript: false },
+      );
+      try {
+        await visible(
+          buy.page.getByRole('heading', { level: 1, name: 'Demo item' }),
+          'JavaScript-off buy heading',
+        );
+        await buy.page.locator('#email').fill('not-an-email');
+        const [badEmail] = await Promise.all([
+          buy.page.waitForResponse(
+            (response) =>
+              response.request().method() === 'POST' &&
+              response.url() === `${origin}/buy/${item.link_id}`,
+          ),
+          buy.page.getByRole('button', { name: 'Buy now' }).click(),
+        ]);
+        expect(badEmail.status()).toBe(400);
+        expect(await buy.page.locator('.errmsg').textContent()).toBe(
+          'Check that email address.',
+        );
+        expect(await buy.page.locator('#email').inputValue()).toBe(
+          'not-an-email',
+        );
+        expect(
+          await buy.page.locator('#email').getAttribute('aria-invalid'),
+        ).toBe('true');
+        expect(
+          await buy.page.locator('#email').getAttribute('aria-describedby'),
+        ).toBe('email-error');
+
+        await buy.page.locator('#email').fill('');
+        await Promise.all([
+          buy.page.waitForURL(`${origin}/purchase`),
+          buy.page.getByRole('button', { name: 'Buy now' }).click(),
+        ]);
+        expect(buy.page.url()).toBe(`${origin}/purchase`);
+        expect(
+          buy.failures.filter((line) => !line.includes('status of 400')),
+        ).toEqual([]);
+      } finally {
+        await buy.page.context().close();
+      }
+    },
+  );
+
+  it(
+    'hides failed media and clears the email error with JavaScript on',
+    { timeout: 120_000 },
+    async () => {
+      const broken = 'https://img.example/missing.svg';
+      const brokenVideo = 'https://img.example/missing.mp4';
+      const projectPath = `/v1/public/projects/${project.public_id}`;
+      const itemPath = `/v1/public/items/${item.link_id}`;
+
+      const exhibit = await openPage(
+        browser!,
+        390,
+        origin,
+        `/p/${project.public_id}`,
+        {
+          overrides: {
+            [projectPath]: {
+              ...projectStub,
+              theme: 'exhibit',
+              accent: 'amber',
+              mark_url: broken,
+              cover_url: broken,
+              intro_video_url: brokenVideo,
+              offers: [{ ...projectStub.offers[0], cover_url: broken }],
+            },
+          },
+        },
+      );
+      try {
+        await visible(
+          exhibit.page.locator('body.t-exhibit'),
+          'exhibit project page',
+        );
+        await expect
+          .poll(() =>
+            exhibit.page.locator('.mark, .bg, .vblock, .card .img').count(),
+          )
+          .toBe(0);
+        await visible(
+          exhibit.page.locator('.hero .title'),
+          'exhibit hero title after failed media',
+        );
+        expect(await exhibit.page.locator('.card').count()).toBe(1);
+      } finally {
+        await exhibit.page.context().close();
+      }
+
+      const index = await openPage(
+        browser!,
+        390,
+        origin,
+        `/p/${project.public_id}`,
+        {
+          overrides: {
+            [projectPath]: {
+              ...projectStub,
+              theme: 'index',
+              accent: 'cobalt',
+              mark_url: broken,
+              cover_url: broken,
+              offers: [{ ...projectStub.offers[0], cover_url: broken }],
+            },
+          },
+        },
+      );
+      try {
+        await visible(index.page.locator('body.t-index'), 'index project page');
+        await expect
+          .poll(() => index.page.locator('.banner, .thumb').count())
+          .toBe(0);
+        expect(await index.page.locator('a.row.nothumb').count()).toBe(1);
+      } finally {
+        await index.page.context().close();
+      }
+
+      const buy = await openPage(
+        browser!,
+        390,
+        origin,
+        `/buy/${item.link_id}`,
+        {
+          overrides: {
+            [itemPath]: {
+              ...publicItem,
+              cover_url: broken,
+              gallery_urls: [broken, 'https://img.example/missing2.svg'],
+            },
+          },
+        },
+      );
+      try {
+        await visible(buy.page.locator('body.t-slip'), 'slip buy page');
+        await expect
+          .poll(() => buy.page.locator('.cover, .gblock').count())
+          .toBe(0);
+        expect(
+          buy.failures.filter((line) => !line.includes('status of 404')),
+        ).toEqual([]);
+        await visible(
+          buy.page.getByRole('button', { name: 'Buy now' }),
+          'buy form after failed media',
+        );
+      } finally {
+        await buy.page.context().close();
+      }
+
+      const form = await openPage(
+        browser!,
+        390,
+        origin,
+        `/buy/${item.link_id}`,
+      );
+      try {
+        await form.page.locator('#email').fill('not-an-email');
+        await form.page.getByRole('button', { name: 'Buy now' }).click();
+        await visible(form.page.locator('.errmsg'), 'client email error');
+        expect(
+          await form.page.locator('#email').getAttribute('aria-invalid'),
+        ).toBe('true');
+        expect(form.page.url()).toBe(`${origin}/buy/${item.link_id}`);
+        await form.page.locator('#email').pressSequentially('x');
+        await expect.poll(() => form.page.locator('.errmsg').count()).toBe(0);
+        expect(
+          await form.page.locator('#email').getAttribute('aria-invalid'),
+        ).toBeNull();
+        expect(
+          await form.page.locator('#email').getAttribute('aria-describedby'),
+        ).toBeNull();
+        expect(form.failures).toEqual([]);
+      } finally {
+        await form.page.context().close();
       }
     },
   );
