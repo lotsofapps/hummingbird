@@ -50,6 +50,8 @@ const project = {
   mark_url: null,
   cover_url: null,
   intro_video_url: null,
+  list_layout: null,
+  cover_style: null,
   status: 'live',
   config: {
     sandbox: {
@@ -109,6 +111,7 @@ const item = {
   cover_url: null,
   video_url: null,
   gallery_urls: [],
+  gallery_layout: null,
   stage: 'published',
   on_sale: { on_sale: true },
   published_at: fixtureTime,
@@ -7672,7 +7675,7 @@ describe('dashboard visual', () => {
   );
 
   it(
-    'renders the three draft buyer themes at both widths',
+    'renders the six draft buyer themes at both widths',
     { timeout: 240_000 },
     async () => {
       const draft = {
@@ -7700,6 +7703,9 @@ describe('dashboard visual', () => {
         { theme: 'slip', accent: 'rust' },
         { theme: 'exhibit', accent: 'amber' },
         { theme: 'index', accent: 'cobalt' },
+        { theme: 'pillow', accent: 'bubblegum' },
+        { theme: 'prompt', accent: 'phosphor' },
+        { theme: 'stamp', accent: 'tomato' },
       ] as const;
       for (const width of [1440, 390]) {
         const previewDigests = new Set<string>();
@@ -7794,10 +7800,9 @@ describe('dashboard visual', () => {
             await page.context().close();
           }
         }
-        expect(
-          previewDigests.size,
-          `the three themes differ at ${width}px`,
-        ).toBe(3);
+        expect(previewDigests.size, `the six themes differ at ${width}px`).toBe(
+          6,
+        );
       }
     },
   );

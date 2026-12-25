@@ -129,11 +129,11 @@ ledger.
 | Term | Meaning |
 | --- | --- |
 | Creator account | A tenant provisioned by the platform operator. One creator can link several sign-in identities that share a verified email. |
-| Project | A creator-owned grouping of plans, offers, one status (`sandbox` | `live` | `archived`), one config per mode (`service_url`, enabled payment paths, checkout URL, params), a service list, a random public `public_id`, and marketplace settings (`theme`, `accent`, `mark_url`, `cover_url`, `intro_video_url`). A live project has one unlisted buyer page at `/p/<public_id>`, listing its offers in console order; sandbox and archived projects have no public page. The project name is the buyer-facing seller title on that page and the seller context elsewhere. |
+| Project | A creator-owned grouping of plans, offers, one status (`sandbox` | `live` | `archived`), one config per mode (`service_url`, enabled payment paths, checkout URL, params), a service list, a random public `public_id`, and marketplace settings (`theme`, `accent`, `list_layout`, `cover_style`, `mark_url`, `cover_url`, `intro_video_url`). A live project has one unlisted buyer page at `/p/<public_id>`, listing its offers in console order; sandbox and archived projects have no public page. The project name is the buyer-facing seller title on that page and the seller context elsewhere. |
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. A plan can be renamed across all its versions; a version's terms are immutable. Adding a version or rolling back moves every offer on the plan to the new current version, while existing orders keep the version they bought. A plan with no offers or stored records referencing its versions can be deleted. |
-| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, product reference, linked project service (`service_id`), display metadata, and optional media links (`cover_url`, `video_url`, `gallery_urls` up to 6). Its `slug` is its console name and title and is unique per project; `display_metadata.name` is the optional buyer-facing name, and a blank name shows the slug to buyers. One definition, no per-mode copies; it inherits the project status, enabled payment paths, and marketplace theme. Each item has a public `link_id`. |
+| Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, product reference, linked project service (`service_id`), display metadata, and optional media links (`cover_url`, `video_url`, `gallery_urls` up to 6, and `gallery_layout` `grid` | `large`). Its `slug` is its console name and title and is unique per project; `display_metadata.name` is the optional buyer-facing name, and a blank name shows the slug to buyers. One definition, no per-mode copies; it inherits the project status, enabled payment paths, and marketplace theme. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that checks availability each time the offer page loads; an unavailable offer shows the paused state, an unknown one keeps the form with `Try again`, and an available one creates an order with a 30-minute payment window and sends the buyer to the checkout page URL. The platform makes no reservation for public checkout. |
-| Buy link and purchase page | `/p/<public_id>` is the project's unlisted storefront page for a live project, and `/buy/<link_id>` is the offer's buy page in the project's theme (Slip, Exhibit or Index). Both are server-rendered HTML and CSS. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
+| Buy link and purchase page | `/p/<public_id>` is the project's unlisted storefront page for a live project, and `/buy/<link_id>` is the offer's buy page in the project's theme (Slip, Exhibit, Index, Pillow, Prompt or Stamp). Both are server-rendered HTML and CSS. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
 | Claim link / ticket | A Direct sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
 | Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the order snapshot has an offer service URL, a `use_link`. |
@@ -216,8 +216,9 @@ step needs; full request and response shapes are in the linked sections.
    `POST /v1/items` adds an item to an existing plan version;
    `PATCH /v1/items/:id` edits one, including changing `slug` or clearing the
    optional display name. The item also takes optional HTTPS media links:
-   `cover_url`, `video_url` (a direct `.mp4` or `.webm` file), and
-   `gallery_urls` (up to 6). Optional discounts use `POST /v1/coupons`.
+   `cover_url`, `video_url` (a direct `.mp4` or `.webm` file),
+   `gallery_urls` (up to 6), and optional `gallery_layout` (`grid` default or
+   `large`). Optional discounts use `POST /v1/coupons`.
    Next: item `id`, `plan_version_id`, and public `link_id`.
 5. **Publish the item.** `POST /v1/items/:id/publish?project_id=` sets the
    item stage to `published` using the display metadata saved on the item; it
@@ -456,36 +457,26 @@ buy page. An empty live project shows `0 offers` and its empty message.
 Sandbox, archived and unknown project links return the same neutral
 not-available page.
 
-Each project picks one theme and accent. Slip (default) uses warm paper, serif
-titles and a quiet list; Exhibit uses a dark ground, bold uppercase titles, an
-optional intro video and offer video; Index uses a cool white catalogue. The
-project mark, cover, intro video, offer cover, video and gallery slots appear in
-the themes listed in [Media slots](#media-slots). The buyer server renders the
-pages as HTML and CSS, so layout and states work without JavaScript; an inline
-script is used only as progressive enhancement to hide media that fails to load
-and clear the email error while typing, without changing layout, content or
-appearance.
+Each project picks one of six themes and one accent. Slip (default) uses warm paper, serif titles and a quiet list; Exhibit uses a dark ground, bold uppercase titles, an optional intro video and offer video; Index uses a cool white catalogue; Pillow uses a blush ground, rounded cards and pill buttons; Prompt uses a dark terminal look, monospace type and square corners; Stamp uses poster type, hard shadows and accent blocks. Each theme offers three closed accent options: Slip `rust` (default), `pine`, `navy`; Exhibit `amber` (default), `sky`, `lime`; Index `cobalt` (default), `green`, `plum`; Pillow `bubblegum` (default), `grape`, `sea`; Prompt `phosphor` (default), `ice`, `ember`; Stamp `tomato` (default), `acid`, `bubblegum`. Switching theme resets the accent to the new theme's default.
+
+Three closed toggles adjust the theme without changing its fonts or layout: the project Offer list (`cards` | `rows`; defaults rows for Slip, Index and Prompt, cards for Exhibit, Pillow and Stamp), the project Cover style (`image` | `art` | `type`; default `image`), and each offer's Gallery layout (`grid` | `large`; default `grid`). A null toggle uses the theme default. The project mark, cover, intro video, offer cover, video and gallery slots appear in the themes listed in [Media slots](#media-slots). The buyer server renders the pages as HTML and CSS, so layout and states work without JavaScript; an inline script is used only as progressive enhancement to hide or swap media that fails to load and clear the email error while typing, without changing layout, content or appearance.
+
+The platform serves 36 bundled theme SVGs under `/media/defaults/`: one `<theme>-cover.svg`, four `<theme>-offer-1..4.svg` and one optional `<theme>-mark.svg` for each theme. They count zero creator quota. There are no default marks or galleries. A valid saved creator cover always wins; an empty or failed project cover falls back to `<theme>-cover.svg` for `image` and `art`, or to the theme's typographic cover for `type`; an empty or failed offer cover falls back to `<theme>-offer-N.svg`, where N cycles by 1-based offer position as `((position - 1) mod 4) + 1`.
 
 ### Media slots
 
-Every buyer media slot takes one pasted `https://` URL of at most 2000
-characters. Empty slots are hidden, hidden slots stay saved, and a slot the
-current theme does not show is marked `Not shown in this theme` in the console.
-The display matrix is:
+Every buyer media slot takes one pasted `https://` URL of at most 2000 characters. Hidden slots stay saved, and a slot the current theme does not show is marked `Not shown in this theme` in the console. The display matrix is:
 
-| Slot | Slip | Exhibit | Index |
-| --- | --- | --- | --- |
-| Project mark | Project header | Project and buy headers | Project header |
-| Project cover | 16:9 top of project page | Full-bleed hero on project page | 3:1 banner on project page |
-| Project intro video | Hidden | Project page, direct movie file only | Hidden |
-| Offer cover | 16:9 top of buy page | 3:2 card and buy-page hero | 1:1 list thumb and 4:3 buy cover |
-| Offer video | Hidden | Buy page, direct movie file only | Hidden |
-| Offer gallery | Up to 4 square tiles | Up to 6, 4:3, two columns | Up to 4, 4:3, two columns |
+| Slot | Slip | Exhibit | Index | Pillow | Prompt | Stamp |
+| --- | --- | --- | --- | --- | --- | --- |
+| Project mark | Project header, 28px | Project and buy headers, 28px | Project header, 32px | Project header, 36px round | Project header, 32px | Project header, 44px |
+| Project cover | 16:9 top of project page | Full-bleed hero (at least 600px tall, 480px on phones) | 3:1 banner (2.4:1 on phones) | 16:10 rounded cover | 16:9 top of project page | 16:9 top of project page |
+| Project intro video | Hidden | Project page, direct movie file only | Hidden | Hidden | Hidden | Hidden |
+| Offer cover | 16:9 buy page; 3:2 cards | 3:2 card and buy-page hero (520px tall, 440px on phones) | 1:1 56px list thumb; 4:3 buy cover | 4:3 cards; 16:10 buy page | 3:2 cards; 16:9 buy page | 3:2 cards; 16:9 buy page |
+| Offer video | Hidden | Buy page, direct movie file only | Hidden | Hidden | Hidden | Hidden |
+| Offer gallery | Up to 4 square tiles | Up to 6, 4:3, two columns | Up to 4, 4:3, two columns | Up to 4, 4:3, two columns | Up to 4, 4:3, two columns | Up to 4, 4:3, two columns |
 
-Images and videos are decorative (`alt=""`); a link that fails to load is
-removed with no placeholder, and a missing mark or cover closes its space. A
-video renders only from a direct `.mp4` or `.webm` URL with a native player
-(no autoplay; the offer cover is its poster).
+Gallery layout `large` shows one column of wider tiles (16:10 in Slip, Exhibit and Pillow; 4:3 kept in Index, Prompt and Stamp); fewer images fill fewer tiles. All buyer media is decorative (`alt=""`). A failed gallery image is removed with no placeholder; a missing mark is hidden; a failed video is hidden; a failed cover swaps to the theme art (or type cover). Cover style `art` always shows the bundled theme cover art and keeps any saved link. Cover style `type` renders the project title in the theme's display face on its own ground with no image; the decorative duplicate is `aria-hidden="true"`, except Exhibit where the hero itself is the typographic cover and the real `<h1>` stays. A video renders only from a direct `.mp4` or `.webm` URL with a native player (no autoplay; the offer cover is its poster).
 
 ### 1. Open the offer
 
@@ -864,6 +855,8 @@ The response is a project view:
   "status": "sandbox",
   "theme": "slip",
   "accent": "rust",
+  "list_layout": null,
+  "cover_style": null,
   "mark_url": null,
   "cover_url": null,
   "intro_video_url": null,
@@ -883,7 +876,7 @@ The response is a project view:
 
 A project stores one `status` (`sandbox` | `live` | `archived`) and one config per mode side by side. Each mode config holds `service_url`, `payment_paths` (none, `provider_checkout`, `direct_sale`, or both), `checkout_url`, and `params`. A legacy stored single `payment_path` is read as a one-item list. Edit one mode at a time in Settings → Project or with `PUT /v1/projects/:id/config/{sandbox|live}`; saving one mode never copies or changes the other. Provider checkout needs an HTTPS `checkout_url` without credentials ("Buyers pay on your checkout page — any payment service or link. Clicking Buy sends them there."). Direct sale needs no URL and is always available ("You collect payment your own way; every cent stays with you. We record the sale and hand your buyer a claim code."). Settings → Project has checkboxes for the payment paths and a separate Checkout URL field. It does not ask for a Service URL or params; the page notes that the platform sends the active mode in `X-Hummingbird-Mode` and the mode's params in `X-Hummingbird-Params`. A mode with no payment path enabled, or Provider checkout enabled without a checkout URL, cannot be public or sell. Go live moves a sandbox project to `live` with `POST /v1/projects/:id/promote`; Switch to sandbox moves a live project to `sandbox` with `POST /v1/projects/:id/demote`. Archiving works from either status and stops selling; reads still work.
 
-Each project has one random 12-character `public_id` and marketplace settings: `theme` (`slip` default, `exhibit` or `index`), `accent` from that theme's three choices (Slip: `rust` default, `pine`, `navy`; Exhibit: `amber` default, `sky`, `lime`; Index: `cobalt` default, `green`, `plum`), and optional `mark_url`, `cover_url` and `intro_video_url` media links. Edit them in Setup → Project → Marketplace or with `PUT /v1/projects/:id/marketplace`. Media URLs must start with `https://` and be at most 2000 characters; blank values clear a slot. Switching theme resets the accent unless the new accent is saved with the request; hidden media stays saved. The saved theme and accent dress the project's buyer page `/p/<public_id>` and its offer buy pages `/buy/<link_id>`; the project link does not change and only a `live` project serves it. A sandbox, archived or unknown project page shows one neutral not-available page.
+Each project has one random 12-character `public_id` and marketplace settings: `theme` (`slip` default, `exhibit`, `index`, `pillow`, `prompt` or `stamp`), `accent` from that theme's three choices (Slip: `rust` default, `pine`, `navy`; Exhibit: `amber` default, `sky`, `lime`; Index: `cobalt` default, `green`, `plum`; Pillow: `bubblegum` default, `grape`, `sea`; Prompt: `phosphor` default, `ice`, `ember`; Stamp: `tomato` default, `acid`, `bubblegum`), optional closed toggles `list_layout` (`cards` | `rows` | null; null uses the theme default — rows for Slip, Index, Prompt; cards for Exhibit, Pillow, Stamp) and `cover_style` (`image` | `art` | `type` | null; null is `image`), and optional `mark_url`, `cover_url` and `intro_video_url` media links. Edit them in Setup → Project → Marketplace or with `PUT /v1/projects/:id/marketplace`. Media URLs must start with `https://` and be at most 2000 characters; blank values clear a slot. Switching theme resets the accent unless the new accent is saved with the request; toggles and hidden media stay saved. The saved theme, accent and toggles dress the project's buyer page `/p/<public_id>` and its offer buy pages `/buy/<link_id>`; the project link does not change and only a `live` project serves it. A sandbox, archived or unknown project page shows one neutral not-available page.
 
 A new project starts in `sandbox` status. A sandbox project can
 be set up and tested, but it never sells: its public item view answers
@@ -1246,10 +1239,11 @@ when blank or omitted, buyers and console reads show the offer's slug, and an
 order snapshot records that fallback as its offer name. Existing orders keep
 their stored name. `display_metadata.description` may be empty; `image_url` is
 a URL up to 2000 characters. Optional item media links are HTTPS `cover_url`,
-`video_url` (a direct `.mp4` or `.webm` file), and `gallery_urls` (up to 6,
-kept in array order). Edit them in the offer's Edit sheet or with
-`PATCH /v1/items/:id`; the sheet follows the project's marketplace theme and
-shows which slots that theme hides.
+`video_url` (a direct `.mp4` or `.webm` file), `gallery_urls` (up to 6,
+kept in array order), and `gallery_layout` (`grid` default or `large`; null
+uses the theme default). Edit them in the offer's Edit sheet or with
+`PATCH /v1/items/:id`; the sheet follows the project's marketplace theme,
+shows which slots that theme hides, and offers theme art fill for the cover.
 
 `service_id` is required on create and cannot be cleared by an update. It must
 reference a project service in the same project. The item view returns
@@ -2495,7 +2489,7 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 | `POST /v1/projects` | `{"name":"1-200 chars trimmed"}` | `201 ProjectView` starting in `status: "sandbox"` | `400` bad name; `401` auth; `409 sandbox_limit` when the sandbox quota is full. |
 | `PATCH /v1/projects/:id` | `{"name":"..."}` | `200 ProjectView` | `404` project; `400` bad name. |
 | `PUT /v1/projects/:id/config/:mode` | `{service_url?, payment_paths?: ("provider_checkout"\|"direct_sale")[], checkout_url?, params?}` for `mode` `sandbox` or `live` | `200 ProjectView` with the saved mode config (paths returned in canonical order) | `400` not HTTPS, credentials, bad URL, Provider checkout without URL, or a checkout URL without Provider checkout; `404` project; `409 project_archived` while archived. |
-| `PUT /v1/projects/:id/marketplace` | `{theme: "slip"\|"exhibit"\|"index", accent: <one of that theme's options>, mark_url?: HTTPS URL\|null, cover_url?: HTTPS URL\|null, intro_video_url?: HTTPS URL\|null}` | `200 ProjectView` with the saved theme, accent and media links | `400` unknown theme, an accent outside the theme (`Accent is not available for this theme.`), or a link that is not `https://` or is over 2000 characters (`Enter an HTTPS URL.`); `404` project; `409 project_archived` while archived. Blank links save as `null`. |
+| `PUT /v1/projects/:id/marketplace` | `{theme: "slip"\|"exhibit"\|"index"\|"pillow"\|"prompt"\|"stamp", accent: <one of that theme's three options>, list_layout?: "cards"\|"rows"\|null, cover_style?: "image"\|"art"\|"type"\|null, mark_url?: HTTPS URL\|null, cover_url?: HTTPS URL\|null, intro_video_url?: HTTPS URL\|null}` | `200 ProjectView` with the saved theme, accent, toggles and media links | `400` unknown theme, an accent outside the theme (`Accent is not available for this theme.`), an unknown toggle value, or a link that is not `https://` or is over 2000 characters (`Enter an HTTPS URL.`); `404` project; `409 project_archived` while archived. Blank links save as `null`; null toggles use the theme default. |
 | `POST /v1/projects/:id/promote` | None | `200 ProjectView` with `status: "live"` (no config copied; live project is a no-op) | `404` project; `409 project_archived` for an archived project; `409 over_live_slots` when the plan is not active or lacks enough available live services for the project's services, with a reason and plan fix link; `409 service_plan_restricted` when the plan is restricted. |
 | `POST /v1/projects/:id/demote` | None | `200 ProjectView` with `status: "sandbox"` (configs unchanged; offers stop selling with `project_sandbox`; live services freed; `made_live_at` cleared; no config copied; sandbox project is a no-op) | `404` project; `409 project_archived` for an archived project; `409 sandbox_limit` when no sandbox project slot is free, with a reason and plan fix link. |
 | `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `status: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees its live services. |
@@ -2588,7 +2582,7 @@ Creator auth.
 | `GET /v1/items?project_id=` | Query `project_id` | `200 [ItemView]` | `404` project. |
 | `GET /v1/items/:id` | Query `project_id` optional | `200 ItemDetailView`: `{item, plan_version}` | `404` item/project. Without `project_id`, the item resolves within the creator's tenant and `item.project_id` names its project. |
 | `GET /v1/items/:id/preview?project_id=` | Query `project_id` | Public item preview view | `404` item/project. |
-| `PATCH /v1/items/:id` | `{project_id, optional: slug, plan_version_id, product_ref, service_id, display_metadata, cover_url, video_url, gallery_urls}` | `200 ItemView` | `400` validation, gallery over 6, non-HTTPS media URL, URL over 2000 characters, or no Creator endpoint; `404` item/project/service; `409` duplicate slug or archived offer (`The offer is archived.`). `service_id` may be replaced but not null. |
+| `PATCH /v1/items/:id` | `{project_id, optional: slug, plan_version_id, product_ref, service_id, display_metadata, cover_url, video_url, gallery_urls, gallery_layout}` | `200 ItemView` | `400` validation, gallery over 6, unknown gallery layout, non-HTTPS media URL, URL over 2000 characters, or no Creator endpoint; `404` item/project/service; `409` duplicate slug or archived offer (`The offer is archived.`). `service_id` may be replaced but not null. |
 | `POST /v1/items/:id/publish?project_id=` | Query `project_id` | Published `ItemView` | `400` draft needs a creator connection, saved display metadata and a linked service with a resolved URL; `404`. Publish does not call the creator endpoint. |
 
 Item fields: `slug` matches `^[a-z0-9][a-z0-9-]{0,127}$` and is unique per
@@ -2608,9 +2602,10 @@ its creator sets a Service URL. Creator connection ids are UUIDs;
 blank or omitted `name` shows the slug to buyers and in console reads.
 `cover_url` and `video_url` are `https://` URLs up to 2000 characters or null
 (blank trims to null); `gallery_urls` is an array of up to 6 such URLs and
-keeps array order. An item's `link_id` is public; its `id` is internal. Item
-views return the saved `cover_url`, `video_url`, `gallery_urls`, `stage` and
-`on_sale`; offers without media return null and an empty list.
+keeps array order; `gallery_layout` is `grid`, `large` or null (default
+`grid`). An item's `link_id` is public; its `id` is internal. Item views
+return the saved `cover_url`, `video_url`, `gallery_urls`, `gallery_layout`,
+`stage` and `on_sale`; offers without media return null or an empty list.
 
 ### Connections (creator endpoint)
 
@@ -2691,8 +2686,8 @@ No auth unless noted.
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
 | `GET /v1/public/config` | None | `{"buyer_url": string or null}` | `200`; buyer host for building ticket links. |
-| `GET /v1/public/projects/:publicId` | Path random 12-character project public id | `PublicProject`: `{public_id, name, seller_name, theme, accent, mark_url, cover_url, intro_video_url, offers}` with published offers in console order, each carrying `link_id`, `slug`, `name`, `cover_url`, price, quota, validity, `availability` (`available`, `unavailable` or `unknown`) and `purchasable` | `404` unknown, sandbox or archived project; `401` never required. |
-| `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` with `cover_url`, `video_url`, `gallery_urls`, `availability` (`available`, `unavailable` or `unknown`), `available`, `unavailable_reason`, `on_sale` and derived reason when not on sale, `offer_state` (`published` or `removed`), `project` marketplace metadata, and `purchasable` true only when availability is `available`, on sale and the live path is Provider checkout | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse with the derived reason; the buy page keeps the form with `Try again` when availability is `unknown`. |
+| `GET /v1/public/projects/:publicId` | Path random 12-character project public id | `PublicProject`: `{public_id, name, seller_name, theme, accent, list_layout, cover_style, mark_url, cover_url, intro_video_url, offers}` with published offers in console order, each carrying `link_id`, `slug`, `name`, `cover_url`, `offer_position`, price, quota, validity, `availability` (`available`, `unavailable` or `unknown`) and `purchasable` | `404` unknown, sandbox or archived project; `401` never required. |
+| `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` with `cover_url`, `video_url`, `gallery_urls`, `gallery_layout`, `offer_position`, `availability` (`available`, `unavailable` or `unknown`), `available`, `unavailable_reason`, `on_sale` and derived reason when not on sale, `offer_state` (`published` or `removed`), `project` marketplace metadata (including `list_layout` and `cover_style`), and `purchasable` true only when availability is `available`, on sale and the live path is Provider checkout | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse with the derived reason; the buy page keeps the form with `Try again` when availability is `unknown`. |
 | `POST /v1/public/coupons/quote` | `{sellable_item_link_id, code}` | `{valid:true, discount_minor, final_price_minor}` or `{valid:false}` | `400` bad body; `404` unknown item; `409` unavailable coupon state. |
 | `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}` (live config URL), adds the handle to the `hb_purchase` cookie list (newest first, no duplicates, cap 5) | `400` schema; `404` item; `409` not on sale (with reason code) or idempotency conflict. Makes no creator call or reservation. Never falls back to `/purchase`. Retry same idempotency key; never log recovery email. |
 | `GET /v1/public/purchase?order_id=` | Cookie list or `Authorization: Bearer <purchase handle>`; optional `order_id` selects an entry from the list | `PurchaseStatus` including `payment_due_at`, `offer_link_id`, `service_url`, `access_active`, and `use_link` | `404` missing/unknown/mismatched handles or order not in list; `401` never; a cookie read clears the cookie when every handle is stale, but a request that uses an authorization header or a list that still holds a valid handle does not clear it. |
@@ -2774,7 +2769,10 @@ not HTTPS or includes a username or password.
 | List limit | 1-100, default 50 |
 | Profile display name | Max 120 characters |
 | Marketplace media link | `https://` URL, max 2000 characters; blank clears the slot |
-| Offer gallery | Up to 6 `https://` URLs, kept in array order |
+| Marketplace theme | `slip`, `exhibit`, `index`, `pillow`, `prompt`, `stamp`; three accent choices per theme |
+| Closed toggles | Project Offer list `cards` \| `rows`; Cover style `image` \| `art` \| `type`; Offer Gallery layout `grid` \| `large` |
+| Bundled theme art | 36 SVGs under `/media/defaults/`; platform content, zero creator quota |
+| Offer gallery | Up to 6 `https://` URLs, kept in array order; no default gallery art |
 | Payment window | 30 minutes after checkout start; unpaid orders expire on the next sweep |
 
 ## Security and logging

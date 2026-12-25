@@ -68,6 +68,8 @@ const project = {
   markUrl: null,
   coverUrl: null,
   introVideoUrl: null,
+  listLayout: null,
+  coverStyle: null,
   endpointCount: 0,
   planCount: 0,
   itemCount: 0,
@@ -116,6 +118,8 @@ function offers(): OfferStore {
         markUrl: marketplace.mark_url,
         coverUrl: marketplace.cover_url,
         introVideoUrl: marketplace.intro_video_url,
+        listLayout: marketplace.list_layout,
+        coverStyle: marketplace.cover_style,
       }),
     ),
     archiveProject: vi.fn<OfferStore['archiveProject']>(async () => ({
@@ -161,6 +165,7 @@ function offers(): OfferStore {
         coverUrl: null,
         videoUrl: null,
         galleryUrls: [],
+        galleryLayout: null,
         serviceId: null,
         serviceName: null,
         serviceUrl: null,
@@ -886,6 +891,8 @@ describe('creator API routes', () => {
         mark_url: 'https://media.example/mark.png',
         cover_url: null,
         intro_video_url: 'https://media.example/intro.mp4',
+        list_layout: 'cards',
+        cover_style: 'type',
       },
     });
     expect(saved.statusCode).toBe(200);
@@ -896,6 +903,8 @@ describe('creator API routes', () => {
       mark_url: 'https://media.example/mark.png',
       cover_url: null,
       intro_video_url: 'https://media.example/intro.mp4',
+      list_layout: 'cards',
+      cover_style: 'type',
     });
     expect(store.saveProjectMarketplace).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -907,6 +916,8 @@ describe('creator API routes', () => {
           mark_url: 'https://media.example/mark.png',
           cover_url: null,
           intro_video_url: 'https://media.example/intro.mp4',
+          list_layout: 'cards',
+          cover_style: 'type',
         },
         audit: expect.objectContaining({ action: 'project_marketplace_saved' }),
       }),
@@ -930,6 +941,22 @@ describe('creator API routes', () => {
       {
         theme: 'grid',
         accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
+      {
+        theme: 'pillow',
+        accent: 'bubblegum',
+        list_layout: 'grid',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
+      {
+        theme: 'stamp',
+        accent: 'tomato',
+        cover_style: 'poster',
         mark_url: null,
         cover_url: null,
         intro_video_url: null,
@@ -992,6 +1019,8 @@ describe('creator API routes', () => {
           mark_url: null,
           cover_url: null,
           intro_video_url: null,
+          list_layout: null,
+          cover_style: null,
         },
       }),
     );
@@ -4450,6 +4479,7 @@ describe('creator-api server', () => {
               coverUrl: null,
               videoUrl: null,
               galleryUrls: [],
+              galleryLayout: null,
               serviceId: null,
               serviceName: null,
               serviceUrl: null,
@@ -4477,6 +4507,8 @@ describe('creator-api server', () => {
       cover_url: null,
       video_url: null,
       gallery_urls: [],
+      gallery_layout: null,
+      offer_position: 1,
       price_minor: 500,
       currency: 'USD',
       quota: 100,
@@ -4500,6 +4532,8 @@ describe('creator-api server', () => {
         mark_url: null,
         cover_url: null,
         intro_video_url: null,
+        list_layout: null,
+        cover_style: null,
       },
     });
     expect(store.findItem).toHaveBeenCalledWith('creator-1', projectId, itemId);
@@ -4542,6 +4576,7 @@ describe('creator-api server', () => {
       coverUrl: null,
       videoUrl: null,
       galleryUrls: [],
+      galleryLayout: null,
       serviceId: null,
       serviceName: null,
       serviceUrl: null,
@@ -4610,6 +4645,7 @@ describe('creator-api server', () => {
       coverUrl: null,
       videoUrl: null,
       galleryUrls: [],
+      galleryLayout: null,
       serviceId: null,
       serviceName: null,
       serviceUrl: null,
@@ -4683,6 +4719,17 @@ describe('creator-api server', () => {
       },
     });
     expect(insecure.statusCode).toBe(400);
+
+    const badLayout = await server.inject({
+      method: 'PATCH',
+      url: `/v1/items/${itemId}`,
+      headers,
+      payload: {
+        project_id: projectId,
+        gallery_layout: 'masonry',
+      },
+    });
+    expect(badLayout.statusCode).toBe(400);
     expect(store.updateItem).not.toHaveBeenCalled();
   });
 
@@ -4711,6 +4758,7 @@ describe('creator-api server', () => {
       coverUrl: null,
       videoUrl: null,
       galleryUrls: [],
+      galleryLayout: null,
       stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -4787,6 +4835,7 @@ describe('creator-api server', () => {
       coverUrl: null,
       videoUrl: null,
       galleryUrls: [],
+      galleryLayout: null,
       stage: 'draft' as const,
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -4898,6 +4947,7 @@ describe('creator-api server', () => {
       cover_url: 'https://creator.example/cover.png',
       video_url: null,
       gallery_urls: ['https://creator.example/one.png'],
+      gallery_layout: 'large',
     };
     const displayMetadata = {
       name: 'Spring sale',
@@ -4927,6 +4977,7 @@ describe('creator-api server', () => {
       coverUrl: input.changes.cover_url ?? null,
       videoUrl: input.changes.video_url ?? null,
       galleryUrls: input.changes.gallery_urls ?? [],
+      galleryLayout: input.changes.gallery_layout ?? null,
       stage: 'draft' as const,
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -5003,6 +5054,7 @@ describe('creator-api server', () => {
       coverUrl: null,
       videoUrl: null,
       galleryUrls: [],
+      galleryLayout: null,
       stage: 'archived',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -5048,6 +5100,7 @@ describe('creator-api server', () => {
       coverUrl: null,
       videoUrl: null,
       galleryUrls: [],
+      galleryLayout: null,
       stage: 'published',
       publishedAt: null,
       createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -5160,6 +5213,7 @@ describe('creator-api server', () => {
       coverUrl: null,
       videoUrl: null,
       galleryUrls: [],
+      galleryLayout: null,
       serviceId: null,
       serviceName: null,
       serviceUrl: null,
@@ -5207,6 +5261,7 @@ describe('creator-api server', () => {
         coverUrl: input.changes.cover_url ?? null,
         videoUrl: input.changes.video_url ?? null,
         galleryUrls: input.changes.gallery_urls ?? [],
+        galleryLayout: input.changes.gallery_layout ?? null,
         serviceId: null,
         serviceName: null,
         serviceUrl: null,
@@ -6996,6 +7051,8 @@ describe('deployment contract', () => {
       mark_url: 'https://media.example/mark.png',
       cover_url: 'https://media.example/cover.png',
       intro_video_url: null,
+      list_layout: null,
+      cover_style: null,
     };
     const offer = {
       snapshot: {
@@ -7022,6 +7079,8 @@ describe('deployment contract', () => {
       coverUrl: 'https://media.example/offer.png',
       videoUrl: null,
       galleryUrls: ['https://media.example/gallery-1.png'],
+      galleryLayout: null,
+      offerPosition: 1,
       project: projectMeta,
       projectStatus: 'live' as const,
       projectConfig: {
@@ -7063,12 +7122,16 @@ describe('deployment contract', () => {
       mark_url: 'https://media.example/mark.png',
       cover_url: 'https://media.example/cover.png',
       intro_video_url: null,
+      list_layout: null,
+      cover_style: null,
       offers: [
         {
           link_id: 'starter-pack',
           slug: 'starter-pack',
           name: 'Starter',
           cover_url: 'https://media.example/offer.png',
+          gallery_layout: null,
+          offer_position: 1,
           price_minor: 500,
           currency: 'USD',
           quota: 100,

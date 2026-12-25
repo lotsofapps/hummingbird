@@ -461,7 +461,8 @@ suite('Postgres commerce store', () => {
        SET public_id = 'commercePub1', theme = 'exhibit', accent = 'sky',
            mark_url = 'https://img.example/mark.png',
            cover_url = 'https://img.example/project-cover.png',
-           intro_video_url = 'https://img.example/intro.mp4'
+           intro_video_url = 'https://img.example/intro.mp4',
+           list_layout = 'rows', cover_style = 'type'
        WHERE id = $1`,
       [projectId],
     );
@@ -490,12 +491,13 @@ suite('Postgres commerce store', () => {
         (creator_id, project_id, slug, link_id, plan_version_id, provider,
          product_ref, endpoint_url, creator_connection_id,
          display_metadata, published_at, stage, cover_url, video_url,
-         gallery_urls)
+         gallery_urls, gallery_layout)
        VALUES ($1, $2, 'item-one', 'commerce0001', $3, 'stripe', 'product-1',
          'https://creator.example/api', $4, '{"name":"Starter"}', now(),
          'published', 'https://img.example/offer-cover.png',
          'https://img.example/demo.mp4',
-         '["https://img.example/gallery-1.png","https://img.example/gallery-2.png"]'::jsonb)
+         '["https://img.example/gallery-1.png","https://img.example/gallery-2.png"]'::jsonb,
+         'large')
        RETURNING id`,
       [creatorId, projectId, plan.rows[0]!.id, creatorConnectionId],
     );
@@ -540,6 +542,8 @@ suite('Postgres commerce store', () => {
         'https://img.example/gallery-1.png',
         'https://img.example/gallery-2.png',
       ],
+      galleryLayout: 'large',
+      offerPosition: 1,
       project: {
         public_id: 'commercePub1',
         name: 'Default',
@@ -549,6 +553,8 @@ suite('Postgres commerce store', () => {
         mark_url: 'https://img.example/mark.png',
         cover_url: 'https://img.example/project-cover.png',
         intro_video_url: 'https://img.example/intro.mp4',
+        list_layout: 'rows',
+        cover_style: 'type',
       },
       ...publishedContext,
     });
@@ -568,6 +574,8 @@ suite('Postgres commerce store', () => {
         mark_url: 'https://img.example/mark.png',
         cover_url: 'https://img.example/project-cover.png',
         intro_video_url: 'https://img.example/intro.mp4',
+        list_layout: 'rows',
+        cover_style: 'type',
       },
       offers: [
         {
@@ -578,6 +586,8 @@ suite('Postgres commerce store', () => {
             'https://img.example/gallery-1.png',
             'https://img.example/gallery-2.png',
           ],
+          galleryLayout: 'large',
+          offerPosition: 1,
         },
       ],
     });
@@ -679,6 +689,8 @@ suite('Postgres commerce store', () => {
         'https://img.example/gallery-1.png',
         'https://img.example/gallery-2.png',
       ],
+      galleryLayout: 'large',
+      offerPosition: 1,
       project: {
         public_id: 'commercePub1',
         name: 'Default',
@@ -688,6 +700,8 @@ suite('Postgres commerce store', () => {
         mark_url: 'https://img.example/mark.png',
         cover_url: 'https://img.example/project-cover.png',
         intro_video_url: 'https://img.example/intro.mp4',
+        list_layout: 'rows',
+        cover_style: 'type',
       },
       ...publishedContext,
     });

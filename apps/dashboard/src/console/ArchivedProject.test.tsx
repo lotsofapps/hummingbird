@@ -26,6 +26,8 @@ function project(status: ProjectView['status']): ProjectView {
     mark_url: null,
     cover_url: null,
     intro_video_url: null,
+    list_layout: null,
+    cover_style: null,
     status,
     config: { sandbox: config, live: config },
     on_sale:
@@ -88,6 +90,7 @@ const publishedItem: ItemView = {
   cover_url: null,
   video_url: null,
   gallery_urls: [],
+  gallery_layout: null,
   stage: 'published' as const,
   on_sale: { on_sale: true } as const,
   published_at: time,

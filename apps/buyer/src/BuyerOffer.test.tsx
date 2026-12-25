@@ -25,6 +25,8 @@ function publicItem(overrides: Partial<PublicItem> = {}): PublicItem {
     unavailable_reason: null,
     purchasable: true,
     offer_state: 'published',
+    gallery_layout: null,
+    offer_position: 1,
     project: {
       public_id: 'pub-1',
       name: 'Willow',
@@ -34,6 +36,8 @@ function publicItem(overrides: Partial<PublicItem> = {}): PublicItem {
       mark_url: null,
       cover_url: null,
       intro_video_url: null,
+      list_layout: null,
+      cover_style: null,
     },
     ...overrides,
   };

@@ -1549,4 +1549,105 @@ suite('migrations against rows', () => {
       ),
     ).rejects.toThrow();
   });
+
+  it('accepts six themes, accents and toggle columns in migration 0052', async () => {
+    await pool.query('DROP SCHEMA public CASCADE');
+    await pool.query('CREATE SCHEMA public');
+    await applyMigrations(pool, {
+      until: '0051_marketplace_storefront.sql',
+    });
+
+    const creator = await pool.query<{ id: string }>(
+      'INSERT INTO creator DEFAULT VALUES RETURNING id',
+    );
+    const creatorId = creator.rows[0]!.id;
+    const project = await pool.query<{ id: string }>(
+      `INSERT INTO project (creator_id, name, status, made_live_at)
+       VALUES ($1, 'Themes', 'live', now()) RETURNING id`,
+      [creatorId],
+    );
+    const projectId = project.rows[0]!.id;
+    const plan = await pool.query<{ id: string }>(
+      `INSERT INTO plan_version
+         (creator_id, project_id, version, name, price_minor, currency,
+          quota, quota_unit, validity_seconds, operation_costs)
+       VALUES ($1, $2, 1, 'starter', 500, 'USD', 100, 'credits', 86400, '{}')
+       RETURNING id`,
+      [creatorId, projectId],
+    );
+    const item = await pool.query<{ id: string }>(
+      `INSERT INTO sellable_item
+         (creator_id, project_id, slug, plan_version_id, provider,
+          product_ref, endpoint_url, display_metadata)
+       VALUES ($1, $2, 'starter', $3, 'stripe', 'product-1',
+         'https://seed.example/api', '{"name":"Starter"}'::jsonb)
+       RETURNING id`,
+      [creatorId, projectId, plan.rows[0]!.id],
+    );
+
+    await applyMigrations(pool);
+
+    const columns = await pool.query<{
+      table_name: string;
+      column_name: string;
+    }>(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND ((table_name = 'project' AND column_name IN ('list_layout', 'cover_style'))
+           OR (table_name = 'sellable_item' AND column_name = 'gallery_layout'))`,
+    );
+    expect(columns.rows).toHaveLength(3);
+
+    const defaults = await pool.query<{
+      theme: string;
+      accent: string;
+      list_layout: string | null;
+      cover_style: string | null;
+    }>(
+      `SELECT theme, accent, list_layout, cover_style FROM project WHERE id = $1`,
+      [projectId],
+    );
+    expect(defaults.rows[0]).toEqual({
+      theme: 'slip',
+      accent: 'rust',
+      list_layout: null,
+      cover_style: null,
+    });
+
+    for (const [theme, accent] of [
+      ['pillow', 'bubblegum'],
+      ['pillow', 'sea'],
+      ['prompt', 'phosphor'],
+      ['prompt', 'ember'],
+      ['stamp', 'tomato'],
+      ['stamp', 'bubblegum'],
+    ]) {
+      await pool.query(
+        `UPDATE project SET theme = $2, accent = $3 WHERE id = $1`,
+        [projectId, theme, accent],
+      );
+    }
+    await pool.query(
+      `UPDATE project SET list_layout = 'cards', cover_style = 'art' WHERE id = $1`,
+      [projectId],
+    );
+    await pool.query(
+      `UPDATE sellable_item SET gallery_layout = 'large' WHERE id = $1`,
+      [item.rows[0]!.id],
+    );
+
+    for (const statement of [
+      `UPDATE project SET theme = 'neon' WHERE id = $1`,
+      `UPDATE project SET accent = 'amber' WHERE id = $1`,
+      `UPDATE project SET list_layout = 'grid' WHERE id = $1`,
+      `UPDATE project SET cover_style = 'video' WHERE id = $1`,
+      `UPDATE sellable_item SET gallery_layout = 'masonry' WHERE id = $1`,
+    ]) {
+      await expect(
+        pool.query(statement, [
+          statement.includes('sellable_item') ? item.rows[0]!.id : projectId,
+        ]),
+      ).rejects.toThrow();
+    }
+  });
 });

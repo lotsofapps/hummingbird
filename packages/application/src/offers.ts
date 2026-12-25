@@ -6,13 +6,16 @@ import type {
   CreateOfferView,
   CreatePlanRequest,
   CreatePlanVersionRequest,
+  CoverStyle,
   CouponView,
+  GalleryLayout,
   ItemDetailView,
   ItemView,
   MarketplaceAccent,
   MarketplaceTheme,
   ModeConfigView,
   OfferStage,
+  OfferListLayout,
   OfferOptionsView,
   OnSaleView,
   PlanDeletedView,
@@ -93,6 +96,8 @@ export type ProjectRecord = {
   markUrl: string | null;
   coverUrl: string | null;
   introVideoUrl: string | null;
+  listLayout: OfferListLayout | null;
+  coverStyle: CoverStyle | null;
   plan?: PlanAccessRecord;
   endpointCount: number;
   planCount: number;
@@ -134,6 +139,7 @@ export type ItemRecord = {
   coverUrl: string | null;
   videoUrl: string | null;
   galleryUrls: string[];
+  galleryLayout: GalleryLayout | null;
   stage: OfferStage;
   publishedAt: Date | null;
   createdAt: Date;
@@ -195,6 +201,8 @@ function itemChangesFromRequest(
     changes.video_url = marketplaceUrlValue(rawChanges.video_url);
   if (rawChanges.gallery_urls !== undefined)
     changes.gallery_urls = marketplaceGalleryValue(rawChanges.gallery_urls);
+  if (rawChanges.gallery_layout !== undefined)
+    changes.gallery_layout = rawChanges.gallery_layout;
   return changes;
 }
 
@@ -202,6 +210,7 @@ function previewItemView(
   item: ItemRecord,
   version: PlanRecord,
   project: ProjectRecord | null,
+  offerPosition = 1,
 ): PublicItem {
   const onSale = project
     ? onSaleFor(project, { stage: item.stage }, item.withinLiveSlots)
@@ -217,6 +226,8 @@ function previewItemView(
     cover_url: item.coverUrl,
     video_url: item.videoUrl,
     gallery_urls: item.galleryUrls,
+    gallery_layout: item.galleryLayout,
+    offer_position: offerPosition,
     price_minor: version.priceMinor,
     currency: version.currency,
     quota: version.quota,
@@ -249,6 +260,8 @@ function previewProjectMeta(
       mark_url: null,
       cover_url: null,
       intro_video_url: null,
+      list_layout: null,
+      cover_style: null,
     };
   }
   return {
@@ -260,6 +273,8 @@ function previewProjectMeta(
     mark_url: project.markUrl,
     cover_url: project.coverUrl,
     intro_video_url: project.introVideoUrl,
+    list_layout: project.listLayout,
+    cover_style: project.coverStyle,
   };
 }
 
@@ -619,6 +634,8 @@ function projectView(project: ProjectRecord): ProjectView {
     mark_url: project.markUrl,
     cover_url: project.coverUrl,
     intro_video_url: project.introVideoUrl,
+    list_layout: project.listLayout,
+    cover_style: project.coverStyle,
     on_sale: onSaleFor(project),
     endpoint_count: project.endpointCount,
     plan_count: project.planCount,
@@ -672,6 +689,7 @@ function itemView(
     cover_url: item.coverUrl,
     video_url: item.videoUrl,
     gallery_urls: item.galleryUrls,
+    gallery_layout: item.galleryLayout,
     stage: item.stage,
     on_sale: onSale,
     published_at: item.publishedAt?.toISOString() ?? null,
@@ -990,6 +1008,8 @@ export function createOfferUseCases({
         mark_url: marketplaceUrlValue(request.mark_url),
         cover_url: marketplaceUrlValue(request.cover_url),
         intro_video_url: marketplaceUrlValue(request.intro_video_url),
+        list_layout: request.list_layout,
+        cover_style: request.cover_style,
       };
       const at = now();
       const project = await store.saveProjectMarketplace({
@@ -1787,7 +1807,9 @@ export function createOfferUseCases({
       if (!version)
         throw new CommerceError('not_found', 'plan version not found');
       const project = await store.findProject(creatorId, projectId);
-      return previewItemView(item, version, project);
+      const items = await store.listItems(creatorId, projectId);
+      const position = items.findIndex((entry) => entry.id === item.id) + 1;
+      return previewItemView(item, version, project, Math.max(position, 1));
     },
     async listCoupons(creatorId: string): Promise<CouponView[]> {
       return (await store.listCoupons?.(creatorId)) ?? [];

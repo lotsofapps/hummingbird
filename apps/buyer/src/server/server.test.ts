@@ -122,6 +122,8 @@ function publicItem(overrides: Partial<PublicItem> = {}): PublicItem {
     unavailable_reason: null,
     purchasable: true,
     offer_state: 'published',
+    gallery_layout: null,
+    offer_position: 1,
     project: {
       public_id: 'pubProject01',
       name: 'Northline Maps',
@@ -131,6 +133,8 @@ function publicItem(overrides: Partial<PublicItem> = {}): PublicItem {
       mark_url: null,
       cover_url: null,
       intro_video_url: null,
+      list_layout: null,
+      cover_style: null,
     },
     ...overrides,
   };
@@ -146,6 +150,8 @@ function publicProject(overrides: Partial<PublicProject> = {}): PublicProject {
     mark_url: null,
     cover_url: null,
     intro_video_url: null,
+    list_layout: null,
+    cover_style: null,
     offers: [],
     ...overrides,
   };
@@ -193,6 +199,28 @@ describe('buyer server', () => {
       expect(await asset.text()).toContain('buyer');
       expect((await fetch(`${url}/missing.js`)).status).toBe(404);
       expect((await rawRequest(url, '/../secret')).status).toBe(400);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('serves bundled theme art under /media/defaults', async () => {
+    const dir = clientDir();
+    mkdirSync(join(dir, 'media', 'defaults'), { recursive: true });
+    writeFileSync(join(dir, 'media', 'defaults', 'slip-cover.svg'), '<svg/>');
+    const buyer = createBuyerServer({ clientDir: dir });
+    servers.push(buyer);
+    const { url } = await buyer.listen(0, '127.0.0.1');
+    try {
+      const art = await fetch(`${url}/media/defaults/slip-cover.svg`);
+      expect(art.status).toBe(200);
+      expect(art.headers.get('content-type')).toBe('image/svg+xml');
+      expect(art.headers.get('cache-control')).toBe('no-store');
+      expect(art.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(await art.text()).toBe('<svg/>');
+      expect(
+        (await fetch(`${url}/media/defaults/missing-cover.svg`)).status,
+      ).toBe(404);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -386,6 +414,8 @@ describe('buyer server', () => {
                 validity_seconds: 2_592_000,
                 availability: 'available',
                 purchasable: true,
+                gallery_layout: null,
+                offer_position: 1,
               },
               {
                 link_id: 'pausedLink12',
@@ -399,6 +429,8 @@ describe('buyer server', () => {
                 validity_seconds: 2_592_000,
                 availability: 'unavailable',
                 purchasable: false,
+                gallery_layout: null,
+                offer_position: 2,
               },
             ],
           }),

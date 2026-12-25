@@ -2521,3 +2521,26 @@ body:has(.hb) { padding-bottom: 0; }
 .hb .field-gallery .gallery-row .note.err { grid-column: 2 / -1; padding: 0; }
 .hb .gallery-num { font-family: var(--hb-mono); font-size: 12px; color: var(--hb-muted); }
 .hb .edit-status { margin: 0; }
+
+
+/* Marketplace: theme toggles, action rows and missing-media checklist. */
+.hb .mk-url-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hb .field .mk-url-row input { flex: 1 1 260px; width: auto; min-width: 0; }
+.hb .mk-url-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.hb .mk-act { min-height: 42px; }
+.hb .mk-toggle { margin-top: 18px; }
+.hb .mk-how { margin-top: 14px; }
+.hb .mk-how summary { cursor: pointer; font-family: var(--hb-ui); font-size: 14px; font-weight: 600; color: var(--hb-ink); }
+.hb .mk-how p { margin-top: 8px; }
+.hb .mk-checklist { margin-top: 10px; }
+.hb .mk-check-line { margin-top: 6px; font-family: var(--hb-ui); font-size: 14px; color: var(--hb-ink-2); }
+.hb .mk-check-line a, .hb .mk-check-line button.lnk { color: var(--hb-ink); text-decoration: underline; text-underline-offset: 2px; }
+.hb .mk-check-line .mk-clear { margin-left: 8px; color: var(--hb-muted); }
+.hb .mk-swatch.sw-bubblegum { background: #c2255c; }
+.hb .mk-swatch.sw-grape { background: #5f3dc4; }
+.hb .mk-swatch.sw-sea { background: #0b6b7a; }
+.hb .mk-swatch.sw-phosphor { background: #8ef0a6; }
+.hb .mk-swatch.sw-ice { background: #8cc8ff; }
+.hb .mk-swatch.sw-ember { background: #ffa56b; }
+.hb .mk-swatch.sw-tomato { background: #ff5a36; }
+.hb .mk-swatch.sw-acid { background: #c6f03a; }

@@ -21,6 +21,11 @@ import type {
   TicketSpendResult,
 } from '@hummingbird/application/commerce';
 import { CommerceError } from '@hummingbird/domain/errors';
+import type {
+  CoverStyle,
+  GalleryLayout,
+  OfferListLayout,
+} from '@hummingbird/contracts';
 import {
   marketplaceAccentView,
   marketplaceThemeView,
@@ -560,6 +565,8 @@ type PublishedItemRow = {
   cover_url: string | null;
   video_url: string | null;
   gallery_urls: unknown;
+  gallery_layout: unknown;
+  offer_position: number;
   seller_name: string | null;
   project_name: string;
   project_public_id: string;
@@ -568,6 +575,8 @@ type PublishedItemRow = {
   project_mark_url: string | null;
   project_cover_url: string | null;
   project_intro_video_url: string | null;
+  project_list_layout: unknown;
+  project_cover_style: unknown;
   project_status: PublishedItem['projectStatus'];
   project_config: unknown;
   plan_paid: boolean;
@@ -581,7 +590,7 @@ const publishedItemSelect = `item.id AS sellable_item_id, item.link_id,
   item.creator_id, item.project_id, item.slug, item.product_ref,
   item.plan_version_id, item.creator_connection_id,
   connection.endpoint_url, item.display_metadata,
-  item.cover_url, item.video_url, item.gallery_urls,
+  item.cover_url, item.video_url, item.gallery_urls, item.gallery_layout,
   plan.price_minor, plan.currency, plan.quota,
   plan.quota_unit, plan.validity_seconds,
   plan.operation_costs AS operations,
@@ -593,6 +602,8 @@ const publishedItemSelect = `item.id AS sellable_item_id, item.link_id,
   project.mark_url AS project_mark_url,
   project.cover_url AS project_cover_url,
   project.intro_video_url AS project_intro_video_url,
+  project.list_layout AS project_list_layout,
+  project.cover_style AS project_cover_style,
   project.status AS project_status,
   project.config AS project_config,
   ${planPaidSql('service_plan')} AS plan_paid,
@@ -604,8 +615,9 @@ const publishedItemSelect = `item.id AS sellable_item_id, item.link_id,
   )} AS plan_within_live_slots,
   item.stage AS offer_stage,
   item_service.normalized_path AS service_path,
-  endpoint.endpoint_url AS service_endpoint_url
+  endpoint.endpoint_url AS service_endpoint_url`;
 
+const publishedItemFrom = `
   FROM sellable_item AS item
   JOIN project
     ON project.creator_id = item.creator_id
@@ -639,7 +651,25 @@ function galleryUrlsView(value: unknown): string[] {
     .slice(0, 6);
 }
 
-function publishedItemRecord(row: PublishedItemRow): PublishedItem {
+function offerListLayoutView(value: unknown): OfferListLayout | null {
+  if (value === 'cards' || value === 'rows') return value;
+  return null;
+}
+
+function coverStyleView(value: unknown): CoverStyle | null {
+  if (value === 'image' || value === 'art' || value === 'type') return value;
+  return null;
+}
+
+function galleryLayoutView(value: unknown): GalleryLayout | null {
+  if (value === 'grid' || value === 'large') return value;
+  return null;
+}
+
+function publishedItemRecord(
+  row: PublishedItemRow,
+  offerPosition = row.offer_position,
+): PublishedItem {
   const metadata = row.display_metadata as Record<string, unknown>;
   const projectConfig = normalizeProjectConfig(row.project_config);
   const projectMode =
@@ -676,6 +706,8 @@ function publishedItemRecord(row: PublishedItemRow): PublishedItem {
     coverUrl: row.cover_url,
     videoUrl: row.video_url,
     galleryUrls: galleryUrlsView(row.gallery_urls),
+    galleryLayout: galleryLayoutView(row.gallery_layout),
+    offerPosition,
     project: {
       public_id: row.project_public_id,
       name: row.project_name,
@@ -685,6 +717,8 @@ function publishedItemRecord(row: PublishedItemRow): PublishedItem {
       mark_url: row.project_mark_url,
       cover_url: row.project_cover_url,
       intro_video_url: row.project_intro_video_url,
+      list_layout: offerListLayoutView(row.project_list_layout),
+      cover_style: coverStyleView(row.project_cover_style),
     },
     projectStatus: row.project_status,
     projectConfig,
@@ -718,7 +752,15 @@ export class PostgresCommerceStore implements CommerceStore {
 
   async findPublishedItem(linkId: string): Promise<PublishedItem | null> {
     const result = await this.pool.query<PublishedItemRow>(
-      `SELECT ${publishedItemSelect}
+      `SELECT ${publishedItemSelect},
+        (SELECT count(*)::int
+         FROM sellable_item AS prior
+         WHERE prior.creator_id = item.creator_id
+           AND prior.project_id = item.project_id
+           AND prior.stage = 'published'
+           AND (prior.created_at, prior.id) <= (item.created_at, item.id)
+        ) AS offer_position
+       ${publishedItemFrom}
        WHERE item.link_id = $1`,
       [linkId],
     );
@@ -740,12 +782,15 @@ export class PostgresCommerceStore implements CommerceStore {
       mark_url: string | null;
       cover_url: string | null;
       intro_video_url: string | null;
+      list_layout: unknown;
+      cover_style: unknown;
       seller_name: string;
     }>(
       `SELECT project.id, project.creator_id, project.name,
               project.public_id, project.status,
               project.theme, project.accent, project.mark_url,
               project.cover_url, project.intro_video_url,
+              project.list_layout, project.cover_style,
               COALESCE(creator.display_name, project.name) AS seller_name
        FROM project
        JOIN creator ON creator.id = project.creator_id
@@ -756,6 +801,7 @@ export class PostgresCommerceStore implements CommerceStore {
     if (!project) return null;
     const offerResult = await this.pool.query<PublishedItemRow>(
       `SELECT ${publishedItemSelect}
+       ${publishedItemFrom}
        WHERE item.creator_id = $1
          AND item.project_id = $2
          AND item.stage = 'published'
@@ -774,9 +820,13 @@ export class PostgresCommerceStore implements CommerceStore {
         mark_url: project.mark_url,
         cover_url: project.cover_url,
         intro_video_url: project.intro_video_url,
+        list_layout: offerListLayoutView(project.list_layout),
+        cover_style: coverStyleView(project.cover_style),
       },
       sellerName: project.seller_name,
-      offers: offerResult.rows.map(publishedItemRecord),
+      offers: offerResult.rows.map((row, index) =>
+        publishedItemRecord(row, index + 1),
+      ),
     };
   }
 

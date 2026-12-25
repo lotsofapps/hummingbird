@@ -33,6 +33,8 @@ function project(overrides: Partial<ProjectView> = {}): ProjectView {
     mark_url: 'https://img.example/mark.png',
     cover_url: 'https://img.example/cover.png',
     intro_video_url: 'https://img.example/intro.mp4',
+    list_layout: null,
+    cover_style: null,
     on_sale: { on_sale: true },
     endpoint_count: 1,
     plan_count: 1,
@@ -55,20 +57,34 @@ describe('marketplace page', () => {
       />,
     );
     expect(html).toContain('https://hmb.sh/p/pub_project_1');
-    expect(html).toContain('aria-label="Slip"');
-    expect(html).toContain('aria-label="Exhibit"');
-    expect(html).toContain('aria-label="Index"');
+    for (const theme of [
+      ['Slip', 'home-slip'],
+      ['Exhibit', 'home-exhibit'],
+      ['Index', 'home-index'],
+      ['Pillow', 'home-pillow'],
+      ['Prompt', 'home-prompt'],
+      ['Stamp', 'home-stamp'],
+    ]) {
+      expect(html).toContain(`aria-label="${theme[0]}"`);
+      expect(html).toContain(`src="/marketplace/${theme[1]}.png"`);
+    }
     expect(html).toContain('aria-label="Amber (default)"');
     expect(html).toContain('aria-label="Sky"');
     expect(html).toContain('aria-label="Lime"');
+    expect(html).toContain('aria-label="Cards (default)"');
+    expect(html).toContain('aria-label="Rows"');
+    expect(html).toContain('Default for Exhibit');
+    expect(html).toContain('aria-label="Image (default)"');
+    expect(html).toContain('aria-label="Theme art"');
+    expect(html).toContain('aria-label="Type cover"');
     expect(html).toContain('value="https://img.example/mark.png"');
     expect(html).toContain('value="https://img.example/cover.png"');
     expect(html).toContain('value="https://img.example/intro.mp4"');
+    expect(html).toContain('Use theme mark');
+    expect(html).toContain('Use theme art');
+    expect(html).toContain('Use a type cover');
     expect(html).toContain('Exhibit only');
     expect(html).toContain('<b>Saved</b>');
-    expect(html).not.toContain(
-      '<span class="mk-pill">Not shown in this theme</span>',
-    );
     expect(html).not.toContain('type="color"');
     expect(html).not.toContain('>Save<');
   });
@@ -85,6 +101,60 @@ describe('marketplace page', () => {
     expect(html).toContain('aria-label="Rust (default)"');
     expect(html).toContain('aria-label="Pine"');
     expect(html).toContain('aria-label="Navy"');
+    expect(html).toContain('Default for Slip');
+    expect(html).toContain('aria-label="Rows (default)"');
+    expect(html).toContain('aria-label="Cards"');
+  });
+
+  it('offers each theme its own three accents and default list layout', () => {
+    const expectations = [
+      {
+        theme: 'pillow',
+        label: 'Pillow',
+        accent: 'bubblegum',
+        accents: ['Bubblegum (default)', 'Grape', 'Sea'],
+        listDefault: 'Cards (default)',
+        listOther: 'Rows',
+      },
+      {
+        theme: 'prompt',
+        label: 'Prompt',
+        accent: 'phosphor',
+        accents: ['Phosphor (default)', 'Ice', 'Ember'],
+        listDefault: 'Rows (default)',
+        listOther: 'Cards',
+      },
+      {
+        theme: 'stamp',
+        label: 'Stamp',
+        accent: 'tomato',
+        accents: ['Tomato (default)', 'Acid', 'Bubblegum'],
+        listDefault: 'Cards (default)',
+        listOther: 'Rows',
+      },
+    ] as const;
+    for (const {
+      theme,
+      label,
+      accent,
+      accents,
+      listDefault,
+      listOther,
+    } of expectations) {
+      const html = renderToStaticMarkup(
+        <MarketplacePage
+          project={project({ theme, accent })}
+          navigate={noop}
+          onProjectUpdated={noop}
+        />,
+      );
+      for (const accentLabel of accents) {
+        expect(html, theme).toContain(`aria-label="${accentLabel}"`);
+      }
+      expect(html, theme).toContain(`Default for ${label}`);
+      expect(html, theme).toContain(`aria-label="${listDefault}"`);
+      expect(html, theme).toContain(`aria-label="${listOther}"`);
+    }
   });
 });
 

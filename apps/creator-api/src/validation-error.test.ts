@@ -730,6 +730,12 @@ describe('schema messages', () => {
         plan_version_id: 'not-an-id',
       }),
     ).toBe('Plan version id must be a valid id.');
+    expect(
+      messageFor(updateItemRequest, {
+        project_id: projectId,
+        gallery_layout: 'masonry',
+      }),
+    ).toBe('Gallery layout must be one of: grid, large.');
   });
 
   it('explains project marketplace fields', () => {
@@ -750,7 +756,29 @@ describe('schema messages', () => {
         cover_url: null,
         intro_video_url: null,
       }),
-    ).toBe('Theme must be one of: slip, exhibit, index.');
+    ).toBe(
+      'Theme must be one of: slip, exhibit, index, pillow, prompt, stamp.',
+    );
+    expect(
+      messageFor(saveProjectMarketplaceRequest, {
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+        list_layout: 'grid',
+      }),
+    ).toBe('Offer list must be one of: cards, rows.');
+    expect(
+      messageFor(saveProjectMarketplaceRequest, {
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+        cover_style: 'video',
+      }),
+    ).toBe('Cover style must be one of: image, art, type.');
   });
 
   it('explains project config fields', () => {

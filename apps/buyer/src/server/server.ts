@@ -361,7 +361,11 @@ export function createBuyerServer(
       sendHtml(
         response,
         404,
-        renderProjectNotAvailablePage(item.seller_name),
+        renderProjectNotAvailablePage(
+          item.seller_name,
+          item.project.theme,
+          item.project.accent,
+        ),
         headOnly,
       );
       return true;

@@ -86,14 +86,61 @@ const displayMetadata = z.object({
   image_url: z.url().max(2000),
 });
 
-export const marketplaceThemes = ['slip', 'exhibit', 'index'] as const;
+export const marketplaceThemes = [
+  'slip',
+  'exhibit',
+  'index',
+  'pillow',
+  'prompt',
+  'stamp',
+] as const;
 
 export type MarketplaceTheme = (typeof marketplaceThemes)[number];
+
+export const offerListLayouts = ['cards', 'rows'] as const;
+export type OfferListLayout = (typeof offerListLayouts)[number];
+
+export const coverStyles = ['image', 'art', 'type'] as const;
+export type CoverStyle = (typeof coverStyles)[number];
+
+export const galleryLayouts = ['grid', 'large'] as const;
+export type GalleryLayout = (typeof galleryLayouts)[number];
+
+export const themeDefaultListLayout: Record<MarketplaceTheme, OfferListLayout> =
+  {
+    slip: 'rows',
+    exhibit: 'cards',
+    index: 'rows',
+    pillow: 'cards',
+    prompt: 'rows',
+    stamp: 'cards',
+  };
+
+export function offerListLayoutView(
+  theme: MarketplaceTheme,
+  value: unknown,
+): OfferListLayout {
+  const parsed = z.enum(offerListLayouts).safeParse(value);
+  return parsed.success ? parsed.data : themeDefaultListLayout[theme];
+}
+
+export function coverStyleView(value: unknown): CoverStyle {
+  const parsed = z.enum(coverStyles).safeParse(value);
+  return parsed.success ? parsed.data : 'image';
+}
+
+export function galleryLayoutView(value: unknown): GalleryLayout {
+  const parsed = z.enum(galleryLayouts).safeParse(value);
+  return parsed.success ? parsed.data : 'grid';
+}
 
 export const themeAccents = {
   slip: ['rust', 'pine', 'navy'],
   exhibit: ['amber', 'sky', 'lime'],
   index: ['cobalt', 'green', 'plum'],
+  pillow: ['bubblegum', 'grape', 'sea'],
+  prompt: ['phosphor', 'ice', 'ember'],
+  stamp: ['tomato', 'acid', 'bubblegum'],
 } as const satisfies Record<MarketplaceTheme, readonly string[]>;
 
 export const themeAccentOptions = {
@@ -112,6 +159,21 @@ export const themeAccentOptions = {
     { id: 'green', label: 'Green' },
     { id: 'plum', label: 'Plum' },
   ],
+  pillow: [
+    { id: 'bubblegum', label: 'Bubblegum' },
+    { id: 'grape', label: 'Grape' },
+    { id: 'sea', label: 'Sea' },
+  ],
+  prompt: [
+    { id: 'phosphor', label: 'Phosphor' },
+    { id: 'ice', label: 'Ice' },
+    { id: 'ember', label: 'Ember' },
+  ],
+  stamp: [
+    { id: 'tomato', label: 'Tomato' },
+    { id: 'acid', label: 'Acid' },
+    { id: 'bubblegum', label: 'Bubblegum' },
+  ],
 } as const satisfies Record<
   MarketplaceTheme,
   readonly { id: MarketplaceAccent; label: string }[]
@@ -121,15 +183,32 @@ export type ThemeAccents = typeof themeAccents;
 export type MarketplaceAccent = ThemeAccents[MarketplaceTheme][number];
 
 export const marketplaceAccents = [
-  ...themeAccents.slip,
-  ...themeAccents.exhibit,
-  ...themeAccents.index,
-] as const;
+  'rust',
+  'pine',
+  'navy',
+  'amber',
+  'sky',
+  'lime',
+  'cobalt',
+  'green',
+  'plum',
+  'bubblegum',
+  'grape',
+  'sea',
+  'phosphor',
+  'ice',
+  'ember',
+  'tomato',
+  'acid',
+] as const satisfies readonly MarketplaceAccent[];
 
 export const themeDefaultAccent: Record<MarketplaceTheme, MarketplaceAccent> = {
   slip: 'rust',
   exhibit: 'amber',
   index: 'cobalt',
+  pillow: 'bubblegum',
+  prompt: 'phosphor',
+  stamp: 'tomato',
 };
 
 export function accentsForTheme(
@@ -192,6 +271,8 @@ export const saveProjectMarketplaceRequest = z.object({
   mark_url: mediaUrl.default(null),
   cover_url: mediaUrl.default(null),
   intro_video_url: mediaUrl.default(null),
+  list_layout: z.enum(offerListLayouts).nullable().default(null),
+  cover_style: z.enum(coverStyles).nullable().default(null),
 });
 
 export type SaveProjectMarketplaceRequest = z.infer<
@@ -204,6 +285,8 @@ export type ProjectMarketplaceView = {
   mark_url: string | null;
   cover_url: string | null;
   intro_video_url: string | null;
+  list_layout: OfferListLayout | null;
+  cover_style: CoverStyle | null;
 };
 
 export const createItemRequest = z.object({
@@ -216,6 +299,7 @@ export const createItemRequest = z.object({
   cover_url: mediaUrl.default(null),
   video_url: mediaUrl.default(null),
   gallery_urls: galleryUrlList.default([]),
+  gallery_layout: z.enum(galleryLayouts).nullable().default(null),
 });
 
 /**
@@ -245,6 +329,7 @@ export const updateItemRequest = z.object({
   cover_url: mediaUrl.optional(),
   video_url: mediaUrl.optional(),
   gallery_urls: galleryUrlList.optional(),
+  gallery_layout: z.enum(galleryLayouts).nullable().optional(),
 });
 
 export const provisionCreatorRequest = z.object({
@@ -398,6 +483,8 @@ export type ProjectView = {
   mark_url: string | null;
   cover_url: string | null;
   intro_video_url: string | null;
+  list_layout: OfferListLayout | null;
+  cover_style: CoverStyle | null;
   on_sale: OnSaleView;
   endpoint_count: number;
   plan_count: number;
@@ -442,6 +529,7 @@ export type ItemView = {
   cover_url: string | null;
   video_url: string | null;
   gallery_urls: string[];
+  gallery_layout: GalleryLayout | null;
   stage: OfferStage;
   on_sale: OnSaleView;
   published_at: string | null;

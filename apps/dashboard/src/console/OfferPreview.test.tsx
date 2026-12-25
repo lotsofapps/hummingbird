@@ -23,6 +23,7 @@ const draft: ItemView = {
   cover_url: 'https://img.example/cover.png',
   video_url: 'https://img.example/demo.mp4',
   gallery_urls: ['https://img.example/one.png'],
+  gallery_layout: null,
   stage: 'draft' as const,
   on_sale: {
     on_sale: false,
@@ -74,6 +75,8 @@ const project: ProjectView = {
   mark_url: 'https://img.example/mark.png',
   cover_url: 'https://img.example/project-cover.png',
   intro_video_url: null,
+  list_layout: null,
+  cover_style: null,
   on_sale: { on_sale: true },
   endpoint_count: 1,
   plan_count: 1,
@@ -91,7 +94,7 @@ describe('offer preview', () => {
     expect(html).toContain('title="Buyer page preview"');
     expect(html).toContain('t-exhibit acc-amber');
 
-    const page = previewDocument(draft, plan, project);
+    const page = previewDocument({ item: draft, plan, project });
     expect(page).toContain('<body class="t-exhibit acc-amber">');
     expect(page).toContain('class="mark" src="https://img.example/mark.png"');
     expect(page).toContain('src="https://img.example/cover.png"');
@@ -104,18 +107,37 @@ describe('offer preview', () => {
   });
 
   it('renders a different page for each theme and accent', () => {
-    const documents = (['slip', 'exhibit', 'index'] as const).map((theme) =>
-      previewDocument(draft, plan, {
-        ...project,
-        theme,
-        accent:
-          theme === 'slip' ? 'rust' : theme === 'exhibit' ? 'amber' : 'cobalt',
+    const themes = [
+      ['slip', 'rust'],
+      ['exhibit', 'amber'],
+      ['index', 'cobalt'],
+      ['pillow', 'bubblegum'],
+      ['prompt', 'phosphor'],
+      ['stamp', 'tomato'],
+    ] as const;
+    const documents = themes.map(([theme, accent]) =>
+      previewDocument({
+        item: draft,
+        plan,
+        project: { ...project, theme, accent },
       }),
     );
-    expect(new Set(documents).size).toBe(3);
-    expect(documents[0]).toContain('<body class="t-slip acc-rust">');
-    expect(documents[1]).toContain('<body class="t-exhibit acc-amber">');
-    expect(documents[2]).toContain('<body class="t-index acc-cobalt">');
+    expect(new Set(documents).size).toBe(6);
+    for (const [index, [theme, accent]] of themes.entries()) {
+      expect(documents[index]).toContain(
+        `<body class="t-${theme} acc-${accent}">`,
+      );
+    }
+  });
+
+  it('renders offer cover art fallback and gallery layout', () => {
+    const page = previewDocument({
+      item: { ...draft, cover_url: null, gallery_layout: 'large' },
+      plan,
+      project: { ...project, theme: 'pillow', accent: 'bubblegum' },
+    });
+    expect(page).toContain('/media/defaults/pillow-offer-1.svg');
+    expect(page).toContain('gallery large');
   });
 
   it('uses the slug when the display name is missing or blank', () => {
