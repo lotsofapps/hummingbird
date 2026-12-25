@@ -54,6 +54,7 @@ export {
 } from './commerce.js';
 export type {
   AvailabilityResponse,
+  AvailabilityState,
   CheckoutRequest,
   CheckoutResponse,
   ClaimPreview,

@@ -442,7 +442,8 @@ export function createBuyerServer(
     const idempotencyKey = uuidPattern.test(suppliedKey)
       ? suppliedKey
       : randomUUID();
-    return { email, idempotencyKey };
+    const retry = fields.get('retry') === '1';
+    return { email, idempotencyKey, retry };
   }
 
   function checkoutHeaders(request: IncomingMessage): Record<string, string> {
@@ -565,6 +566,19 @@ export function createBuyerServer(
     const { status, item } = await fetchItem(linkId);
     if (status !== 200 && status !== 404) {
       sendText(response, 502, 'The service is not reachable.');
+      return;
+    }
+    if (form.retry) {
+      sendItemState(
+        response,
+        item,
+        linkId,
+        {
+          idempotencyKey: form.idempotencyKey,
+          ...(form.email !== '' ? { email: form.email } : {}),
+        },
+        false,
+      );
       return;
     }
     if (!isBuyableItem(item)) {

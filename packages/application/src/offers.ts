@@ -225,6 +225,7 @@ function previewItemView(
     endpoint_url: item.endpointUrl,
     seller_name: project?.name ?? 'the seller',
     operations: version.operations,
+    availability: 'available',
     available: true,
     unavailable_reason: null,
     purchasable: purchasable === true,

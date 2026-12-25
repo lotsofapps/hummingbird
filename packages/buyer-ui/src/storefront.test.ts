@@ -26,6 +26,7 @@ function offer(
     quota: 500,
     quota_unit: 'credits',
     validity_seconds: 2_592_000,
+    availability: 'available',
     purchasable: true,
     ...overrides,
   };
@@ -70,6 +71,7 @@ function item(overrides: Partial<PublicItem> = {}): PublicItem {
     endpoint_url: 'https://api.northline.example/maps',
     seller_name: 'Northline',
     operations: {},
+    availability: 'available',
     available: true,
     unavailable_reason: null,
     purchasable: true,
@@ -113,6 +115,7 @@ describe('marketplace project page', () => {
             link_id: 'pausedLink12',
             slug: 'pass',
             name: 'Starter Pass',
+            availability: 'unavailable',
             purchasable: false,
           }),
         ],
@@ -153,6 +156,7 @@ describe('marketplace project page', () => {
           offer({
             link_id: 'pausedLink12',
             name: 'Starter Pass',
+            availability: 'unavailable',
             purchasable: false,
             cover_url: null,
           }),
@@ -195,6 +199,7 @@ describe('marketplace project page', () => {
           offer({
             link_id: 'pausedLink12',
             name: 'Starter Pass',
+            availability: 'unavailable',
             purchasable: false,
             cover_url: 'https://img.example/thumb.svg',
           }),
@@ -240,6 +245,28 @@ describe('marketplace project page', () => {
     expect(html).not.toContain('not-a-url');
     expect(html).not.toContain('<video');
     expect(html).toContain('&lt;b&gt;Names &amp; stuff&lt;/b&gt;');
+  });
+
+  it('keeps an unknown offer as a normal link in every theme', () => {
+    for (const theme of ['slip', 'exhibit', 'index'] as const) {
+      const html = renderProjectPage(
+        project({
+          theme,
+          offers: [
+            offer({
+              link_id: 'unknownLink12',
+              name: 'Starter Pass',
+              availability: 'unknown',
+              purchasable: false,
+            }),
+          ],
+        }),
+      );
+      expect(html, theme).toContain('href="/buy/unknownLink12"');
+      expect(html, theme).not.toContain('Unavailable');
+      expect(html, theme).not.toContain('class="row off"');
+      expect(html, theme).not.toContain('class="card off"');
+    }
   });
 
   it('escapes text in titles, names, seller lines and search data', () => {
@@ -291,6 +318,8 @@ describe('marketplace buy page', () => {
   it('renders Exhibit hero, video with cover poster, gallery of six, and no form when paused', () => {
     const html = renderBuyPage(
       item({
+        availability: 'unavailable',
+        available: false,
         purchasable: false,
         project: { ...item().project, theme: 'exhibit', accent: 'amber' },
       }),
@@ -316,6 +345,67 @@ describe('marketplace buy page', () => {
     expect(html).not.toContain('class="email"');
     expect(html).toContain('<video');
     expect(html).not.toContain('<footer');
+  });
+
+  it.each(['slip', 'exhibit', 'index'] as const)(
+    'shows the creator reason when availability is unavailable (%s)',
+    (theme) => {
+      const html = renderBuyPage(
+        item({
+          availability: 'unavailable',
+          available: false,
+          unavailable_reason: 'Down for maintenance',
+          purchasable: false,
+          project: { ...item().project, theme },
+        }),
+        'offerLink1234',
+        { idempotencyKey: key },
+      );
+      expect(html).toContain('class="paused"');
+      expect(html).toContain('Down for maintenance');
+      expect(html).toContain('Not available');
+      expect(html).not.toContain('<form class="buyform"');
+    },
+  );
+
+  it.each(['slip', 'exhibit', 'index'] as const)(
+    'keeps the buy form with Try again when availability is unknown (%s)',
+    (theme) => {
+      const html = renderBuyPage(
+        item({
+          availability: 'unknown',
+          available: false,
+          unavailable_reason: null,
+          purchasable: false,
+          project: { ...item().project, theme },
+        }),
+        'offerLink1234',
+        { idempotencyKey: key },
+      );
+      expect(html).toContain('<form class="buyform"');
+      expect(html).toContain('name="retry" value="1"');
+      expect(html).toContain(
+        'The seller’s service could not be reached. Try again.',
+      );
+      expect(html).toContain('>Try again</button>');
+      expect(html).not.toContain('Not available right now');
+      expect(html).not.toContain('class="paused"');
+    },
+  );
+
+  it('escapes the unavailable reason text', () => {
+    const html = renderBuyPage(
+      item({
+        availability: 'unavailable',
+        available: false,
+        unavailable_reason: '<b>closed</b>',
+        purchasable: false,
+      }),
+      'offerLink1234',
+      { idempotencyKey: key },
+    );
+    expect(html).toContain('&lt;b&gt;closed&lt;/b&gt;');
+    expect(html).not.toContain('<b>closed</b>');
   });
 
   it('renders Index buy page gallery of four without video', () => {

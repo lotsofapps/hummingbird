@@ -1023,6 +1023,7 @@ describe('offer use cases', () => {
         'https://media.example/two.png',
       ],
       seller_name: 'Index Studio',
+      availability: 'available',
       offer_state: 'published',
       project: {
         public_id: 'pub_project_1',

@@ -20,6 +20,7 @@ function publicItem(overrides: Partial<PublicItem> = {}): PublicItem {
     endpoint_url: 'https://creator.example/api',
     seller_name: 'Willow Labs',
     operations: { call: 1 },
+    availability: 'available',
     available: true,
     unavailable_reason: null,
     purchasable: true,
@@ -72,5 +73,49 @@ describe('buyer offer', () => {
     const html = renderToStaticMarkup(<BuyerOffer item={publicItem()} />);
     expect(html).not.toContain('buyer-sample');
     expect(html).not.toContain('SAMPLE REQUEST');
+  });
+
+  it('keeps the form and offers Try again when availability is unknown', () => {
+    const html = renderToStaticMarkup(
+      <BuyerOffer
+        item={publicItem({
+          availability: 'unknown',
+          available: false,
+          unavailable_reason: null,
+          purchasable: false,
+        })}
+        linkId="link-1"
+      />,
+    );
+    expect(html).toContain('class="buyer-form"');
+    expect(html).toContain('data-buyer-retry-note');
+    expect(html).toContain(
+      'The seller’s service could not be reached. Try again.',
+    );
+    expect(html).toContain('>Try again</button>');
+    expect(html).not.toContain('data-buyer-paused');
+    expect(html).not.toContain('BUYING IS PAUSED');
+    expect(html).not.toContain('Buy now');
+  });
+
+  it('shows the paused state with the creator reason when unavailable', () => {
+    const html = renderToStaticMarkup(
+      <BuyerOffer
+        item={publicItem({
+          availability: 'unavailable',
+          available: false,
+          unavailable_reason: 'Down for maintenance',
+          purchasable: false,
+        })}
+        linkId="link-1"
+      />,
+    );
+    expect(html).toContain('data-buyer-paused');
+    expect(html).toContain('Down for maintenance');
+    expect(html).toContain('Buy now · paused');
+    expect(html).not.toContain('Try again');
+    expect(html).toContain(
+      '<button type="submit" class="buyer-buy" disabled="">Buy now · paused</button>',
+    );
   });
 });

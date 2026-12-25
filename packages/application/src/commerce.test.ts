@@ -11,7 +11,10 @@ import {
   createCommerceUseCases,
   createPurchaseHandleSigner,
 } from './commerce.js';
-import { withCheckoutProbe } from '@hummingbird/providers/commerce';
+import {
+  CreatorRequestError,
+  withCheckoutProbe,
+} from '@hummingbird/providers/commerce';
 import type { CreatorService } from '@hummingbird/providers/commerce';
 
 const snapshot: PurchaseSnapshot = {
@@ -1212,6 +1215,7 @@ describe('commerce use cases', () => {
       seller_name: 'the seller',
       operations: {},
       on_sale: { on_sale: true },
+      availability: 'available' as const,
       available: true,
       unavailable_reason: null,
       purchasable: true,
@@ -1285,6 +1289,7 @@ describe('commerce use cases', () => {
             quota: 100,
             quota_unit: 'credits',
             validity_seconds: 86400,
+            availability: 'available',
             purchasable: true,
           },
           {
@@ -1297,6 +1302,7 @@ describe('commerce use cases', () => {
             quota: 100,
             quota_unit: 'credits',
             validity_seconds: 86400,
+            availability: 'available',
             purchasable: true,
           },
         ],
@@ -1347,13 +1353,50 @@ describe('commerce use cases', () => {
     expect(project?.offers).toEqual([
       expect.objectContaining({
         slug: 'starter',
+        availability: 'unavailable',
         purchasable: false,
       }),
       expect.objectContaining({
         slug: 'direct',
+        availability: 'available',
         purchasable: false,
       }),
     ]);
+  });
+
+  it('serves an unknown project offer when availability cannot be checked', async () => {
+    const f = fixture();
+    f.checkAvailability.mockRejectedValueOnce(new Error('creator timed out'));
+    vi.mocked(f.store.findPublicProject).mockResolvedValueOnce({
+      project: {
+        public_id: 'pub_project_1',
+        name: 'Default',
+        status: 'live',
+        theme: 'slip',
+        accent: 'rust',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+      },
+      offers: [
+        {
+          ...saleBase,
+          projectConfig,
+          snapshot: { ...snapshot, metadata: cachedMetadata },
+        },
+      ],
+    });
+    await expect(
+      f.useCases.getPublicProject('pub_project_1'),
+    ).resolves.toMatchObject({
+      offers: [
+        {
+          slug: 'starter',
+          availability: 'unknown',
+          purchasable: false,
+        },
+      ],
+    });
   });
 
   it('hides a project page that is not live or missing', async () => {
@@ -1387,6 +1430,7 @@ describe('commerce use cases', () => {
     await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
       name: 'Starter',
       description: 'A starter plan',
+      availability: 'unavailable',
       available: false,
       unavailable_reason: 'maintenance',
       purchasable: false,
@@ -1401,21 +1445,23 @@ describe('commerce use cases', () => {
     });
 
     await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
+      availability: 'unavailable',
       available: false,
       unavailable_reason: "the seller's service is not answering",
       purchasable: false,
     });
   });
 
-  it('treats an availability transport failure as not available and still allows checkout', async () => {
+  it('treats an availability transport failure as unknown and still allows checkout', async () => {
     const f = fixture();
     f.checkAvailability.mockRejectedValueOnce(new Error('creator timed out'));
 
     await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
       name: 'Starter',
       description: 'A starter plan',
+      availability: 'unknown',
       available: false,
-      unavailable_reason: "the seller's service is not answering",
+      unavailable_reason: null,
       purchasable: false,
     });
     await expect(
@@ -1432,8 +1478,32 @@ describe('commerce use cases', () => {
         product_ref: 'product-1',
         cause: 'creator timed out',
       },
-      'creator availability check failed; showing the offer unavailable',
+      'creator availability check failed; availability is unknown',
     );
+  });
+
+  it.each([
+    ['timeout', new CreatorRequestError('timeout', 'creator timed out')],
+    [
+      'HTTP 500',
+      new CreatorRequestError('http_status', 'creator answered HTTP 500', 500),
+    ],
+    [
+      'invalid body',
+      new CreatorRequestError(
+        'invalid_response',
+        'invalid creator availability response',
+      ),
+    ],
+  ])('treats a %s as availability unknown', async (_label, failure) => {
+    const f = fixture();
+    f.checkAvailability.mockRejectedValueOnce(failure);
+    await expect(f.useCases.getPublicItem('starter')).resolves.toMatchObject({
+      availability: 'unknown',
+      available: false,
+      unavailable_reason: null,
+      purchasable: false,
+    });
   });
 
   it('previews an unredeemed claim by hashed code without redeeming it', async () => {

@@ -132,7 +132,7 @@ ledger.
 | Project | A creator-owned grouping of plans, offers, one status (`sandbox` | `live` | `archived`), one config per mode (`service_url`, enabled payment paths, checkout URL, params), a service list, a random public `public_id`, and marketplace settings (`theme`, `accent`, `mark_url`, `cover_url`, `intro_video_url`). A live project has one unlisted buyer page at `/p/<public_id>`, listing its offers in console order; sandbox and archived projects have no public page. The project name is the buyer-facing seller title on that page and the seller context elsewhere. |
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. A plan can be renamed across all its versions; a version's terms are immutable. Adding a version or rolling back moves every offer on the plan to the new current version, while existing orders keep the version they bought. A plan with no offers or stored records referencing its versions can be deleted. |
 | Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, product reference, linked project service (`service_id`), display metadata, and optional media links (`cover_url`, `video_url`, `gallery_urls` up to 6). Its `slug` is its console name and title and is unique per project; `display_metadata.name` is the optional buyer-facing name, and a blank name shows the slug to buyers. One definition, no per-mode copies; it inherits the project status, enabled payment paths, and marketplace theme. Each item has a public `link_id`. |
-| Buyer checkout | The public flow that checks availability each time the offer page loads, creates an order with a 30-minute payment window, and sends the buyer to the checkout page URL. The platform makes no reservation for public checkout. |
+| Buyer checkout | The public flow that checks availability each time the offer page loads; an unavailable offer shows the paused state, an unknown one keeps the form with `Try again`, and an available one creates an order with a 30-minute payment window and sends the buyer to the checkout page URL. The platform makes no reservation for public checkout. |
 | Buy link and purchase page | `/p/<public_id>` is the project's unlisted storefront page for a live project, and `/buy/<link_id>` is the offer's buy page in the project's theme (Slip, Exhibit or Index). Both are server-rendered HTML and CSS. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
 | Claim link / ticket | A Direct sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
@@ -224,10 +224,11 @@ step needs; full request and response shapes are in the linked sections.
    does not call the creator endpoint. The public buy link is `/buy/<link_id>`,
    read by `GET /v1/public/items/:linkId`, which asks the creator endpoint for
    availability on each load. A live project also has one unlisted page at
-   `/p/<public_id>` that lists its published offers in console order; a paused
-   offer stays listed as unavailable, and a sandbox or archived project has no
-   public page. A sandbox item stays unavailable to buyers. Next: a published
-   item with a buy link.
+   `/p/<public_id>` that lists its published offers in console order; an
+   explicitly unavailable (paused) offer stays listed as unavailable, an offer
+   with unknown availability stays a normal link, and a sandbox or archived
+   project has no public page. A sandbox item stays unavailable to buyers.
+   Next: a published item with a buy link.
 6. **Enable live payment paths.** Set the live mode config with
    `PUT /v1/projects/:id/config/live`: enable Provider checkout (needs an HTTPS
    `checkout_url`), Direct sale (no URL), or both in one mode. Sandbox values
@@ -448,10 +449,12 @@ origin used for API calls below.
 A live project's buyer page is at `/p/<public_id>`, where `public_id` is the
 project's random 12-character public id. It is unlisted: there is no directory,
 search or discovery surface. The page lists the project's published offers in
-console order with each offer's name, cover, quota and validity, and price. A
-paused offer stays in the list marked unavailable and is not a link; an empty
-live project shows `0 offers` and its empty message. Sandbox, archived and
-unknown project links return the same neutral not-available page.
+console order with each offer's name, cover, quota and validity, and price. An
+explicitly unavailable (paused) offer stays in the list marked unavailable and
+is not a link; an offer with unknown availability stays a normal link to its
+buy page. An empty live project shows `0 offers` and its empty message.
+Sandbox, archived and unknown project links return the same neutral
+not-available page.
 
 Each project picks one theme and accent. Slip (default) uses warm paper, serif
 titles and a quiet list; Exhibit uses a dark ground, bold uppercase titles, an
@@ -512,6 +515,7 @@ Response:
   "endpoint_url": "https://creator.example",
   "seller_name": "Northline",
   "operations": { "generate": 1, "analyze": 2 },
+  "availability": "available",
   "available": true,
   "unavailable_reason": null,
   "purchasable": true,
@@ -530,12 +534,17 @@ Response:
 ```
 
 On each load the platform asks the creator endpoint `POST /v1/availability`
-with the item's `product_ref`. The response also carries `available` and
-`unavailable_reason`; an unavailable answer or a failed call makes the offer
-unavailable with a reason such as `the seller's service is not answering`.
-`purchasable` is false for a state that refuses checkout, such as an unavailable
-service. Unknown links answer
-`404` with `{"code":"not_found"}`.
+with the item's `product_ref`. The response also carries `availability` and
+`unavailable_reason`. `availability` is `available` when the creator answers
+true, `unavailable` when it explicitly answers false, and `unknown` when the
+call times out, fails or returns an invalid answer. `available` is true only for
+`available`; `unavailable_reason` is set only for `unavailable` and carries the
+creator's trimmed reason or `the seller's service is not answering` when empty.
+An unavailable offer shows the paused state with its reason; an unknown offer
+keeps the form with `Try again`, which re-checks availability without starting
+checkout. `purchasable` is false unless availability is `available`, the offer
+is on sale and Provider checkout is enabled. Unknown links answer `404` with
+`{"code":"not_found"}`.
 
 ### 2. Apply a coupon, optionally
 
@@ -1682,11 +1691,13 @@ Your service answers one route under the base URL you saved:
 Request: `{"product_ref":"<ref>","mode":"sandbox|live","params":{...}}`. The
 mode and params match the active mode config (`service_url` overrides the
 connection base URL when set). Response: `{"available": true}` or
-`{"available": false, "reason": "<short text>"}`. The optional reason is shown
-to the buyer and is at most 200 characters. The platform asks on each offer
-page load with no cache. Any timeout, transport error, non-2xx answer, or
-invalid body means the offer is not available with the reason `the seller's
-service is not answering`. The platform also uses this route as the
+`{"available": false, "reason": "<short text>"}`. The optional reason is at
+most 200 characters; an explicit false answer shows the paused buy state with
+the trimmed reason, or `the seller's service is not answering` when it is
+empty. The platform asks on each offer page load with no cache. Any timeout,
+transport error, non-2xx answer, or invalid body makes availability `unknown`
+with no reason and keeps the buy form with `Try again`; pressing it re-checks
+without starting checkout. The platform also uses this route as the
 reachability probe with `product_ref: "probe"`.
 
 Public checkout and Direct sale tickets make no reservation. `POST /v1/availability`
@@ -1716,8 +1727,9 @@ remain only for orders already in `pending_confirmation`.
   availability, other statuses, or checkout URLs.
 - A response larger than 16 KiB or slower than 5 seconds fails the call. Keep
   the answer small and answer quickly.
-- Return valid JSON with `available`. Any invalid body makes the offer
-  unavailable with `the seller's service is not answering`.
+- Return valid JSON with `available`. Any invalid body leaves availability
+  unknown; the buy page keeps the form with `Try again` and never starts
+  checkout from that state.
 - Do not log the service secret or full request bodies.
 
 ## Paid notice
@@ -2679,8 +2691,8 @@ No auth unless noted.
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
 | `GET /v1/public/config` | None | `{"buyer_url": string or null}` | `200`; buyer host for building ticket links. |
-| `GET /v1/public/projects/:publicId` | Path random 12-character project public id | `PublicProject`: `{public_id, name, seller_name, theme, accent, mark_url, cover_url, intro_video_url, offers}` with published offers in console order, each carrying `link_id`, `slug`, `name`, `cover_url`, price, quota, validity and `purchasable` | `404` unknown, sandbox or archived project; `401` never required. |
-| `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` with `cover_url`, `video_url`, `gallery_urls`, `on_sale` and derived reason when not on sale, `offer_state` (`published` or `removed`), `project` marketplace metadata, and `purchasable` true only when on sale and the live path is Provider checkout | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse with the derived reason. |
+| `GET /v1/public/projects/:publicId` | Path random 12-character project public id | `PublicProject`: `{public_id, name, seller_name, theme, accent, mark_url, cover_url, intro_video_url, offers}` with published offers in console order, each carrying `link_id`, `slug`, `name`, `cover_url`, price, quota, validity, `availability` (`available`, `unavailable` or `unknown`) and `purchasable` | `404` unknown, sandbox or archived project; `401` never required. |
+| `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` with `cover_url`, `video_url`, `gallery_urls`, `availability` (`available`, `unavailable` or `unknown`), `available`, `unavailable_reason`, `on_sale` and derived reason when not on sale, `offer_state` (`published` or `removed`), `project` marketplace metadata, and `purchasable` true only when availability is `available`, on sale and the live path is Provider checkout | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse with the derived reason; the buy page keeps the form with `Try again` when availability is `unknown`. |
 | `POST /v1/public/coupons/quote` | `{sellable_item_link_id, code}` | `{valid:true, discount_minor, final_price_minor}` or `{valid:false}` | `400` bad body; `404` unknown item; `409` unavailable coupon state. |
 | `POST /v1/public/checkouts` | `{sellable_item_link_id, idempotency_key (uuid), coupon_code?, recovery_email?}` | `{order_id, checkout_url}` (live config URL), adds the handle to the `hb_purchase` cookie list (newest first, no duplicates, cap 5) | `400` schema; `404` item; `409` not on sale (with reason code) or idempotency conflict. Makes no creator call or reservation. Never falls back to `/purchase`. Retry same idempotency key; never log recovery email. |
 | `GET /v1/public/purchase?order_id=` | Cookie list or `Authorization: Bearer <purchase handle>`; optional `order_id` selects an entry from the list | `PurchaseStatus` including `payment_due_at`, `offer_link_id`, `service_url`, `access_active`, and `use_link` | `404` missing/unknown/mismatched handles or order not in list; `401` never; a cookie read clears the cookie when every handle is stale, but a request that uses an authorization header or a list that still holds a valid handle does not clear it. |
@@ -2884,7 +2896,8 @@ production use different databases and keys.
 | Test shows `Wrong status 404 — no availability route` | The endpoint path has no `POST /v1/availability` route. | Fix the Creator endpoint URL or the service route, then click Test. |
 | Buyer paid but order still pending | Payment webhook not delivered, signature not verified, or paid notice not sent or rejected. | Check creator service logs and the paid notice response; inspect `GET /v1/orders/:id`; resend a valid paid notice inside the 30-minute window. A browser redirect is not enough. |
 | Order `expired` | The buyer did not pay within the 30-minute payment window. | The order is closed; the buyer can buy again. A late paid notice answers `409`; refund through the checkout page. |
-| Offer shows unavailable | `POST /v1/availability` answered false, failed, timed out, or returned an invalid body. | Check the creator service logs; an unreachable service shows `the seller's service is not answering`. |
+| Offer shows Try again | `POST /v1/availability` timed out, failed, or returned an invalid body, so availability is unknown. | Check the creator service logs; the buyer can press `Try again` to re-check. Nothing was charged. |
+| Offer shows unavailable | `POST /v1/availability` explicitly answered `available: false`; the paused state shows the seller's reason or the fallback. | Check the creator service logs and offer settings; the next page load re-checks availability. |
 | `400 invalid_request` | Missing field, wrong type, uppercase/lowercase currency, extra field on strict body, or a business rule refusal. | Read `message`; it names the field and rule or the business reason. Match the exact schema; amounts are positive integer minor units; remove unknown fields from strict routes. |
 | `409` on claim code or ticket retry | The idempotency key was already spent or expired, or an earlier request completed. | For the same sale reuse the original key only while resolving a failed response; for a new sale use a new key. Check orders/claims. |
 | `503` on a ticket, claim-code or integration-link call | A platform dependency is unavailable; no code was written. | Retry with the same idempotency key after the dependency recovers. |

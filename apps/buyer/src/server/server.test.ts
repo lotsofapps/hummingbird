@@ -117,6 +117,7 @@ function publicItem(overrides: Partial<PublicItem> = {}): PublicItem {
     endpoint_url: 'https://api.northline.example/maps',
     seller_name: 'Northline',
     operations: {},
+    availability: 'available',
     available: true,
     unavailable_reason: null,
     purchasable: true,
@@ -383,6 +384,7 @@ describe('buyer server', () => {
                 quota: 500,
                 quota_unit: 'credits',
                 validity_seconds: 2_592_000,
+                availability: 'available',
                 purchasable: true,
               },
               {
@@ -395,6 +397,7 @@ describe('buyer server', () => {
                 quota: 100,
                 quota_unit: 'credits',
                 validity_seconds: 2_592_000,
+                availability: 'unavailable',
                 purchasable: false,
               },
             ],
@@ -483,7 +486,16 @@ describe('buyer server', () => {
         return;
       }
       if (path === '/v1/public/items/pausedLink12') {
-        json(response, 200, publicItem({ purchasable: false }));
+        json(
+          response,
+          200,
+          publicItem({
+            availability: 'unavailable',
+            available: false,
+            unavailable_reason: 'Down for maintenance',
+            purchasable: false,
+          }),
+        );
         return;
       }
       if (path === '/v1/public/items/removedLink1') {
@@ -548,6 +560,7 @@ describe('buyer server', () => {
       expect(paused.status).toBe(200);
       const pausedHtml = await paused.text();
       expect(pausedHtml).toContain('Not available right now');
+      expect(pausedHtml).toContain('Down for maintenance');
       expect(pausedHtml).not.toContain('class="buyform"');
 
       const removed = await fetch(`${url}/buy/removedLink1`);
@@ -591,6 +604,86 @@ describe('buyer server', () => {
       });
       expect(latestRemoved.status).toBe(404);
       expect(latestRemoved.body).toContain('This offer is no longer sold.');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('re-checks availability on Try again without starting checkout', async () => {
+    const dir = clientDir();
+    let current = publicItem({
+      availability: 'unknown',
+      available: false,
+      unavailable_reason: null,
+      purchasable: false,
+    });
+    const creator = await upstream((received, response) => {
+      const path = received.url ?? '';
+      if (path === '/v1/public/items/unknownLink1') {
+        json(response, 200, current);
+        return;
+      }
+      if (path === '/v1/public/checkouts' && received.method === 'POST') {
+        json(response, 200, {
+          checkout_url: 'https://pay.example/checkout/1',
+        });
+        return;
+      }
+      json(response, 404, { code: 'not_found', message: 'No item' });
+    });
+    servers.push({
+      close: () =>
+        new Promise((resolve) => creator.server.close(() => resolve())),
+    });
+    const buyer = createBuyerServer({
+      clientDir: dir,
+      creatorApiUpstream: creator.url,
+    });
+    servers.push(buyer);
+    const { url } = await buyer.listen(0, '127.0.0.1');
+    const key = '33333333-3333-4333-8333-333333333333';
+    const checkoutCalls = () =>
+      creator.received.filter((entry) => entry.url === '/v1/public/checkouts')
+        .length;
+    try {
+      const get = await fetch(`${url}/buy/unknownLink1`);
+      expect(get.status).toBe(200);
+      const getHtml = await get.text();
+      expect(getHtml).toContain('<form class="buyform"');
+      expect(getHtml).toContain('name="retry" value="1"');
+      expect(getHtml).toContain('Try again');
+      expect(getHtml).toContain('could not be reached');
+      expect(getHtml).not.toContain('Not available right now');
+
+      const retryUnknown = await rawRequest(url, '/buy/unknownLink1', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `retry=1&email=keep%40example.com&idempotency_key=${key}`,
+      });
+      expect(retryUnknown.status).toBe(200);
+      expect(retryUnknown.body).toContain('Try again');
+      expect(retryUnknown.body).toContain('value="keep@example.com"');
+      expect(checkoutCalls()).toBe(0);
+
+      current = publicItem();
+      const retryAvailable = await rawRequest(url, '/buy/unknownLink1', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `retry=1&idempotency_key=${key}`,
+      });
+      expect(retryAvailable.status).toBe(200);
+      expect(retryAvailable.body).toContain('Buy now');
+      expect(retryAvailable.body).not.toContain('Try again');
+      expect(checkoutCalls()).toBe(0);
+
+      const bought = await rawRequest(url, '/buy/unknownLink1', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `idempotency_key=${key}`,
+      });
+      expect(bought.status).toBe(303);
+      expect(bought.headers.location).toBe('https://pay.example/checkout/1');
+      expect(checkoutCalls()).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

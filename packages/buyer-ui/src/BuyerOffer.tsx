@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { PublicItem } from '@hummingbird/contracts';
 import { api, errorMessage } from './api';
 import { ErrorBanner } from './components';
@@ -94,7 +94,7 @@ function OfferVideo({
  * route and the console preview render the same layouts from the same fields.
  */
 export function BuyerOffer({
-  item,
+  item: initialItem,
   linkId,
   preview = false,
 }: {
@@ -102,6 +102,10 @@ export function BuyerOffer({
   linkId?: string;
   preview?: boolean;
 }) {
+  const [item, setItem] = useState(initialItem);
+  useEffect(() => {
+    setItem(initialItem);
+  }, [initialItem]);
   const cover = item.cover_url ?? (item.image_url.trim() || null);
   const [email, setEmail] = useState('');
   const [coupon, setCoupon] = useState('');
@@ -111,9 +115,11 @@ export function BuyerOffer({
   const [checkingCoupon, setCheckingCoupon] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [starting, setStarting] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const paused = !item.purchasable;
+  const unknown = item.availability === 'unknown';
+  const paused = !unknown && !item.purchasable;
   const price = formatMoney(
     discount === null ? item.price_minor : item.price_minor - discount,
     item.currency,
@@ -142,6 +148,19 @@ export function BuyerOffer({
       setCouponError(errorMessage(failure));
     } finally {
       setCheckingCoupon(false);
+    }
+  }
+
+  async function retry() {
+    if (preview || !linkId || retrying) return;
+    setRetrying(true);
+    setError(null);
+    try {
+      setItem(await api.publicItem(linkId));
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setRetrying(false);
     }
   }
 
@@ -193,7 +212,8 @@ export function BuyerOffer({
       className="buyer-form"
       onSubmit={(event) => {
         event.preventDefault();
-        void start();
+        if (unknown) void retry();
+        else void start();
       }}
     >
       <label className="buyer-label" htmlFor="buyer-email">
@@ -244,6 +264,11 @@ export function BuyerOffer({
       </details>
 
       {error ? <ErrorBanner message={error} /> : null}
+      {unknown ? (
+        <p className="buyer-note buyer-retry-note" data-buyer-retry-note>
+          The seller’s service could not be reached. Try again.
+        </p>
+      ) : null}
       {paused ? (
         <div className="buyer-paused" data-buyer-paused>
           <b>BUYING IS PAUSED</b>
@@ -260,9 +285,9 @@ export function BuyerOffer({
       <button
         type="submit"
         className="buyer-buy"
-        disabled={preview || starting || paused}
+        disabled={preview || starting || retrying || paused}
       >
-        {paused ? 'Buy now · paused' : 'Buy now'}
+        {unknown ? 'Try again' : paused ? 'Buy now · paused' : 'Buy now'}
       </button>
       <p className="buyer-fine">
         No account needed. By buying, you agree to the seller’s terms.

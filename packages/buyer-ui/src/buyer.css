@@ -315,6 +315,10 @@
   margin: 12px 0 0;
 }
 
+.buyer-retry-note {
+  margin: 0 0 10px;
+}
+
 .buyer-foot {
   display: flex;
   align-items: center;

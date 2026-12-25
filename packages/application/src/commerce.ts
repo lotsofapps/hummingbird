@@ -8,6 +8,7 @@ import {
   randomUUID,
 } from 'node:crypto';
 import type {
+  AvailabilityState,
   CheckoutRequest,
   CheckoutResponse,
   ClaimPreview,
@@ -1150,7 +1151,10 @@ export function createCommerceUseCases({
   async function checkAvailability(
     item: PublishedItem,
     run: RunLog,
-  ): Promise<{ available: boolean; unavailableReason: string | null }> {
+  ): Promise<{
+    availability: AvailabilityState;
+    unavailableReason: string | null;
+  }> {
     try {
       const answer = await creator.checkAvailability({
         connectionId: item.snapshot.creatorConnectionId,
@@ -1158,9 +1162,11 @@ export function createCommerceUseCases({
         ...snapshotContext(item.snapshot),
         ...runField(run),
       });
-      if (answer.available) return { available: true, unavailableReason: null };
+      if (answer.available) {
+        return { availability: 'available', unavailableReason: null };
+      }
       return {
-        available: false,
+        availability: 'unavailable',
         unavailableReason: answer.reason ?? SERVICE_NOT_ANSWERING,
       };
     } catch (error) {
@@ -1171,9 +1177,9 @@ export function createCommerceUseCases({
           product_ref: item.snapshot.productRef,
           cause: error instanceof Error ? error.message : 'unknown error',
         },
-        'creator availability check failed; showing the offer unavailable',
+        'creator availability check failed; availability is unknown',
       );
-      return { available: false, unavailableReason: SERVICE_NOT_ANSWERING };
+      return { availability: 'unknown', unavailableReason: null };
     }
   }
 
@@ -1203,10 +1209,11 @@ export function createCommerceUseCases({
       endpoint_url: snapshot.endpointUrl,
       seller_name: published.sellerName ?? 'the seller',
       operations: published.operations ?? {},
-      available: availability.available,
+      availability: availability.availability,
+      available: availability.availability === 'available',
       unavailable_reason: availability.unavailableReason,
       purchasable:
-        availability.available &&
+        availability.availability === 'available' &&
         onSale.on_sale &&
         published.projectConfig.live.payment_paths.includes(
           'provider_checkout',
@@ -1240,8 +1247,9 @@ export function createCommerceUseCases({
             quota: offer.snapshot.quota,
             quota_unit: offer.snapshot.quotaUnit,
             validity_seconds: offer.snapshot.validitySeconds,
+            availability: availability.availability,
             purchasable:
-              availability.available &&
+              availability.availability === 'available' &&
               onSale.on_sale &&
               offer.projectConfig.live.payment_paths.includes(
                 'provider_checkout',
