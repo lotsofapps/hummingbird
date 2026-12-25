@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marketplace — bundled art and typographic covers (six themes)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Archivo+Black&family=Archivo:wght@500;600&family=Manrope:wght@400;500;600;700;800&family=Inter+Tight:wght@600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Sans:opsz,wght@9..40,400..700&family=Azeret+Mono:wght@400;500;600;700&family=Anton&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="themes.css">
+<style>
+  body { margin: 0; background: #e9e6df; font: 14px/1.5 "Inter", system-ui, sans-serif; color: #17130d; }
+  .board { max-width: 1280px; margin: 0 auto; padding: 28px 24px 72px; }
+  .board > h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -.015em; }
+  .board > p.intro { margin: 0 0 24px; color: #5b5548; max-width: 82ch; font-size: 14px; }
+  .demo { background: #fffdf8; border: 1px solid #cfc8ba; border-radius: 10px; overflow: hidden; margin-bottom: 20px; }
+  .demo .cap { padding: 12px 16px; border-bottom: 1px solid #e2dccf; background: #f7f4ec; }
+  .demo .cap b { display: block; font-size: 13.5px; }
+  .demo .cap span { font-size: 12.5px; color: #5b5548; }
+  .panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pane { min-width: 0; border-top: 1px solid #e2dccf; }
+  .pane:nth-child(-n+2) { border-top: 0; }
+  .pane:nth-child(odd) { border-right: 1px solid #e2dccf; }
+  .pane .lbl { padding: 12px 16px 0; font: 600 11.5px "JetBrains Mono", ui-monospace, monospace; letter-spacing: .06em; text-transform: uppercase; color: #5b5548; }
+  .pane .pnote { padding: 6px 16px 0; font-size: 12.5px; color: #5b5548; }
+  .frame { padding-bottom: 16px; }
+  .pv .wrap { max-width: 560px; }
+  .pvpad { padding-top: 16px; padding-bottom: 4px; }
+  .frame .art { display: block; width: 100%; height: auto; border: 1px solid #cfc8ba; border-radius: 6px; background: #fff; }
+  .pv .t-exhibit .hero { min-height: 0; }
+  .pv.t-exhibit .hero { min-height: 220px; }
+  .pv.t-exhibit .hero .in { padding: 32px 24px 22px; }
+  .pv.t-exhibit .hero .in h1.title { font-size: clamp(34px, 5vw, 48px); }
+  @media (max-width: 760px) { .panes { grid-template-columns: 1fr; } .pane { border-top: 1px solid #e2dccf; border-right: 0 !important; } .pane:nth-child(1) { border-top: 0; } }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>Bundled art and typographic covers</h1>
+  <p class="intro">What each theme shows when the creator has no image: one project cover, four offer covers (by offer position), one mark, and a typographic cover. All art is honest abstract decoration in the theme palette — no fake screenshot, UI, person or logo, and no accent colour. Screens render with themes.css.</p>
+  <section class="demo">
+    <div class="cap"><b>Slip — bundled art and typographic cover</b><span>Accent-neutral: art uses only the theme's bg, ink, muted and wash, so all three accents (Rust / Pine / Navy) look right. No gallery or video defaults. Zero creator quota.</span></div>
+    <div class="panes">
+      <div class="pane"><div class="lbl">Project cover · theme art</div><p class="pnote">Image or art — the same bundled art shows when the cover link is empty or fails, or when Cover style is art. 1600×900 · 16:9.</p>
+        <div class="frame t-slip pv"><div class="wrap pvpad"><img class="art" src="media/defaults/slip-cover.svg" alt=""></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Project cover · type</div><p class="pnote">Cover style: type — decorative duplicate (<code>aria-hidden="true"</code>), title in the theme display face on its own ground; the real h1 stays below.</p>
+        <div class="frame t-slip pv"><div class="wrap pvpad"><div class="cover cover-type" aria-hidden="true"><span>Northline Maps</span></div></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Offer covers · theme art 1–4</div><p class="pnote">1200×800 · 3:2. Assigned by offer position and cycling 1–4; a valid creator cover wins under Cover style: image.</p>
+        <div class="frame t-slip pv"><div class="wrap pvpad">
+          <div class="olist cards">
+          <a class="card" href="#"><img class="thumb" src="media/defaults/slip-offer-1.svg" alt=""><div class="body"><div class="name">Northline Pro</div><div class="sub">500 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$20.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/slip-offer-2.svg" alt=""><div class="body"><div class="name">Starter Pass</div><div class="sub">100 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$5.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/slip-offer-3.svg" alt=""><div class="body"><div class="name">Team Pack</div><div class="sub">2,000 credits · valid 90 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$60.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/slip-offer-4.svg" alt=""><div class="body"><div class="name">Studio Pack</div><div class="sub">250 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$12.00</span></div></div></a>
+          </div>
+        </div></div>
+      </div>
+      <div class="pane"><div class="lbl">Mark · theme art</div><p class="pnote">200×200. Shown in the top bar only when the creator picks Use theme mark; empty by default (no stand-in).</p>
+        <div class="frame t-slip pv"><div class="wrap pvpad"><header class="top"><div class="top-r"><img class="mark" src="media/defaults/slip-mark.svg" alt=""><span class="bname">Northline</span></div><span class="count">4 offers</span></header></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="demo">
+    <div class="cap"><b>Exhibit — bundled art and typographic cover</b><span>Accent-neutral: art uses only the theme's bg, ink, muted and wash, so all three accents (Amber / Sky / Lime) look right. No gallery or video defaults. Zero creator quota.</span></div>
+    <div class="panes">
+      <div class="pane"><div class="lbl">Project cover · theme art</div><p class="pnote">Image or art — the same bundled art shows when the cover link is empty or fails, or when Cover style is art. 1600×900 · 16:9 crop in hero.</p>
+        <div class="frame t-exhibit pv"><div class="wrap pvpad"><img class="art" src="media/defaults/exhibit-cover.svg" alt=""></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Project cover · type</div><p class="pnote">Cover style: type — hero with no image: theme surface and gradient, kicker and title.</p>
+        <div class="frame t-exhibit pv"><section class="hero"><div class="in">
+          <div class="kicker">Sold by Northline · 4 offers</div>
+          <h1 class="title">Northline Maps</h1>
+        </div></section></div>
+      </div>
+      <div class="pane"><div class="lbl">Offer covers · theme art 1–4</div><p class="pnote">1200×800 · 3:2. Assigned by offer position and cycling 1–4; a valid creator cover wins under Cover style: image.</p>
+        <div class="frame t-exhibit pv"><div class="wrap pvpad">
+          <div class="olist cards">
+          <a class="card" href="#"><div class="imgwrap"><img class="img" src="media/defaults/exhibit-offer-1.svg" alt=""></div><div class="body"><div><h3>Northline Pro</h3><p class="meta">500 credits · valid 30 days</p></div><span class="price">$20.00</span></div></a>
+          <a class="card" href="#"><div class="imgwrap"><img class="img" src="media/defaults/exhibit-offer-2.svg" alt=""></div><div class="body"><div><h3>Starter Pass</h3><p class="meta">100 credits · valid 30 days</p></div><span class="price">$5.00</span></div></a>
+          <a class="card" href="#"><div class="imgwrap"><img class="img" src="media/defaults/exhibit-offer-3.svg" alt=""></div><div class="body"><div><h3>Team Pack</h3><p class="meta">2,000 credits · valid 90 days</p></div><span class="price">$60.00</span></div></a>
+          <a class="card" href="#"><div class="imgwrap"><img class="img" src="media/defaults/exhibit-offer-4.svg" alt=""></div><div class="body"><div><h3>Studio Pack</h3><p class="meta">250 credits · valid 30 days</p></div><span class="price">$12.00</span></div></a>
+          </div>
+        </div></div>
+      </div>
+      <div class="pane"><div class="lbl">Mark · theme art</div><p class="pnote">200×200. Shown in the top bar only when the creator picks Use theme mark; empty by default (no stand-in).</p>
+        <div class="frame t-exhibit pv"><div class="wrap pvpad"><header class="top"><div class="brand"><img class="mark" src="media/defaults/exhibit-mark.svg" alt=""><span class="bname">Northline</span></div><span class="count">4 offers</span></header></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="demo">
+    <div class="cap"><b>Index — bundled art and typographic cover</b><span>Accent-neutral: art uses only the theme's bg, ink, muted and wash, so all three accents (Cobalt / Green / Plum) look right. No gallery or video defaults. Zero creator quota.</span></div>
+    <div class="panes">
+      <div class="pane"><div class="lbl">Project cover · theme art</div><p class="pnote">Image or art — the same bundled art shows when the cover link is empty or fails, or when Cover style is art. 1800×600 · 3:1 (2.4:1 on phones).</p>
+        <div class="frame t-index pv"><div class="wrap pvpad"><img class="art" src="media/defaults/index-cover.svg" alt=""></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Project cover · type</div><p class="pnote">Cover style: type — banner box keeps its 3:1 (2.4:1 on phones) shape; title in Inter Tight 800, white surface, aria-hidden="true".</p>
+        <div class="frame t-index pv"><div class="wrap pvpad"><div class="banner cover-type" aria-hidden="true"><span>Northline Maps</span></div></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Offer covers · theme art 1–4</div><p class="pnote">1200×800 · 3:2. Assigned by offer position and cycling 1–4; a valid creator cover wins under Cover style: image.</p>
+        <div class="frame t-index pv"><div class="wrap pvpad">
+          <div class="olist cards">
+          <a class="card" href="#"><img class="thumb" src="media/defaults/index-offer-1.svg" alt=""><div class="body"><div class="name">Northline Pro</div><div class="line">500 credits · valid 30 days</div><div class="footrow"><span class="m">one payment</span><span class="p">$20.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/index-offer-2.svg" alt=""><div class="body"><div class="name">Starter Pass</div><div class="line">100 credits · valid 30 days</div><div class="footrow"><span class="m">one payment</span><span class="p">$5.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/index-offer-3.svg" alt=""><div class="body"><div class="name">Team Pack</div><div class="line">2,000 credits · valid 90 days</div><div class="footrow"><span class="m">one payment</span><span class="p">$60.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/index-offer-4.svg" alt=""><div class="body"><div class="name">Studio Pack</div><div class="line">250 credits · valid 30 days</div><div class="footrow"><span class="m">one payment</span><span class="p">$12.00</span></div></div></a>
+          </div>
+        </div></div>
+      </div>
+      <div class="pane"><div class="lbl">Mark · theme art</div><p class="pnote">200×200. Shown in the top bar only when the creator picks Use theme mark; empty by default (no stand-in).</p>
+        <div class="frame t-index pv"><div class="wrap pvpad"><header class="top"><div class="brand"><img class="mark" src="media/defaults/index-mark.svg" alt=""><b>Northline</b></div><span class="count">4 offers</span></header></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="demo">
+    <div class="cap"><b>Pillow — bundled art and typographic cover</b><span>Accent-neutral: art uses only the theme's bg, ink, muted and wash, so all three accents (Bubblegum / Grape / Sea) look right. No gallery or video defaults. Zero creator quota.</span></div>
+    <div class="panes">
+      <div class="pane"><div class="lbl">Project cover · theme art</div><p class="pnote">Image or art — the same bundled art shows when the cover link is empty or fails, or when Cover style is art. 1600×1000 · 16:10.</p>
+        <div class="frame t-pillow pv"><div class="wrap pvpad"><img class="art" src="media/defaults/pillow-cover.svg" alt=""></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Project cover · type</div><p class="pnote">Cover style: type — decorative duplicate (<code>aria-hidden="true"</code>), title in the theme display face on its own ground; the real h1 stays below.</p>
+        <div class="frame t-pillow pv"><div class="wrap pvpad"><div class="cover cover-type" aria-hidden="true"><span>Northline Maps</span></div></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Offer covers · theme art 1–4</div><p class="pnote">1200×800 · 3:2. Assigned by offer position and cycling 1–4; a valid creator cover wins under Cover style: image.</p>
+        <div class="frame t-pillow pv"><div class="wrap pvpad">
+          <div class="olist cards">
+          <a class="card" href="#"><img class="thumb" src="media/defaults/pillow-offer-1.svg" alt=""><div class="body"><div class="name">Northline Pro</div><div class="sub">500 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$20.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/pillow-offer-2.svg" alt=""><div class="body"><div class="name">Starter Pass</div><div class="sub">100 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$5.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/pillow-offer-3.svg" alt=""><div class="body"><div class="name">Team Pack</div><div class="sub">2,000 credits · valid 90 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$60.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/pillow-offer-4.svg" alt=""><div class="body"><div class="name">Studio Pack</div><div class="sub">250 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$12.00</span></div></div></a>
+          </div>
+        </div></div>
+      </div>
+      <div class="pane"><div class="lbl">Mark · theme art</div><p class="pnote">200×200. Shown in the top bar only when the creator picks Use theme mark; empty by default (no stand-in).</p>
+        <div class="frame t-pillow pv"><div class="wrap pvpad"><header class="top"><div class="top-r"><img class="mark" src="media/defaults/pillow-mark.svg" alt=""><span class="bname">Northline</span></div><span class="count">4 offers</span></header></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="demo">
+    <div class="cap"><b>Prompt — bundled art and typographic cover</b><span>Accent-neutral: art uses only the theme's bg, ink, muted and wash, so all three accents (Phosphor / Ice / Ember) look right. No gallery or video defaults. Zero creator quota.</span></div>
+    <div class="panes">
+      <div class="pane"><div class="lbl">Project cover · theme art</div><p class="pnote">Image or art — the same bundled art shows when the cover link is empty or fails, or when Cover style is art. 1600×900 · 16:9.</p>
+        <div class="frame t-prompt pv"><div class="wrap pvpad"><img class="art" src="media/defaults/prompt-cover.svg" alt=""></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Project cover · type</div><p class="pnote">Cover style: type — decorative duplicate (<code>aria-hidden="true"</code>), title in the theme display face on its own ground; the real h1 stays below.</p>
+        <div class="frame t-prompt pv"><div class="wrap pvpad"><div class="cover cover-type" aria-hidden="true"><span>Northline Maps</span></div></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Offer covers · theme art 1–4</div><p class="pnote">1200×800 · 3:2. Assigned by offer position and cycling 1–4; a valid creator cover wins under Cover style: image.</p>
+        <div class="frame t-prompt pv"><div class="wrap pvpad">
+          <div class="olist cards">
+          <a class="card" href="#"><img class="thumb" src="media/defaults/prompt-offer-1.svg" alt=""><div class="body"><div class="name">Northline Pro</div><div class="sub">500 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$20.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/prompt-offer-2.svg" alt=""><div class="body"><div class="name">Starter Pass</div><div class="sub">100 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$5.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/prompt-offer-3.svg" alt=""><div class="body"><div class="name">Team Pack</div><div class="sub">2,000 credits · valid 90 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$60.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/prompt-offer-4.svg" alt=""><div class="body"><div class="name">Studio Pack</div><div class="sub">250 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$12.00</span></div></div></a>
+          </div>
+        </div></div>
+      </div>
+      <div class="pane"><div class="lbl">Mark · theme art</div><p class="pnote">200×200. Shown in the top bar only when the creator picks Use theme mark; empty by default (no stand-in).</p>
+        <div class="frame t-prompt pv"><div class="wrap pvpad"><header class="top"><div class="top-r"><img class="mark" src="media/defaults/prompt-mark.svg" alt=""><span class="prompt-glyph" aria-hidden="true">&gt;</span><span class="bname">Northline</span></div><span class="count">4 offers</span></header></div></div>
+      </div>
+    </div>
+  </section>
+  <section class="demo">
+    <div class="cap"><b>Stamp — bundled art and typographic cover</b><span>Accent-neutral: art uses only the theme's bg, ink, muted and wash, so all three accents (Tomato / Acid / Bubblegum) look right. No gallery or video defaults. Zero creator quota.</span></div>
+    <div class="panes">
+      <div class="pane"><div class="lbl">Project cover · theme art</div><p class="pnote">Image or art — the same bundled art shows when the cover link is empty or fails, or when Cover style is art. 1600×900 · 16:9.</p>
+        <div class="frame t-stamp pv"><div class="wrap pvpad"><img class="art" src="media/defaults/stamp-cover.svg" alt=""></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Project cover · type</div><p class="pnote">Cover style: type — decorative duplicate (<code>aria-hidden="true"</code>), title in the theme display face on its own ground; the real h1 stays below.</p>
+        <div class="frame t-stamp pv"><div class="wrap pvpad"><div class="cover cover-type" aria-hidden="true"><span>Northline Maps</span></div></div></div>
+      </div>
+      <div class="pane"><div class="lbl">Offer covers · theme art 1–4</div><p class="pnote">1200×800 · 3:2. Assigned by offer position and cycling 1–4; a valid creator cover wins under Cover style: image.</p>
+        <div class="frame t-stamp pv"><div class="wrap pvpad">
+          <div class="olist cards">
+          <a class="card" href="#"><img class="thumb" src="media/defaults/stamp-offer-1.svg" alt=""><div class="body"><div class="name">Northline Pro</div><div class="sub">500 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$20.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/stamp-offer-2.svg" alt=""><div class="body"><div class="name">Starter Pass</div><div class="sub">100 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$5.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/stamp-offer-3.svg" alt=""><div class="body"><div class="name">Team Pack</div><div class="sub">2,000 credits · valid 90 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$60.00</span></div></div></a>
+          <a class="card" href="#"><img class="thumb" src="media/defaults/stamp-offer-4.svg" alt=""><div class="body"><div class="name">Studio Pack</div><div class="sub">250 credits · valid 30 days</div><div class="footrow"><span class="meta">one payment</span><span class="price">$12.00</span></div></div></a>
+          </div>
+        </div></div>
+      </div>
+      <div class="pane"><div class="lbl">Mark · theme art</div><p class="pnote">200×200. Shown in the top bar only when the creator picks Use theme mark; empty by default (no stand-in).</p>
+        <div class="frame t-stamp pv"><div class="wrap pvpad"><header class="top"><div class="top-r"><img class="mark" src="media/defaults/stamp-mark.svg" alt=""><span class="bname">Northline</span></div><span class="count">4 offers</span></header></div></div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

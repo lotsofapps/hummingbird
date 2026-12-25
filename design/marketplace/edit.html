@@ -21,7 +21,7 @@
   .card h2 { margin: 0 0 4px; font-size: 16px; }
   .card .hint { margin: 0 0 16px; font-size: 13.5px; color: #5b6468; }
   label.f { display: block; font-size: 13px; font-weight: 600; margin: 16px 0 5px; }
-  .row { display: flex; gap: 8px; align-items: center; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   input[type=text], input[type=url] { flex: 1; min-width: 0; height: 40px; padding: 0 11px; border: 1px solid #b9c0c4; border-radius: 7px; font: 14px "Inter", sans-serif; background: #fff; color: #14181b; }
   input:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid #14181b; outline-offset: 2px; }
   .mono-val { font-family: "JetBrains Mono", monospace; font-size: 13px; background: #f3f4f5; border: 1px solid #dde1e3; border-radius: 7px; height: 40px; display: flex; align-items: center; padding: 0 11px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -67,7 +67,7 @@
   .offer summary::-webkit-details-marker { display: none; }
   .offer summary::after { content: "Edit media"; font-size: 13px; font-weight: 500; color: #14181b; text-decoration: underline; }
   .offer[open] summary::after { content: "Hide"; }
-  .gal-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .gal-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
   .gal-row .num { width: 18px; font-family: "JetBrains Mono", monospace; font-size: 11.5px; color: #5b6468; }
   .mediahead { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: #5b6468; margin: 22px 0 8px; padding-top: 18px; border-top: 1px solid #e6e9ea; }
   .mediahead:first-of-type { margin-top: 18px; }
@@ -100,7 +100,7 @@
 
   <div class="card">
     <h2>Theme</h2>
-    <p class="hint">Pick one of three. The theme dresses your project page and every offer buy page. Inside a theme you can change only the accent; fonts and layout are fixed.</p>
+    <p class="hint">Pick one of six. The theme dresses your project page and every offer buy page. Inside a theme you can change the accent and a few closed options (offer list, cover style, gallery layout); fonts and the theme layout are fixed.</p>
     <div class="themes" role="radiogroup" aria-label="Theme">
       <label class="tcard sel">
         <input type="radio" name="theme" value="slip" checked aria-label="Slip">
@@ -121,7 +121,28 @@
         <span class="shot"><img src="evidence/home-index-1280.png" alt=""></span>
         <span class="nm">Index <span class="dot" aria-hidden="true"></span></span>
         <span class="ds">Cool white, compact catalogue rows.</span>
-        <span class="used">Shows: Mark · Banner · Offer Cover · Offer Gallery (4)</span>
+        <span class="used">Shows: Mark · Cover · Offer Cover · Offer Gallery (4)</span>
+      </label>
+      <label class="tcard">
+        <input type="radio" name="theme" value="pillow" aria-label="Pillow">
+        <span class="shot"><img src="evidence/home-pillow-1280.png" alt=""></span>
+        <span class="nm">Pillow <span class="dot" aria-hidden="true"></span></span>
+        <span class="ds">Blush ground, pill buttons, soft rounded cards.</span>
+        <span class="used">Shows: Mark · Cover · Offer Cover · Offer Gallery (4)</span>
+      </label>
+      <label class="tcard">
+        <input type="radio" name="theme" value="prompt" aria-label="Prompt">
+        <span class="shot"><img src="evidence/home-prompt-1280.png" alt=""></span>
+        <span class="nm">Prompt <span class="dot" aria-hidden="true"></span></span>
+        <span class="ds">Dark terminal, monospace, square corners.</span>
+        <span class="used">Shows: Mark · Cover · Offer Cover · Offer Gallery (4)</span>
+      </label>
+      <label class="tcard">
+        <input type="radio" name="theme" value="stamp" aria-label="Stamp">
+        <span class="shot"><img src="evidence/home-stamp-1280.png" alt=""></span>
+        <span class="nm">Stamp <span class="dot" aria-hidden="true"></span></span>
+        <span class="ds">Poster type, hard shadows, accent blocks.</span>
+        <span class="used">Shows: Mark · Cover · Offer Cover · Offer Gallery (4)</span>
       </label>
     </div>
     <div class="accs" role="radiogroup" aria-label="Accent">
@@ -129,13 +150,29 @@
       <label class="acc"><input type="radio" name="accent" value="pine" aria-label="Pine"><span class="sw" style="background:#1e5a45" aria-hidden="true"></span>Pine</label>
       <label class="acc"><input type="radio" name="accent" value="navy" aria-label="Navy"><span class="sw" style="background:#1f3f8f" aria-hidden="true"></span>Navy</label>
     </div>
-    <p class="help">Accent: one small adjustment inside the theme. Each theme offers three checked colours; switching theme resets the accent to that theme's default. Nothing else can be changed.</p>
+    <p class="help">Accent: one small adjustment inside the theme. Each theme offers three checked colours — Slip Rust / Pine / Navy · Exhibit Amber / Sky / Lime · Index Cobalt / Green / Plum · Pillow Bubblegum / Grape / Sea · Prompt Phosphor / Ice / Ember · Stamp Tomato / Acid / Bubblegum. Switching theme resets the accent to that theme's default.</p>
+
+    <label class="f">Offer list <span class="pill quiet">Project</span></label>
+    <div class="accs" role="radiogroup" aria-label="Offer list">
+      <label class="acc"><input type="radio" name="list_layout" value="cards" aria-label="Cards">Cards</label>
+      <label class="acc sel"><input type="radio" name="list_layout" value="rows" checked aria-label="Rows (default)">Rows <span class="def">Default for Slip</span></label>
+    </div>
+    <p class="help">How offers are listed on the project page: <em>cards</em> (two columns with the offer cover and name, sub, price, meta) or <em>rows</em> (a line per offer with name, sub, price, meta). Defaults: Slip rows · Exhibit cards · Index rows · Pillow cards · Prompt rows · Stamp cards. Words, order and price never change.</p>
+
+    <label class="f">Cover style <span class="pill quiet">Project cover</span></label>
+    <div class="accs" role="radiogroup" aria-label="Cover style">
+      <label class="acc sel"><input type="radio" name="cover_style" value="image" checked aria-label="Image (default)"><span class="def">Image</span> <span class="def">Default</span></label>
+      <label class="acc"><input type="radio" name="cover_style" value="art" aria-label="Theme art">Theme art</label>
+      <label class="acc"><input type="radio" name="cover_style" value="type" aria-label="Type cover">Type cover</label>
+    </div>
+    <p class="help"><em>Image</em>: your cover link shows; if it is empty or fails, the theme's cover art shows instead. <em>Theme art</em>: always the theme cover art (your link is kept). <em>Type cover</em>: the project title in the theme's display face on its own ground, no image. This setting is the project cover only; offer covers always fall back to the theme's offer art.</p>
+
     <details class="how">
       <summary>What changes when I switch theme?</summary>
-      <p>Your links stay saved. A slot the new theme does not show (for example Intro Video outside Exhibit) is kept, marked “Not shown in this theme”, and comes back if you switch back. Buyers see the new theme as soon as you save.</p>
+      <p>Your links and closed options stay saved — every theme has both offer lists, both gallery layouts and all three cover styles. A slot the new theme does not show (for example Intro Video outside Exhibit) is kept, marked “Not shown in this theme”, and comes back if you switch back. Bundled cover art swaps to the new theme automatically; the accent resets to the new theme's default. Buyers see the new theme as soon as you save.</p>
     </details>
     <div class="bar">
-      <span class="changed"><b>Unsaved changes</b> · Theme, Accent, Cover image link</span>
+      <span class="changed"><b>Unsaved changes</b> · Theme, Accent, Offer list, Cover style, Cover image link</span>
       <button>Cancel</button>
       <button class="primary">Save</button>
     </div>
@@ -143,28 +180,32 @@
 
   <div class="card">
     <h2>Project media</h2>
-    <p class="hint">Paste links to your own files. We do not host images or video, and we do not upload anything. A link that fails to load is hidden from buyers.</p>
+    <p class="hint">Paste links to your own files. We host uploaded images when hosting is on; otherwise we host nothing. A cover link that is empty or fails to load shows the theme's bundled cover art; other slots that fail are hidden from buyers.</p>
 
     <div class="mediahead">Project mark</div>
     <label class="f" for="mark">Image link</label>
-    <div class="row"><input id="mark" type="url" value="https://cdn.northline.example/mark.svg"></div>
-    <p class="help">Square (1:1). Shown at 28–32px beside your seller name in the header of your project page (and on Exhibit buy pages).</p>
+    <div class="row"><input id="mark" type="url" value="https://cdn.northline.example/mark.svg"><button>Use theme mark</button></div>
+    <p class="help">Square (1:1). Shown at 28–32px (Pillow 36px round, Stamp 44px) beside your seller name in the header of your project page (and on Exhibit buy pages). Empty by default; no stand-in mark appears. <em>Use theme mark</em> fills the slot with the theme's bundled mark art (not counted in your quota); the mark is still hidden on an empty page and when its link fails.</p>
 
     <div class="mediahead">Project cover</div>
     <label class="f" for="cover">Image link</label>
-    <div class="row"><input id="cover" type="url" value="https://cdn.northline.example/cover.jpg"></div>
-    <p class="help">Top of your project page. Slip crops it to <em>16:9</em>; Exhibit shows it full-bleed behind your title (at least <em>600px</em> tall, 480px on phones); Index crops it to <em>3:1</em> (2.4:1 on phones). Use one image that still reads when cropped all three ways.</p>
+    <div class="row"><input id="cover" type="url" value="https://cdn.northline.example/cover.jpg"><button>Use theme art</button><button>Use a type cover</button></div>
+    <p class="help">Top of your project page. Crops: Slip <em>16:9</em>; Exhibit full-bleed behind your title (at least <em>600px</em> tall, 480px on phones); Index <em>3:1</em> (2.4:1 on phones); Pillow <em>16:10</em>; Prompt and Stamp <em>16:9</em>. Empty or failed → the theme's cover art (or the type cover when chosen). <em>Use theme art</em> and <em>Use a type cover</em> fill the slot with no file.</p>
+    <div class="row" style="margin-top:8px"><button>Upload image</button><span class="help" style="margin:0">Platform-hosted uploads · 12.4 of 200 MB used</span></div>
 
     <div class="mediahead">Intro video <span class="pill quiet">Not shown in this theme</span></div>
     <label class="f" for="video">Video link <span class="pill quiet">Exhibit only</span></label>
     <div class="row"><input id="video" type="url" placeholder="https://cdn.northline.example/intro.mp4" value="https://cdn.northline.example/intro.mp4"></div>
-    <p class="help">A direct link to one video file (<em>.mp4</em> or <em>.webm</em>). Shown on the project page under the title in Exhibit, with your cover as the poster image. Links to a watch page (YouTube, Vimeo) do not work.</p>
+    <p class="help">A direct link to one video file (<em>.mp4</em> or <em>.webm</em>). Shown on the project page under the title in Exhibit, with your cover as the poster image. Links to a watch page (YouTube, Vimeo) do not work. Hidden when empty or broken.</p>
+
+    <div class="mediahead">Missing media</div>
+    <p class="help" style="margin-top:0">Checklist lines stay until cleared; they never block saving. <a href="#" style="color:#14181b;text-decoration:underline">Project cover is theme art — Add image</a> · <a href="#" style="color:#14181b;text-decoration:underline">Starter Pass cover is theme art — Replace</a> · <a href="#" style="color:#14181b;text-decoration:underline">Northline Pro has no gallery — Add samples</a></p>
 
     <div class="mediahead">Error example</div>
     <label class="f" for="bad">Project cover</label>
     <div class="row"><input id="bad" class="err" type="text" value="ftp://cdn.northline.example/cover.jpg" aria-invalid="true" aria-describedby="badmsg"><button>Remove</button></div>
     <p class="errmsg" id="badmsg">Enter an HTTPS URL.</p>
-    <p class="help">Accepted: links that start with <em>https://</em>. A saved link that later stops loading is simply hidden; buyers never see a broken image or a warning.</p>
+    <p class="help">Accepted: links that start with <em>https://</em>. A link that fails the check at save shows “This link did not load. Use a direct HTTPS image link or use theme art.” A saved link that later stops loading never errors for buyers: covers show theme art, other slots are hidden.</p>
   </div>
 
   <div class="card">
@@ -177,18 +218,24 @@
       </summary>
       <div class="theme-ctx">Page theme: <b>Slip</b> · <a href="#">Set in Setup → Project → Marketplace</a></div>
       <label class="f" for="ocover">Cover image link</label>
-      <div class="row"><input id="ocover" type="url" value="https://cdn.northline.example/pro-cover.jpg"></div>
-      <p class="help"><em>16:9</em> at the top of the buy page in Slip; <em>3:2</em> on the offer card in Exhibit, and full-bleed behind the title on its buy page (520px tall, 440px on phones); <em>4:3</em> on the Index buy page and cropped to a square thumb in the Index list.</p>
+      <div class="row"><input id="ocover" type="url" value="https://cdn.northline.example/pro-cover.jpg"><button>Use theme art</button></div>
+      <p class="help">Ratios: Slip <em>16:9</em> buy page, <em>3:2</em> cards; Exhibit <em>3:2</em> card, full-bleed hero on its buy page (520px tall, 440px on phones); Index square list thumb and <em>4:3</em> buy page; Pillow <em>4:3</em> cards and <em>16:10</em> buy page; Prompt <em>3:2</em> cards and <em>16:9</em> buy page; Stamp same as Prompt. Empty or failed → the theme's offer art for this offer's position (1–4 cycling). <em>Use theme art</em> fills the slot with that art.</p>
       <label class="f" for="ovideo">Video link <span class="pill quiet">Exhibit only</span></label>
       <div class="row"><input id="ovideo" type="url" placeholder="https://cdn.northline.example/pro-demo.mp4"></div>
-      <p class="help">Direct link to one <em>.mp4</em> or <em>.webm</em> file. Shown under “Video” on the buy page. Leave empty for no video.</p>
+      <p class="help">Direct link to one <em>.mp4</em> or <em>.webm</em> file. Shown under “Video” on the buy page in Exhibit only; other themes keep the link and mark it not shown. Leave empty for no video. Hidden when broken.</p>
       <label class="f">Gallery image links <span class="pill quiet">Up to 6</span></label>
       <div class="gal-row"><span class="num">1</span><input type="url" value="https://cdn.northline.example/pro-1.jpg" aria-label="Gallery image 1"><button>Remove</button></div>
       <div class="gal-row"><span class="num">2</span><input type="url" value="https://cdn.northline.example/pro-2.jpg" aria-label="Gallery image 2"><button>Remove</button></div>
       <div class="gal-row"><span class="num">3</span><input type="url" value="https://cdn.northline.example/pro-3.jpg" aria-label="Gallery image 3"><button>Remove</button></div>
       <div class="gal-row"><span class="num">4</span><input type="url" value="https://cdn.northline.example/pro-4.jpg" aria-label="Gallery image 4"><button>Remove</button></div>
       <div class="gal-row"><button style="margin-left:26px">Add image link</button></div>
-      <p class="help"><em>Square</em> in Slip (a row of four), <em>4:3</em> in Exhibit (two columns, up to 6) and in Index (two columns, up to 4). Up to 6 links; the current theme shows its limit and the rest stay saved.</p>
+      <p class="help"><em>Square</em> in Slip (a row of four); <em>4:3</em> in Exhibit, Index, Prompt and Stamp; <em>4:3</em> in Pillow with rounded tiles. Up to 6 links; the current theme shows its limit (4 in Slip, Index, Pillow, Prompt, Stamp; 6 in Exhibit) and the rest stay saved. Gallery is where buyers check your work: samples, results, screenshots. There is no default gallery art; an empty or all-broken gallery is hidden.</p>
+      <label class="f">Gallery layout <span class="pill quiet">This offer</span></label>
+      <div class="accs" role="radiogroup" aria-label="Gallery layout">
+        <label class="acc sel"><input type="radio" name="gallery_layout" value="grid" checked aria-label="Grid (default)">Grid <span class="def">Default</span></label>
+        <label class="acc"><input type="radio" name="gallery_layout" value="large" aria-label="Large">Large</label>
+      </div>
+      <p class="help"><em>Grid</em>: two columns of smaller tiles. <em>Large</em>: one column of wider tiles — <em>16:10</em> in Slip, Exhibit and Pillow, <em>4:3</em> kept in Index, Prompt and Stamp.</p>
     </details>
     <details class="offer">
       <summary><span class="nm">Starter Pass</span><span class="meta">$5.00 · 100 credits · Live</span></summary>

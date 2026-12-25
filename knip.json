@@ -11,6 +11,7 @@
       "entry": ["src/server/index.ts"]
     }
   },
+  "ignore": ["design/marketplace/check-contrast.mjs"],
   "ignoreExportsUsedInFile": true,
   "ignoreBinaries": ["actionlint", "gitleaks"]
 }

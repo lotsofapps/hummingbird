@@ -1,8 +1,8 @@
 # Marketplace — design direction
 
-Item: **#427** · Date: 2026-12-24 · Status: **owner-approved 2026-12-24; locked rules in `design-system.md`**
+Item: **#427**, extended by **#436** and **#441** · Date: 2026-12-24, revised 2026-12-25 · Status: **owner-approved; locked rules in `design-system.md` (re-locked 2026-12-25)**
 Requester: ann (repo `lotsofapps/hummingbird`, project `IanLuo/hummingbird`)
-Owner decisions: all five recommendations accepted 2026-12-24 (see §9); follow-up answer (e5705): no free customization, only small adjustments inside the presets — Accent (§4.2, §6); legacy check (e5713): no console or older-design colour, font or token (§8). Mockups: `home-slip.html`, `buy-slip.html`, `home-exhibit.html`, `buy-exhibit.html`, `home-index.html`, `buy-index.html` · `themes.css` · `edit.html` · `states.html` · `directions.html` · screenshots in `evidence/`.
+Owner decisions: all five recommendations accepted 2026-12-24 (see §9); follow-up answer (e5705): no free customization, only small adjustments inside the presets — Accent (§4.2, §6); legacy check (e5713): no console or older-design colour, font or token (§8); eight recommendations accepted 2026-12-25 (via ann msg_f60d0119c699; see §10) — six themes, three closed toggles, bundled theme art, cover fallback, Stamp error colour, video Exhibit-only, typographic cover, toggles on all six themes. Mockups: `home-slip.html`, `buy-slip.html`, `home-exhibit.html`, `buy-exhibit.html`, `home-index.html`, `buy-index.html`, `home-pillow.html`, `buy-pillow.html`, `home-prompt.html`, `buy-prompt.html`, `home-stamp.html`, `buy-stamp.html` · `themes.css` · `covers.html` · `options.html` · `edit.html` · `states.html` · `directions.html` · `media/defaults/` (36 bundled theme SVGs) · `media/samples/` (12 mockup-only gallery tiles) · screenshots in `evidence/`.
 
 This is a fresh, buyer-facing design. No existing Hummingbird page, console kit, or older design was used as a visual reference for the buyer pages; the creator side (§6) is console pages and follows the console design system. Product facts (offer fields, credit/validity wording, email note, link ids, existing old offer media fields) come from the current product and spec only.
 
@@ -19,7 +19,7 @@ What we are designing:
 
 Hard limits kept throughout:
 
-- Customization is **three fixed themes**, chosen once per project. No custom colours, fonts, CSS, layout builder, or per-page settings.
+- Customization is **six fixed themes** (Slip default, Exhibit, Index, Pillow, Prompt, Stamp) with **three closed toggles** (Offer list, Cover style, Gallery layout), chosen per project or offer. No custom colours, fonts, CSS, layout builder, or per-page settings.
 - **No media hosting.** All images/video are external URLs the creator pastes. No uploads.
 - Buyer has **no account**. One code, one buyer. Email is optional and for recovery only.
 - Live offers are listed and buyable. A paused offer stays listed, marked unavailable, not a link; its buy page shows a paused notice. Sandbox and archived projects have no public page.
@@ -111,7 +111,7 @@ Project picks a theme; each offer independently picks a buy layout from three. M
 Limits and rules:
 - Slot limits: 1 mark, 1 cover, 1 intro video, per offer 1 cover + 1 video + gallery list (keep max 6 stored; themes display 4 or 6).
 - A slot the current theme does not show is **kept**, marked “Not shown in this theme” in the edit side, and returns when the theme is switched back.
-- URL rules: absolute `https://` only. Empty = not shown. A link that fails to load is **hidden** (see states). No placeholder art, no broken-image icon.
+- URL rules: absolute `https://` only. Empty = not shown. A link that fails to load is **hidden** (see states), except covers: cover fallback approved 2026-12-25 (§10; the earlier no-placeholder rule applies to every other slot).
 - Video rule (owner approved §9.4; Exhibit only): native inline `<video controls playsinline preload="metadata" poster="<cover>">`, direct `.mp4`/`.webm` file only; no YouTube/Vimeo embeds. Browser controls only: no custom play button, no invented duration caption (captions are `Intro video` on the project page and `Demo` on the buy page). Broken video hides the whole video block and its caption/heading.
 - Media does not change text content. Descriptions come from the offer description field.
 - Accent — the one small adjustment inside a theme (owner follow-up 2026-12-24): each theme offers three pre-checked accents; only accent tokens change (plus focus on Exhibit and Index). Switching theme resets the accent to the new theme's default. No free colour picker, fonts, radii or layout controls. Error colour (`--error`) stays fixed per theme (the theme's default accent), not the chosen accent.
@@ -138,7 +138,7 @@ All text ≥4.5:1; UI boundaries and focus ≥3:1. Disabled button uses muted te
 ### 4.4 Responsive and layout rules (measured, not guessed)
 
 - Tested at 1280, 390 and 320 CSS px. No horizontal overflow at any of them (`scrollWidth == clientWidth` at 390 and 320 on every page).
-- Breakpoints: Slip 560px, Exhibit 760px, Index 720px.
+- Breakpoints: Slip 560px, Exhibit 760px, Index 720px, Pillow 560px, Prompt 640px, Stamp 680px.
 - Exhibit and Index sticky buy boxes only above their breakpoints; below, the box sits after the intro block, before the gallery/video.
 - No viewport-height units on heroes: Exhibit hero heights are minimum heights in px (600/480px project, 520/440px buy) so the layout is stable with mobile browser bars. The only `vh`/`dvh` use is the sticky buy box max-height.
 - Tap targets: buttons 52px high, inputs 48px high; back links, footer links and disclosure summaries have a minimum height of 24px (inline-flex, centred); whole offer row/card is the link.
@@ -172,7 +172,7 @@ Other behaviour rules:
 
 ## 6. Creator edit side (functional rules)
 
-Rendered in `edit.html` — a fields-and-behaviour sketch only (plain styling). When built, both surfaces are console pages under the dashboard and follow the console design system (`design/design-system.md`): rail, band, trail, paper rows, console buttons and sheets. The three buyer themes dress buyer pages only; they never style console pages, and no Hummingbird console styling is copied into the buyer mockups. The sketch uses neutral ink and grey only: its selected and focus marks are ink, its error example uses console rust `#8f3206`, and it borrows no palette or font from the buyer themes or any other design. When built, console tokens apply: orange primary action, 2px ink focus ring at 3px offset (cream on dark decks), rust `.note.err`.
+Rendered in `edit.html` — a fields-and-behaviour sketch only (plain styling). When built, both surfaces are console pages under the dashboard and follow the console design system (`design/design-system.md`): rail, band, trail, paper rows, console buttons and sheets. The six buyer themes dress buyer pages only; they never style console pages, and no Hummingbird console styling is copied into the buyer mockups. The sketch uses neutral ink and grey only: its selected and focus marks are ink, its error example uses console rust `#8f3206`, and it borrows no palette or font from the buyer themes or any other design. When built, console tokens apply: orange primary action, 2px ink focus ring at 3px offset (cream on dark decks), rust `.note.err`.
 
 Placement: the console has one project per account. Project settings are the **Setup → Project** index (topics Name, Payment, Offer options, Archive; each topic is its own page at `/setup/project/<topic>` with trail `← Back · Setup / Project / <Topic>`). Two surfaces:
 
@@ -224,3 +224,77 @@ Rules:
 6. **Customization (follow-up, answered 2026-12-24).** Accepted: no free customization; small adjustments inside the presets only — one Accent choice per theme (three pre-checked colours each), §4.2 and §6.
 
 Smaller items recorded for build (not blocking): the `Unavailable` row is shown for paused offers; how other unsellable offer states reuse it is a build detail; the project link id is minted at first publish; gallery stores up to 6 links for every offer, themes display 4 (Slip, Index) or 6 (Exhibit).
+
+---
+
+## 10. Approved update 2026-12-25 — six themes, closed toggles, bundled art, cover fallback
+
+Owner approved all eight recommendations from the research (`direction.md` §8, 2026-12-25, via ann msg_f60d0119c699; items 436 and 441) as proposed. This section records them; the checkable rules, tokens and widths are locked in `design-system.md`. Earlier sections stay as the 2026-12-24 record; where they say three themes, no placeholder art or no toggles, this section supersedes them.
+
+### 10.1 The eight approved decisions
+
+1. **Add three themes — Pillow, Prompt, Stamp — six total.** Yes.
+2. **Cover fallback.** Project and offer covers that are empty or fail to load fall back to bundled theme art (and the typographic cover when chosen) instead of disappearing. Yes, covers only: gallery, video and mark stay hidden on missing or failure. This reopens the locked no-placeholder rule for cover slots only.
+3. **Three closed enums.** Offer list (`cards` | `rows`), Cover style (`image` | `art` | `type`), Gallery layout (`grid` | `large`). Yes. All other customization stays rejected.
+4. **Bundled art for all six themes.** 1 cover + 4 offer covers + 1 optional mark each, platform-served, zero creator quota, no gallery defaults. Yes.
+5. **Stamp error colour `#b3260a`** (not its default accent `#ff5a36`) and accent-as-fill-only. Yes; contrast requires it.
+6. **Video stays Exhibit-only** this round; decide again after hosted uploads exist. Yes.
+7. **Typographic cover** (`Cover style: type`, zero asset) ships alongside the art covers. Yes.
+8. **Slip, Exhibit and Index get the new toggles, cover fallback and typographic cover too.** Yes — one shared feature; the three new themes are not a separate mode.
+
+### 10.2 New themes — tokens and shape
+
+| | **Pillow** | **Prompt** | **Stamp** |
+|---|---|---|---|
+| Mood | Blush ground, pill buttons, soft rounded cards | Dark terminal, monospace, square corners, dot grid | Poster type, hard shadows, accent blocks |
+| Display / UI / mono | Bricolage Grotesque / DM Sans / JetBrains Mono | Azeret Mono / Azeret Mono / JetBrains Mono | Anton / Space Grotesk / JetBrains Mono |
+| Width / padding / breakpoint | 760px / 24px, 18px ≤560 | 760px / 24px, 18px ≤640 | 880px / 24px, 18px ≤680 |
+| Palette | bg `#fdf2f4`, surface `#ffffff`, surface-2 `#fbeef1`, ink `#2a1a20`, ink2 `#4a3139`, muted `#76545f`, accent `#c2255c`, accent-hover `#a51d4c`, on-accent `#ffffff` | bg `#0b120e`, surface `#111a14`, surface-2 `#17231b`, ink `#e9f1e9`, ink2 `#bccbc0`, muted `#87988b`, accent `#8ef0a6`, accent-hover `#a8f5bb`, on-accent `#06130a` | bg `#fffdf7`, surface `#ffffff`, surface-2 `#f4ecdc`, ink `#111111`, ink2 `#2f2a26`, muted `#5b544c`, accent `#ff5a36`, accent-hover `#ff7050`, on-accent `#111111` |
+| Accent options | Bubblegum default `#c2255c` · Grape `#5f3dc4` · Sea `#0b6b7a`; focus follows accent | Phosphor default `#8ef0a6` · Ice `#8cc8ff` · Ember `#ffa56b`; focus follows accent | Tomato default `#ff5a36` · Acid `#c6f03a` · Bubblegum `#ff8fc7`; focus stays ink; accent fill-only (never text, stroke or focus) |
+| Error `--error` (fixed) | `#c2255c` | `#8ef0a6` | `#b3260a` (exception to default accent) |
+| Corners / borders | 16–28px radii; soft ring shadows; 1.5px muted inputs | 0 radius; 1px rules; 1px muted inputs | 2px ink borders; hard 4–8px offset shadows; 2px ink inputs |
+| Mark | 36px circle | 32px square 1px rule + accent `>` glyph | 44px square, 2px ink, 3px shadow |
+| Project cover | 16:10, radius 28 | 16:9, 1px rule | 16:9, 2px ink, 8px shadow |
+| Default offer list | Cards | Rows | Cards |
+| Gallery `large` | 16:10, one column | 4:3 kept, one column | 4:3 kept, one column |
+| Buy page | Single column; back pill; gallery 2-col 4:3 ring; buy box radius 28; pill 52px button; price 44→38 | Single column; back rule; `// ` seller prefix; gallery 1px frame; square buy box; square button; price 42→36 | Single column; back chip; accent-block title; 2px gallery frames; offset-shadow buy box; uppercase button with press shift; price Anton 54→44 |
+
+### 10.3 Closed toggles (all six themes)
+
+- **Offer list** (`list_layout`, project, default from theme): `cards` (two columns with offer cover art or image, name, sub, price, meta) or `rows` (one line per offer). Defaults: Slip rows, Exhibit cards, Index rows, Pillow cards, Prompt rows, Stamp cards. Both values exist in every theme; words, order and price never change. Alternate layouts are drawn in `options.html` and styled in `themes.css`.
+- **Cover style** (`cover_style`, project, default `image`): `image` = saved cover shows, empty or failed falls back to theme cover art; `art` = always theme cover art (saved URL kept); `type` = typographic cover, the project title in the theme display face on its own ground with the theme motif (Slip inset frame, Pillow card, Prompt `> ` prefix, Stamp accent block, Index banner), marked `aria-hidden="true"`, no image. Offer covers always fall back to theme offer art, whatever the Cover style.
+- **Gallery layout** (`gallery_layout`, per offer, default `grid`): `grid` = locked two-column rules; `large` = one column of wider tiles — 16:10 in Slip, Exhibit and Pillow; 4:3 kept in Index, Prompt and Stamp. Fewer images fill fewer tiles; no placeholders.
+
+### 10.4 Bundled theme art and cover fallback
+
+- 36 bundled SVGs at `media/defaults/<theme>-{cover,offer-1..4,mark}.svg` (one cover, four offer covers and one optional mark per theme), platform-served, zero creator quota. Cover 1600×1000 Pillow, 1800×600 Index, 1600×900 Slip, Exhibit, Prompt, Stamp; offer covers 1200×800; mark 200×200. Accent-neutral (bg, ink, muted, wash only), abstract, no text, safe centre crop.
+- 12 sample tiles `media/samples/<theme>-g1..g4.svg` (Pillow, Prompt, Stamp) are mockup-only, never defaults; there are no gallery or video defaults.
+- Offer cover empty or failed → theme art for that offer's 1-based position, cycling `((position − 1) mod 4) + 1`, in the list card, the Index 56px thumb and the buy page cover/hero. The Index `a.row.nothumb` missing-thumb state is retired. A valid saved creator cover always wins.
+- Project cover empty or failed → theme cover art under `image`; always art under `art`; typographic cover under `type`. The slot keeps its box, ratio, border, radius and shadow; Exhibit hero keeps its min-height. Server renders the art when the value is empty; an inline `onerror` swap handles a failed load.
+- Mark: no stand-in art; the seller name stays. Editor `Use theme mark`, `Use theme art` and `Use a type cover` fill the slot deliberately; a saved link that fails is still hidden.
+- Gallery: no fallback; an empty or broken tile is removed. Video: Exhibit only; broken video hides its block. Other themes keep a saved video link marked `Not shown in this theme`.
+
+### 10.5 Creator side (approved nudges)
+
+- Six theme cards in order Slip (default), Exhibit, Index, Pillow, Prompt, Stamp, each with preview, one-line description and a mono list of the slots it shows. Accent options per theme as in §10.2; switching theme resets accent.
+- New controls: project `Offer list` (Cards | Rows, default labelled) and `Cover style` (Image (Default) | Theme art | Type cover); per-offer `Gallery layout` (Grid (Default) | Large). Helper copy explains each, says toggles persist across theme switches, and says covers always fall back to theme art except a chosen type cover. `What changes when I switch theme?` note added.
+- Project mark row gains `Use theme mark`; project cover row gains `Use theme art` and `Use a type cover`; offer cover row gains `Use theme art`. Ratio copy updated per theme. Missing-media checklist lines stay until cleared and never block saving. Save link check copy: `This link did not load. Use a direct HTTPS image link or use theme art.`
+- Upload row and quota line appear only when platform hosting is switched on (not this round). No free colours, fonts, radii or layout; the only adjustments are Accent and the three closed toggles.
+
+### 10.6 Contrast (computed; `evidence/contrast.txt`, all checks pass)
+
+| Pair | Pillow | Prompt | Stamp |
+|---|---|---|---|
+| ink on bg / surface | 15.14 / 16.57 | 16.46 / 15.42 | 18.56 / 18.88 |
+| ink2 on bg / surface | 10.72 / 11.73 | 11.24 / 10.53 | 13.95 / 14.19 |
+| muted on bg / surface / surface-2 | 5.99 / 6.55 / 5.81 | 6.23 / 5.83 / 5.33 | 7.33 / 7.45 / 6.35 |
+| input border (muted; Stamp ink) vs input bg | 5.81 | 5.33 | 16.08 |
+| default accent: on-accent on accent (hover) | 5.66 (7.29) | 13.72 (14.88) | 6.09 (6.91) |
+| default accent on bg / surface / surface-2 | 5.17 / 5.66 / 5.01 | 13.70 / 12.83 / 11.73 | fill-only (not text) |
+| options: on-accent on accent (hover) | Grape 7.12 (9.30); Sea 6.18 (8.20) | Ice 10.54 (12.35); Ember 9.71 (11.26) | Acid 14.32 (15.42); Bubblegum 9.00 (10.40) |
+| error on bg / surface | 5.17 / 5.66 | 13.70 / 12.83 | 6.45 / 6.57 |
+| focus ring on bg / surface | follows accent: Bubblegum 5.17 / 5.66, Grape 6.50 / 7.12, Sea 5.65 / 6.18 | follows accent: Phosphor 13.70 / 12.83, Ice 10.68 / 10.00, Ember 9.80 / 9.18 | ink 18.56 / 18.88 under every option |
+
+### 10.7 Verification (2026-12-25)
+
+All 16 pages (12 buyer pages, `covers.html`, `options.html`, `edit.html`, `states.html`) pass `scrollWidth == clientWidth` at 320, 390, 1280 and 2000 in headless Chrome with fonts loaded. Contrast output `evidence/contrast.txt` exits 0, "all checks pass". Long-string stress and source checks are recorded in `design-system.md` §Verification evidence. Independent review round run before the re-lock; findings fixed before the content commit.
