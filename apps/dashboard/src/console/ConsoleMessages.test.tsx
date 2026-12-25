@@ -49,6 +49,8 @@ function project(overrides: Partial<ProjectView> = {}): ProjectView {
     mark_url: null,
     cover_url: null,
     intro_video_url: null,
+    list_layout: null,
+    cover_style: null,
     status: 'live',
     config: { sandbox: config, live: config },
     on_sale: {

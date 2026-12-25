@@ -428,6 +428,8 @@ suite('publish against the fake creator', () => {
       cover_url: null,
       video_url: null,
       gallery_urls: [],
+      gallery_layout: null,
+      offer_position: 1,
       offer_state: 'published',
       project: {
         public_id: projectPublicId,
@@ -435,6 +437,8 @@ suite('publish against the fake creator', () => {
         status: 'live',
         theme: 'slip',
         accent: 'rust',
+        list_layout: null,
+        cover_style: null,
         mark_url: null,
         cover_url: null,
         intro_video_url: null,

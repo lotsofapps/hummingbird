@@ -74,6 +74,8 @@ const item = {
   cover_url: null,
   video_url: null,
   gallery_urls: [],
+  gallery_layout: null,
+  offer_position: 1,
   published_at: fixtureTime,
   created_at: fixtureTime,
 };
@@ -87,6 +89,8 @@ const project = {
   mark_url: null,
   cover_url: null,
   intro_video_url: null,
+  list_layout: null,
+  cover_style: null,
 };
 
 const publicItem = {
@@ -108,6 +112,8 @@ const publicItem = {
   unavailable_reason: null,
   purchasable: true,
   offer_state: 'published',
+  gallery_layout: null,
+  offer_position: 1,
   project,
 };
 
@@ -120,6 +126,8 @@ const projectStub = {
   mark_url: project.mark_url,
   cover_url: project.cover_url,
   intro_video_url: project.intro_video_url,
+  list_layout: null,
+  cover_style: null,
   offers: [
     {
       link_id: item.link_id,
@@ -133,6 +141,8 @@ const projectStub = {
       validity_seconds: order.validity_seconds,
       availability: 'available',
       purchasable: true,
+      gallery_layout: null,
+      offer_position: 1,
     },
   ],
 };
@@ -1175,7 +1185,7 @@ describe('buyer visual', () => {
   );
 
   it(
-    'hides failed media and clears the email error with JavaScript on',
+    'falls back to theme art and clears the email error with JavaScript on',
     { timeout: 120_000 },
     async () => {
       const broken = 'https://img.example/missing.svg';
@@ -1208,10 +1218,14 @@ describe('buyer visual', () => {
           'exhibit project page',
         );
         await expect
-          .poll(() =>
-            exhibit.page.locator('.mark, .bg, .vblock, .card .img').count(),
-          )
+          .poll(() => exhibit.page.locator('.mark, .vblock').count())
           .toBe(0);
+        await expect
+          .poll(() => exhibit.page.locator('.hero .bg').getAttribute('src'))
+          .toBe('/media/defaults/exhibit-cover.svg');
+        await expect
+          .poll(() => exhibit.page.locator('.card .img').getAttribute('src'))
+          .toBe('/media/defaults/exhibit-offer-1.svg');
         await visible(
           exhibit.page.locator('.hero .title'),
           'exhibit hero title after failed media',
@@ -1242,9 +1256,12 @@ describe('buyer visual', () => {
       try {
         await visible(index.page.locator('body.t-index'), 'index project page');
         await expect
-          .poll(() => index.page.locator('.banner, .thumb').count())
-          .toBe(0);
-        expect(await index.page.locator('a.row.nothumb').count()).toBe(1);
+          .poll(() => index.page.locator('.banner').getAttribute('src'))
+          .toBe('/media/defaults/index-cover.svg');
+        await expect
+          .poll(() => index.page.locator('.row .thumb').getAttribute('src'))
+          .toBe('/media/defaults/index-offer-1.svg');
+        expect(await index.page.locator('.nothumb').count()).toBe(0);
       } finally {
         await index.page.context().close();
       }
@@ -1266,9 +1283,10 @@ describe('buyer visual', () => {
       );
       try {
         await visible(buy.page.locator('body.t-slip'), 'slip buy page');
+        await expect.poll(() => buy.page.locator('.gblock').count()).toBe(0);
         await expect
-          .poll(() => buy.page.locator('.cover, .gblock').count())
-          .toBe(0);
+          .poll(() => buy.page.locator('.cover').getAttribute('src'))
+          .toBe('/media/defaults/slip-offer-1.svg');
         expect(
           buy.failures.filter((line) => !line.includes('status of 404')),
         ).toEqual([]);
@@ -1325,7 +1343,7 @@ describe('buyer visual', () => {
   );
 
   it(
-    'renders the three buyer themes at both widths',
+    'renders the six buyer themes at both widths',
     { timeout: 180_000 },
     async () => {
       const themes = [
@@ -1333,30 +1351,37 @@ describe('buyer visual', () => {
           theme: 'slip',
           accent: 'rust',
           cover: 'https://img.example/aurora.svg',
-          video: null,
-          gallery: [
-            'https://img.example/tide.svg',
-            'https://img.example/grove.svg',
-          ],
         },
         {
           theme: 'exhibit',
           accent: 'amber',
           cover: 'https://img.example/ember.svg',
-          video: null,
-          gallery: [
-            'https://img.example/tide.svg',
-            'https://img.example/grove.svg',
-          ],
         },
         {
           theme: 'index',
           accent: 'cobalt',
           cover: 'https://img.example/grove.svg',
-          video: null,
-          gallery: ['https://img.example/tide.svg'],
+        },
+        {
+          theme: 'pillow',
+          accent: 'bubblegum',
+          cover: 'https://img.example/aurora.svg',
+        },
+        {
+          theme: 'prompt',
+          accent: 'phosphor',
+          cover: 'https://img.example/ember.svg',
+        },
+        {
+          theme: 'stamp',
+          accent: 'tomato',
+          cover: 'https://img.example/grove.svg',
         },
       ] as const;
+      const gallery = [
+        'https://img.example/tide.svg',
+        'https://img.example/grove.svg',
+      ];
 
       for (const width of [1440, 390]) {
         for (const entry of themes) {
@@ -1371,8 +1396,8 @@ describe('buyer visual', () => {
                 [path]: {
                   ...publicItem,
                   cover_url: entry.cover,
-                  video_url: entry.video,
-                  gallery_urls: [...entry.gallery],
+                  video_url: null,
+                  gallery_urls: [...gallery],
                   project: {
                     ...project,
                     theme: entry.theme,

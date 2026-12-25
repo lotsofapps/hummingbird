@@ -7,12 +7,20 @@ import type {
 import { renderBuyPage } from '@hummingbird/buyer-ui/storefront';
 import { offerName } from '../format';
 
+type DraftPreviewInput = {
+  item: ItemView;
+  plan: PlanView | undefined;
+  project: ProjectView;
+  offerPosition?: number;
+};
+
 /** The draft item as the buyer page will see it after a save. */
-export function draftPublicItem(
-  item: ItemView,
-  plan: PlanView | undefined,
-  project: ProjectView,
-): PublicItem {
+export function draftPublicItem({
+  item,
+  plan,
+  project,
+  offerPosition = 1,
+}: DraftPreviewInput): PublicItem {
   return {
     slug: item.slug,
     name: offerName(item.display_metadata, item.slug),
@@ -34,6 +42,8 @@ export function draftPublicItem(
     unavailable_reason: null,
     purchasable: true,
     offer_state: 'published',
+    gallery_layout: item.gallery_layout,
+    offer_position: Math.max(1, Math.floor(offerPosition)),
     project: {
       public_id: project.public_id,
       name: project.name,
@@ -43,17 +53,15 @@ export function draftPublicItem(
       mark_url: project.mark_url,
       cover_url: project.cover_url,
       intro_video_url: project.intro_video_url,
+      list_layout: project.list_layout,
+      cover_style: project.cover_style,
     },
   };
 }
 
 /** The buyer page document for the draft, with its project's theme and accent. */
-export function previewDocument(
-  item: ItemView,
-  plan: PlanView | undefined,
-  project: ProjectView,
-): string {
-  return renderBuyPage(draftPublicItem(item, plan, project), item.link_id, {
+export function previewDocument(input: DraftPreviewInput): string {
+  return renderBuyPage(draftPublicItem(input), input.item.link_id, {
     idempotencyKey: '00000000-0000-4000-8000-000000000000',
     preview: true,
   });
@@ -69,10 +77,12 @@ export function OfferPreview({
   item,
   plan,
   project,
+  offerPosition = 1,
 }: {
   item: ItemView;
   plan: PlanView | undefined;
   project: ProjectView;
+  offerPosition?: number;
 }) {
   return (
     <div className="offer-preview" data-offer-preview>
@@ -80,7 +90,7 @@ export function OfferPreview({
         className="offer-preview-frame"
         title="Buyer page preview"
         sandbox="allow-same-origin allow-scripts"
-        srcDoc={previewDocument(item, plan, project)}
+        srcDoc={previewDocument({ item, plan, project, offerPosition })}
         onLoad={(event) => fitPreview(event.currentTarget)}
       />
     </div>

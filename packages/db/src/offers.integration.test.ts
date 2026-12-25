@@ -1208,11 +1208,13 @@ suite('Postgres offer store', () => {
     expect(created.coverUrl).toBeNull();
     expect(created.videoUrl).toBeNull();
     expect(created.galleryUrls).toEqual([]);
+    expect(created.galleryLayout).toBeNull();
 
     const media = {
       cover_url: 'https://img.example/cover.png',
       video_url: 'https://img.example/demo.mp4',
       gallery_urls: ['https://img.example/one.png'],
+      gallery_layout: 'large' as const,
     };
     const updated = await store.updateItem({
       creatorId,
@@ -1225,10 +1227,12 @@ suite('Postgres offer store', () => {
     expect(updated.coverUrl).toBe(media.cover_url);
     expect(updated.videoUrl).toBe(media.video_url);
     expect(updated.galleryUrls).toEqual(media.gallery_urls);
+    expect(updated.galleryLayout).toBe('large');
     const found = await store.findItem(creatorId, projectId, created.id);
     expect(found?.coverUrl).toBe(media.cover_url);
     expect(found?.videoUrl).toBe(media.video_url);
     expect(found?.galleryUrls).toEqual(media.gallery_urls);
+    expect(found?.galleryLayout).toBe('large');
   });
 
   it("another creator's item cannot be edited", async () => {

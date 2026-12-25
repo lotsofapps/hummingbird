@@ -34,6 +34,8 @@ import { useRemote } from '../useRemote';
 import { defaultImages, defaultImageUrl } from '../pages/ItemMedia';
 import { buildIntegrationRequest } from './integrationRequest';
 import {
+  mediaLinkLoads,
+  mediaLoadError,
   marketplaceThemeLabel,
   marketplaceUrlProblem,
   normalizedMediaUrl,
@@ -63,6 +65,7 @@ type OfferData = {
   connections: CreatorConnectionView[];
   integrationLinks: IntegrationLinkView[];
   services: ProjectServiceView[];
+  offerPosition: number;
 };
 
 function shortUrl(url: string): string {
@@ -167,6 +170,7 @@ function OfferEditSheet({
   const [coverUrl, setCoverUrl] = useState(item.cover_url ?? '');
   const [videoUrl, setVideoUrl] = useState(item.video_url ?? '');
   const [gallery, setGallery] = useState<string[]>(item.gallery_urls);
+  const [galleryLayout, setGalleryLayout] = useState(item.gallery_layout);
   const [coverError, setCoverError] = useState<string | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [galleryErrors, setGalleryErrors] = useState<(string | null)[]>([]);
@@ -216,6 +220,7 @@ function OfferEditSheet({
     imageUrl !== item.display_metadata.image_url ||
     !cartsEqual(coverUrl, item.cover_url ?? '') ||
     !cartsEqual(videoUrl, item.video_url ?? '') ||
+    galleryLayout !== item.gallery_layout ||
     gallery.length !== item.gallery_urls.length ||
     gallery.some(
       (value, index) => !cartsEqual(value, item.gallery_urls[index] ?? ''),
@@ -228,14 +233,35 @@ function OfferEditSheet({
     setCoverUrl(item.cover_url ?? '');
     setVideoUrl(item.video_url ?? '');
     setGallery(item.gallery_urls);
+    setGalleryLayout(item.gallery_layout);
     setCoverError(null);
     setVideoError(null);
     setGalleryErrors([]);
   }
 
+  async function checkMediaLoads(): Promise<boolean> {
+    const [coverOk, videoOk, galleryOk] = await Promise.all([
+      mediaLinkLoads(coverUrl, 'image'),
+      mediaLinkLoads(videoUrl, 'video'),
+      Promise.all(gallery.map((value) => mediaLinkLoads(value, 'image'))),
+    ]);
+    const nextCover = coverOk ? null : mediaLoadError;
+    const nextVideo = videoOk ? null : mediaLoadError;
+    const nextGallery = galleryOk.map((ok) => (ok ? null : mediaLoadError));
+    setCoverError(nextCover);
+    setVideoError(nextVideo);
+    setGalleryErrors(nextGallery);
+    return (
+      nextCover === null &&
+      nextVideo === null &&
+      nextGallery.every((problem) => problem === null)
+    );
+  }
+
   async function send() {
     if (!checkName() || !checkMedia()) return;
     setConfirmPlan(false);
+    if (!(await checkMediaLoads())) return;
     setBusy(true);
     setError(null);
     try {
@@ -252,6 +278,7 @@ function OfferEditSheet({
         gallery_urls: gallery
           .map(normalizedMediaUrl)
           .filter((value): value is string => value !== null),
+        gallery_layout: galleryLayout,
         product_ref: productRef.trim(),
         service_id: serviceId,
         ...(planChanged ? { plan_version_id: planVersionId } : {}),
@@ -455,24 +482,50 @@ function OfferEditSheet({
             </div>
             <Field
               label="Cover image link"
-              hint="16:9 at the top of the buy page in Slip; 3:2 on the offer card in Exhibit, and full-bleed behind the title on its buy page (520px tall, 440px on phones); 4:3 on the Index buy page and cropped to a square thumb in the Index list."
+              hint="Ratios: Slip 16:9 buy page, 3:2 cards; Exhibit 3:2 card, full-bleed hero on its buy page (520px tall, 440px on phones); Index square list thumb and 4:3 buy page; Pillow 4:3 cards and 16:10 buy page; Prompt and Stamp 3:2 cards and 16:9 buy page. Empty or failed → the theme's offer art for this offer's position (1–4 cycling). Use theme art fills the slot with that art."
               controlId={coverInputId}
             >
               <>
-                <input
-                  id={coverInputId}
-                  type="url"
-                  value={coverUrl}
-                  maxLength={2000}
-                  placeholder="https://…"
-                  aria-invalid={coverError ? true : undefined}
-                  aria-describedby={coverError ? coverErrorId : undefined}
-                  onChange={(event) => {
-                    setCoverUrl(event.target.value);
-                    if (coverError) setCoverError(null);
-                  }}
-                  onBlur={() => setCoverError(marketplaceUrlProblem(coverUrl))}
-                />
+                <div className="mk-url-row">
+                  <input
+                    id={coverInputId}
+                    type="url"
+                    value={coverUrl}
+                    maxLength={2000}
+                    placeholder="https://…"
+                    aria-invalid={coverError ? true : undefined}
+                    aria-describedby={coverError ? coverErrorId : undefined}
+                    onChange={(event) => {
+                      setCoverUrl(event.target.value);
+                      if (coverError) setCoverError(null);
+                    }}
+                    onBlur={() =>
+                      setCoverError(marketplaceUrlProblem(coverUrl))
+                    }
+                  />
+                  <div className="mk-url-acts">
+                    <button
+                      type="button"
+                      className="btn ghost mk-act"
+                      onClick={() => {
+                        setCoverUrl('');
+                        setCoverError(null);
+                      }}
+                    >
+                      Use theme art
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost mk-act"
+                      onClick={() => {
+                        setCoverUrl('');
+                        setCoverError(null);
+                      }}
+                    >
+                      Remove image
+                    </button>
+                  </div>
+                </div>
                 {coverError ? (
                   <div className="note err" id={coverErrorId} role="alert">
                     {coverError}
@@ -482,7 +535,7 @@ function OfferEditSheet({
             </Field>
             <Field
               label="Video link"
-              hint="Direct link to one .mp4 or .webm file. Shown under “Video” on the buy page. Leave empty for no video."
+              hint="Direct link to one .mp4 or .webm file. Shown under “Video” on the buy page in Exhibit only; other themes keep the link and mark it not shown. Leave empty for no video. Hidden when broken."
               controlId={videoInputId}
             >
               <>
@@ -595,9 +648,54 @@ function OfferEditSheet({
                 ) : null}
               </div>
               <p className="note">
-                Square in Slip (a row of four), 4:3 in Exhibit (two columns, up
-                to 6) and in Index (two columns, up to 4). Up to 6 links; the
-                current theme shows its limit and the rest stay saved.
+                Square in Slip (a row of four); 4:3 in Exhibit, Index, Prompt
+                and Stamp; 4:3 in Pillow with rounded tiles. Up to 6 links; the
+                current theme shows its limit (4 in Slip, Index, Pillow, Prompt,
+                Stamp; 6 in Exhibit) and the rest stay saved. Gallery has no
+                default art: an empty or all-broken gallery is hidden.
+              </p>
+              <div className="field-label mk-gallery-layout">
+                <span>Gallery layout</span>
+                <span className="media-flag">This offer</span>
+              </div>
+              <div
+                className="mk-accent-row"
+                role="radiogroup"
+                aria-label="Gallery layout"
+              >
+                {(
+                  [
+                    ['grid', 'Grid', 'Default'],
+                    ['large', 'Large', undefined],
+                  ] as const
+                ).map(([value, label, defaultLabel]) => (
+                  <label
+                    key={value}
+                    className={
+                      (galleryLayout ?? 'grid') === value
+                        ? 'mk-accent-chip sel'
+                        : 'mk-accent-chip'
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="offer-gallery-layout"
+                      value={value}
+                      checked={(galleryLayout ?? 'grid') === value}
+                      aria-label={`${label}${defaultLabel ? ' (default)' : ''}`}
+                      onChange={() => setGalleryLayout(value)}
+                    />
+                    <span>{label}</span>
+                    {defaultLabel ? (
+                      <span className="mk-accent-def">{defaultLabel}</span>
+                    ) : null}
+                  </label>
+                ))}
+              </div>
+              <p className="note">
+                Grid: two columns of smaller tiles. Large: one column of wider
+                tiles — 16:10 in Slip, Exhibit and Pillow, 4:3 kept in Index,
+                Prompt and Stamp.
               </p>
             </div>
             {confirmPlan && currentPlan && selectedPlan ? (
@@ -687,12 +785,14 @@ function PreviewSheet({
   project,
   item,
   plan,
+  offerPosition,
   buyerOrigin,
   onClose,
 }: {
   project: ProjectView;
   item: ItemView;
   plan: PlanView | undefined;
+  offerPosition: number;
   buyerOrigin: string;
   onClose: () => void;
 }) {
@@ -743,7 +843,12 @@ function PreviewSheet({
       ) : null}
       <div className="pvpage">
         <div className="cardlab">Page</div>
-        <OfferPreview item={item} plan={plan} project={project} />
+        <OfferPreview
+          item={item}
+          plan={plan}
+          project={project}
+          offerPosition={offerPosition}
+        />
       </div>
     </Sheet>
   );
@@ -1475,6 +1580,9 @@ async function loadOffer(
     items.find((entry) => entry.id === offerId) ??
     items.find((entry) => entry.slug === offerId) ??
     null;
+  const offerPosition = item
+    ? Math.max(1, items.findIndex((entry) => entry.id === item.id) + 1)
+    : 1;
   const plan = item
     ? plans.find((entry) => entry.id === item.plan_version_id)
     : undefined;
@@ -1494,6 +1602,7 @@ async function loadOffer(
     connections: connections.creator_connections,
     integrationLinks,
     services,
+    offerPosition,
   };
 }
 
@@ -1952,6 +2061,7 @@ export function OfferPage({
           project={project}
           item={item}
           plan={plan}
+          offerPosition={data?.offerPosition ?? 1}
           buyerOrigin={buyerOrigin}
           onClose={() => setPreview(false)}
         />

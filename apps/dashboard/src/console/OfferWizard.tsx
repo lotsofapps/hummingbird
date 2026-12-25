@@ -159,6 +159,7 @@ export function OfferWizard({
         cover_url: null,
         video_url: null,
         gallery_urls: [],
+        gallery_layout: null,
         ...(productRef.trim() ? { product_ref: productRef.trim() } : {}),
         display_metadata: {
           ...(displayName.trim() ? { name: displayName.trim() } : {}),

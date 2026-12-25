@@ -59,6 +59,8 @@ const saleBase = {
   coverUrl: null,
   videoUrl: null,
   galleryUrls: [],
+  galleryLayout: null,
+  offerPosition: 1,
   project: {
     public_id: 'pub_project_1',
     name: 'Default',
@@ -68,6 +70,8 @@ const saleBase = {
     mark_url: null,
     cover_url: null,
     intro_video_url: null,
+    list_layout: null,
+    cover_style: null,
   },
 };
 
@@ -1195,6 +1199,8 @@ describe('commerce use cases', () => {
       cover_url: null,
       video_url: null,
       gallery_urls: [],
+      gallery_layout: null,
+      offer_position: 1,
       project: {
         public_id: 'pub_project_1',
         name: 'Default',
@@ -1204,6 +1210,8 @@ describe('commerce use cases', () => {
         mark_url: null,
         cover_url: null,
         intro_video_url: null,
+        list_layout: null,
+        cover_style: null,
       },
       offer_state: 'published',
       price_minor: 500,
@@ -1265,6 +1273,8 @@ describe('commerce use cases', () => {
         mark_url: 'https://media.example/mark.png',
         cover_url: 'https://media.example/cover.png',
         intro_video_url: 'https://media.example/intro.mp4',
+        list_layout: null,
+        cover_style: null,
       },
       offers: [publishedOffer, archivedOffer, secondOffer],
     });
@@ -1278,12 +1288,16 @@ describe('commerce use cases', () => {
         mark_url: 'https://media.example/mark.png',
         cover_url: 'https://media.example/cover.png',
         intro_video_url: 'https://media.example/intro.mp4',
+        list_layout: null,
+        cover_style: null,
         offers: [
           {
             link_id: 'linkid123456',
             slug: 'starter',
             name: 'Starter',
             cover_url: null,
+            gallery_layout: null,
+            offer_position: 1,
             price_minor: 500,
             currency: 'USD',
             quota: 100,
@@ -1297,6 +1311,8 @@ describe('commerce use cases', () => {
             slug: 'second',
             name: 'Second',
             cover_url: 'https://media.example/second.png',
+            gallery_layout: null,
+            offer_position: 2,
             price_minor: 500,
             currency: 'USD',
             quota: 100,
@@ -1327,6 +1343,8 @@ describe('commerce use cases', () => {
         mark_url: null,
         cover_url: null,
         intro_video_url: null,
+        list_layout: null,
+        cover_style: null,
       },
       offers: [
         {
@@ -1374,6 +1392,8 @@ describe('commerce use cases', () => {
         status: 'live',
         theme: 'slip',
         accent: 'rust',
+        list_layout: null,
+        cover_style: null,
         mark_url: null,
         cover_url: null,
         intro_video_url: null,
@@ -1412,6 +1432,8 @@ describe('commerce use cases', () => {
         mark_url: null,
         cover_url: null,
         intro_video_url: null,
+        list_layout: null,
+        cover_style: null,
       },
       offers: [],
     });

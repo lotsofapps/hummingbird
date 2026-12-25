@@ -61,6 +61,7 @@ const item: ItemRecord = {
   coverUrl: null,
   videoUrl: null,
   galleryUrls: [],
+  galleryLayout: null,
   stage: 'draft',
   publishedAt: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -99,6 +100,8 @@ function fixture(options: { coupon?: CouponView } = {}) {
       markUrl: null,
       coverUrl: null,
       introVideoUrl: null,
+      listLayout: null,
+      coverStyle: null,
       status: 'sandbox',
       config: liveConfig(),
       endpointCount: 0,
@@ -116,6 +119,8 @@ function fixture(options: { coupon?: CouponView } = {}) {
       markUrl: null,
       coverUrl: null,
       introVideoUrl: null,
+      listLayout: null,
+      coverStyle: null,
       status: 'sandbox',
       config: liveConfig(),
       endpointCount: 0,
@@ -133,6 +138,8 @@ function fixture(options: { coupon?: CouponView } = {}) {
       markUrl: null,
       coverUrl: null,
       introVideoUrl: null,
+      listLayout: null,
+      coverStyle: null,
       status: 'archived',
       config: liveConfig(),
       endpointCount: 0,
@@ -150,6 +157,8 @@ function fixture(options: { coupon?: CouponView } = {}) {
       markUrl: null,
       coverUrl: null,
       introVideoUrl: null,
+      listLayout: null,
+      coverStyle: null,
       status: 'sandbox',
       config: liveConfig(),
       endpointCount: 0,
@@ -169,6 +178,8 @@ function fixture(options: { coupon?: CouponView } = {}) {
         markUrl: null,
         coverUrl: null,
         introVideoUrl: null,
+        listLayout: null,
+        coverStyle: null,
         status: 'sandbox',
         config: savedConfig,
         endpointCount: 0,
@@ -188,6 +199,8 @@ function fixture(options: { coupon?: CouponView } = {}) {
         markUrl: input.marketplace.mark_url,
         coverUrl: input.marketplace.cover_url,
         introVideoUrl: input.marketplace.intro_video_url,
+        listLayout: input.marketplace.list_layout,
+        coverStyle: input.marketplace.cover_style,
         status: 'sandbox',
         config: savedConfig,
         endpointCount: 0,
@@ -303,6 +316,7 @@ function itemRequest() {
     cover_url: null,
     video_url: null,
     gallery_urls: [],
+    gallery_layout: null,
   };
 }
 
@@ -455,6 +469,8 @@ describe('offer use cases', () => {
         mark_url: '  https://media.example/mark.png ',
         cover_url: '   ',
         intro_video_url: 'https://media.example/intro.mp4',
+        list_layout: 'cards',
+        cover_style: 'type',
       },
     );
     expect(store.saveProjectMarketplace).toHaveBeenCalledWith({
@@ -466,6 +482,8 @@ describe('offer use cases', () => {
         mark_url: 'https://media.example/mark.png',
         cover_url: null,
         intro_video_url: 'https://media.example/intro.mp4',
+        list_layout: 'cards',
+        cover_style: 'type',
       },
       now: new Date('2026-01-01T00:00:00Z'),
       audit: expect.objectContaining({
@@ -476,6 +494,8 @@ describe('offer use cases', () => {
           mark_url: 'https://media.example/mark.png',
           cover_url: null,
           intro_video_url: 'https://media.example/intro.mp4',
+          list_layout: 'cards',
+          cover_style: 'type',
         },
       }),
     });
@@ -485,6 +505,8 @@ describe('offer use cases', () => {
       mark_url: 'https://media.example/mark.png',
       cover_url: null,
       intro_video_url: 'https://media.example/intro.mp4',
+      list_layout: 'cards',
+      cover_style: 'type',
     });
   });
 
@@ -497,6 +519,8 @@ describe('offer use cases', () => {
         mark_url: null,
         cover_url: null,
         intro_video_url: null,
+        list_layout: null,
+        cover_style: null,
       }),
     ).rejects.toMatchObject({ code: 'invalid_request' });
     await expect(
@@ -506,12 +530,30 @@ describe('offer use cases', () => {
         mark_url: 'http://media.example/mark.png',
         cover_url: null,
         intro_video_url: null,
+        list_layout: null,
+        cover_style: null,
       }),
     ).rejects.toMatchObject({
       code: 'invalid_request',
       message: 'Enter an HTTPS URL.',
     });
-    expect(store.saveProjectMarketplace).not.toHaveBeenCalled();
+    await expect(
+      useCases.saveProjectMarketplace('creator-1', 'project-1', {
+        theme: 'pillow',
+        accent: 'bubblegum',
+        mark_url: null,
+        cover_url: null,
+        intro_video_url: null,
+        list_layout: null,
+        cover_style: null,
+      }),
+    ).resolves.toMatchObject({ theme: 'pillow', accent: 'bubblegum' });
+    expect(store.saveProjectMarketplace).toHaveBeenCalledTimes(1);
+    expect(store.saveProjectMarketplace).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        marketplace: expect.objectContaining({ theme: 'slip' }),
+      }),
+    );
   });
 
   it('publishes and archives an offer stage independently of its project', async () => {
@@ -525,6 +567,8 @@ describe('offer use cases', () => {
       markUrl: null,
       coverUrl: null,
       introVideoUrl: null,
+      listLayout: null,
+      coverStyle: null,
       status: 'live',
       config: liveConfig(),
       endpointCount: 1,
@@ -824,6 +868,7 @@ describe('offer use cases', () => {
         cover_url: null,
         video_url: null,
         gallery_urls: [],
+        gallery_layout: null,
       },
     });
     expect(view.plan).toMatchObject({ name: 'starter', version: 1 });
@@ -869,6 +914,7 @@ describe('offer use cases', () => {
           cover_url: null,
           video_url: null,
           gallery_urls: [],
+          gallery_layout: null,
         },
       }),
     ).rejects.toMatchObject({ code: 'unavailable' });
@@ -934,6 +980,7 @@ describe('offer use cases', () => {
         cover_url: null,
         video_url: null,
         gallery_urls: [],
+        gallery_layout: null,
       }),
     ).rejects.toMatchObject({ code: 'conflict' });
     expect(store.updateItem).not.toHaveBeenCalled();
@@ -995,6 +1042,7 @@ describe('offer use cases', () => {
         'https://media.example/one.png',
         'https://media.example/two.png',
       ],
+      galleryLayout: null,
     });
     vi.mocked(store.findProject).mockResolvedValueOnce({
       id: 'project-1',
@@ -1005,6 +1053,8 @@ describe('offer use cases', () => {
       markUrl: 'https://media.example/mark.png',
       coverUrl: 'https://media.example/project.png',
       introVideoUrl: 'https://media.example/intro.mp4',
+      listLayout: null,
+      coverStyle: null,
       status: 'live',
       config: liveConfig(),
       endpointCount: 1,
@@ -1022,6 +1072,7 @@ describe('offer use cases', () => {
         'https://media.example/one.png',
         'https://media.example/two.png',
       ],
+      gallery_layout: null,
       seller_name: 'Index Studio',
       availability: 'available',
       offer_state: 'published',
@@ -1247,6 +1298,8 @@ describe('offer use cases', () => {
       markUrl: null,
       coverUrl: null,
       introVideoUrl: null,
+      listLayout: null,
+      coverStyle: null,
       status: 'archived',
       config: liveConfig(),
       endpointCount: 1,
@@ -1350,6 +1403,7 @@ describe('offer use cases', () => {
           cover_url: null,
           video_url: null,
           gallery_urls: [],
+          gallery_layout: null,
         },
       }),
     ).rejects.toMatchObject(refused);
@@ -1380,6 +1434,8 @@ describe('offer use cases', () => {
       markUrl: null,
       coverUrl: null,
       introVideoUrl: null,
+      listLayout: null,
+      coverStyle: null,
       status: 'archived' as const,
       config: liveConfig(),
       endpointCount: 1,
@@ -1786,6 +1842,7 @@ describe('offer use cases', () => {
         coverUrl: null,
         videoUrl: null,
         galleryUrls: [],
+        galleryLayout: null,
         serviceId: 'service-1',
         serviceName: 'Credit lookup',
         serviceUrl: 'https://new.example/use',
@@ -1831,6 +1888,8 @@ describe('offer use cases', () => {
       markUrl: null,
       coverUrl: null,
       introVideoUrl: null,
+      listLayout: null,
+      coverStyle: null,
       status: 'archived',
       config: liveConfig(),
       endpointCount: 1,

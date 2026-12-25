@@ -13,7 +13,10 @@ import type {
 import { PlanInUseError } from '@hummingbird/application/offers';
 import type {
   CouponView,
+  CoverStyle,
+  GalleryLayout,
   ItemView,
+  OfferListLayout,
   PlanDeletedView,
 } from '@hummingbird/contracts';
 import {
@@ -278,6 +281,8 @@ type ProjectRow = {
   mark_url: string | null;
   cover_url: string | null;
   intro_video_url: string | null;
+  list_layout: unknown;
+  cover_style: unknown;
   plan_paid: boolean;
   within_live_slots: boolean;
   restricted: boolean;
@@ -394,6 +399,8 @@ function projectRecord(row: ProjectRow): ProjectRecord {
     markUrl: row.mark_url,
     coverUrl: row.cover_url,
     introVideoUrl: row.intro_video_url,
+    listLayout: offerListLayoutValue(row.list_layout),
+    coverStyle: coverStyleValue(row.cover_style),
     plan: { paid: row.plan_paid, withinLiveSlots: row.within_live_slots },
     endpointCount: row.endpoint_count,
     planCount: row.plan_count,
@@ -431,7 +438,7 @@ const projectFrom = `FROM project
 const projectColumns = `project.id, project.name, project.public_id,
   project.status, project.config,
   project.theme, project.accent, project.mark_url, project.cover_url,
-  project.intro_video_url,
+  project.intro_video_url, project.list_layout, project.cover_style,
   ${projectPlanPaidSql} AS plan_paid,
   ${projectWithinSlotsSql} AS within_live_slots,
   ${projectRestrictedSql} AS restricted,
@@ -504,6 +511,7 @@ type ItemRow = {
   cover_url: string | null;
   video_url: string | null;
   gallery_urls: unknown;
+  gallery_layout: unknown;
   stage: ItemRecord['stage'];
   published_at: Date | null;
   created_at: Date;
@@ -514,6 +522,21 @@ function galleryUrlsView(value: unknown): string[] {
   return value
     .filter((entry): entry is string => typeof entry === 'string')
     .slice(0, 6);
+}
+
+function offerListLayoutValue(value: unknown): OfferListLayout | null {
+  if (value === 'cards' || value === 'rows') return value;
+  return null;
+}
+
+function coverStyleValue(value: unknown): CoverStyle | null {
+  if (value === 'image' || value === 'art' || value === 'type') return value;
+  return null;
+}
+
+function galleryLayoutValue(value: unknown): GalleryLayout | null {
+  if (value === 'grid' || value === 'large') return value;
+  return null;
 }
 
 function itemRecord(row: ItemRow): ItemRecord {
@@ -534,6 +557,7 @@ function itemRecord(row: ItemRow): ItemRecord {
     coverUrl: row.cover_url,
     videoUrl: row.video_url,
     galleryUrls: galleryUrlsView(row.gallery_urls),
+    galleryLayout: galleryLayoutValue(row.gallery_layout),
     stage: row.stage,
     publishedAt: row.published_at,
     createdAt: row.created_at,
@@ -601,7 +625,7 @@ const itemColumns = `item.id, item.project_id, item.slug, item.link_id,
   )} AS within_live_slots,
   item.creator_connection_id,
   item.display_metadata, item.cover_url, item.video_url, item.gallery_urls,
-  item.stage, item.published_at,
+  item.gallery_layout, item.stage, item.published_at,
   item.created_at`;
 
 const itemFrom = `FROM sellable_item AS item
@@ -671,6 +695,8 @@ function itemColumnValue(
       return row.video_url;
     case 'gallery_urls':
       return galleryUrlsView(row.gallery_urls);
+    case 'gallery_layout':
+      return galleryLayoutValue(row.gallery_layout);
     default:
       return null;
   }
@@ -798,9 +824,9 @@ async function insertItemRow(
     `INSERT INTO sellable_item
       (creator_id, project_id, slug, link_id, plan_version_id,
        product_ref, endpoint_url, service_id, creator_connection_id,
-       display_metadata, cover_url, video_url, gallery_urls,
+       display_metadata, cover_url, video_url, gallery_urls, gallery_layout,
        created_at, stage)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
        'draft')
      RETURNING id`,
     [
@@ -817,6 +843,7 @@ async function insertItemRow(
       item.cover_url ?? null,
       item.video_url ?? null,
       JSON.stringify(item.gallery_urls ?? []),
+      item.gallery_layout ?? null,
       now,
     ],
   );
@@ -1020,7 +1047,8 @@ export class PostgresOfferStore implements OfferStore {
         const updated = await client.query<{ id: string }>(
           `UPDATE project
            SET theme = $3, accent = $4, mark_url = $5, cover_url = $6,
-             intro_video_url = $7, updated_at = $8
+             intro_video_url = $7, list_layout = $8, cover_style = $9,
+             updated_at = $10
            WHERE creator_id = $1 AND id = $2
            RETURNING id`,
           [
@@ -1031,6 +1059,8 @@ export class PostgresOfferStore implements OfferStore {
             marketplace.mark_url,
             marketplace.cover_url,
             marketplace.intro_video_url,
+            marketplace.list_layout,
+            marketplace.cover_style,
             now,
           ],
         );
@@ -1924,6 +1954,7 @@ export class PostgresOfferStore implements OfferStore {
           ['cover_url', 'cover_url'],
           ['video_url', 'video_url'],
           ['gallery_urls', 'gallery_urls'],
+          ['gallery_layout', 'gallery_layout'],
         ];
         const values: unknown[] = [creatorId, projectId, itemId];
         const assignments: string[] = [];

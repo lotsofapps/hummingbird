@@ -103,6 +103,12 @@ export type {
 } from './commerce.js';
 export {
   attachCreatorEndpointRequest,
+  coverStyles,
+  coverStyleView,
+  galleryLayouts,
+  galleryLayoutView,
+  offerListLayouts,
+  offerListLayoutView,
   saveCreatorEndpointRequest,
   saveOfferOptionsRequest,
   saveProfileRequest,
@@ -124,6 +130,7 @@ export {
   themeAccentOptions,
   themeAccents,
   themeDefaultAccent,
+  themeDefaultListLayout,
   renamePlanRequest,
   renameProjectRequest,
   saveProjectConfigRequest,
@@ -134,6 +141,9 @@ export {
 } from './offers.js';
 export type {
   AttachCreatorEndpointRequest,
+  CoverStyle,
+  GalleryLayout,
+  OfferListLayout,
   OfferOptionsView,
   SaveOfferOptionsRequest,
   CreateItemRequest,

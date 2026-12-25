@@ -34,6 +34,8 @@ function project(id: string, name: string, status: ProjectStatus): ProjectView {
     mark_url: null,
     cover_url: null,
     intro_video_url: null,
+    list_layout: null,
+    cover_style: null,
     status,
     config: { sandbox: config, live: config },
     on_sale:

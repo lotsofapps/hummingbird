@@ -19,6 +19,7 @@ import type {
   IssueClaimCodeRequest,
   MintedTicket,
   MintTicketRequest,
+  GalleryLayout,
   PublicItem,
   PublicProject,
   PublicProjectMeta,
@@ -191,6 +192,8 @@ export type PublishedItem = {
   coverUrl: string | null;
   videoUrl: string | null;
   galleryUrls: string[];
+  galleryLayout: GalleryLayout | null;
+  offerPosition: number;
   project: PublicProjectMeta;
   projectStatus: ProjectStatus;
   projectConfig: ProjectConfig;
@@ -1201,6 +1204,8 @@ export function createCommerceUseCases({
       cover_url: published.coverUrl,
       video_url: published.videoUrl,
       gallery_urls: published.galleryUrls,
+      gallery_layout: published.galleryLayout,
+      offer_position: published.offerPosition,
       price_minor: snapshot.priceMinor,
       currency: snapshot.currency,
       quota: snapshot.quota,
@@ -1233,7 +1238,7 @@ export function createCommerceUseCases({
     const offers = await Promise.all(
       record.offers
         .filter((offer) => offer.offerStage === 'published')
-        .map(async (offer) => {
+        .map(async (offer, index) => {
           const onSale = saleResult(offer);
           const availability = await checkAvailability(offer, noRunLog);
           const metadata = storedMetadata(offer);
@@ -1242,6 +1247,8 @@ export function createCommerceUseCases({
             slug: offer.snapshot.slug,
             name: metadata.name,
             cover_url: offer.coverUrl,
+            gallery_layout: offer.galleryLayout,
+            offer_position: index + 1,
             price_minor: offer.snapshot.priceMinor,
             currency: offer.snapshot.currency,
             quota: offer.snapshot.quota,
@@ -1266,6 +1273,8 @@ export function createCommerceUseCases({
       mark_url: record.project.mark_url,
       cover_url: record.project.cover_url,
       intro_video_url: record.project.intro_video_url,
+      list_layout: record.project.list_layout,
+      cover_style: record.project.cover_style,
       offers,
     };
   }

@@ -6,8 +6,11 @@ import type {
   PublicProjectOffer,
 } from '@hummingbird/contracts';
 import {
+  coverStyleView,
+  galleryLayoutView,
   marketplaceAccentView,
   marketplaceThemeView,
+  offerListLayoutView,
 } from '@hummingbird/contracts';
 import { storefrontCss } from './storefront-css.js';
 
@@ -61,6 +64,22 @@ function themeOf(value: unknown): MarketplaceTheme {
 
 function accentOf(theme: MarketplaceTheme, value: unknown): MarketplaceAccent {
   return marketplaceAccentView(theme, value);
+}
+
+function offerPositionOf(value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 1) {
+    return Math.trunc(value);
+  }
+  return fallback;
+}
+
+function themeCoverArt(theme: MarketplaceTheme): string {
+  return `/media/defaults/${theme}-cover.svg`;
+}
+
+function themeOfferArt(theme: MarketplaceTheme, position: number): string {
+  const slot = ((Math.max(1, Math.trunc(position)) - 1) % 4) + 1;
+  return `/media/defaults/${theme}-offer-${slot}.svg`;
 }
 
 function pluralize(count: number, singular: string, plural = `${singular}s`) {
@@ -129,6 +148,12 @@ function fontLinks(theme: MarketplaceTheme): string {
     return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@500;600&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">`;
   if (theme === 'index')
     return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">`;
+  if (theme === 'pillow')
+    return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Sans:opsz,wght@9..40,400..700&display=swap" rel="stylesheet">`;
+  if (theme === 'prompt')
+    return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">`;
+  if (theme === 'stamp')
+    return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Anton&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">`;
   return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">`;
 }
 
@@ -164,19 +189,61 @@ function markHtml(url: string | null, className = 'mark'): string {
   return `<img class="${className}" src="${escapeHtml(src)}" alt="" onerror="${imageErrorHandler}">`;
 }
 
-function coverHtml(url: string | null): string {
-  const src = safeHttpsUrl(url);
-  if (!src) return '';
-  return `<img class="cover" src="${escapeHtml(src)}" alt="" onerror="${imageErrorHandler}">`;
+function artImage(art: string, className: string): string {
+  return `<img class="${className}" src="${art}" alt="" onerror="${imageErrorHandler}">`;
+}
+
+/**
+ * Render a cover slot. A saved HTTPS URL wins; an empty slot renders the
+ * bundled theme art. Inline `onerror` swaps a failed URL to the same art.
+ */
+function coverImage(
+  src: string | null,
+  fallback: string,
+  className: string,
+): string {
+  if (!src) return artImage(fallback, className);
+  return `<img class="${className}" src="${escapeHtml(src)}" alt="" onerror="this.onerror=null;this.src='${fallback}'">`;
+}
+
+function typeCoverHtml(name: string, className: string): string {
+  return `<div class="${className} cover-type" aria-hidden="true"><span>${escapeHtml(name)}</span></div>`;
+}
+
+function projectCoverHtml(
+  theme: MarketplaceTheme,
+  project: Pick<PublicProject, 'name' | 'cover_url' | 'cover_style'>,
+  className: string,
+): string {
+  const style = coverStyleView(project.cover_style);
+  if (style === 'type') return typeCoverHtml(project.name, className);
+  const art = themeCoverArt(theme);
+  if (style === 'art') return artImage(art, className);
+  return coverImage(safeHttpsUrl(project.cover_url), art, className);
+}
+
+function offerCoverHtml(input: {
+  theme: MarketplaceTheme;
+  coverUrl: string | null;
+  position: number;
+  className: string;
+}): string {
+  const { theme, coverUrl, position, className } = input;
+  return coverImage(
+    safeHttpsUrl(coverUrl),
+    themeOfferArt(theme, position),
+    className,
+  );
 }
 
 function galleryHtml(input: {
   urls: readonly string[];
   max: number;
   containerClass: 'gallery' | 'gal';
+  large?: boolean;
   heading?: string;
 }): string {
-  const { urls, max, containerClass, heading } = input;
+  const { urls, max, containerClass, large = false, heading } = input;
   const valid = urls
     .map((url) => safeHttpsUrl(url))
     .filter((url): url is string => url !== null)
@@ -191,7 +258,8 @@ function galleryHtml(input: {
   const headingHtml = heading
     ? `<h2 class="h2">${escapeHtml(heading)}</h2>`
     : '';
-  return `<div class="gblock">${headingHtml}<div class="${containerClass}">${images}</div></div>`;
+  const container = large ? `${containerClass} large` : containerClass;
+  return `<div class="gblock">${headingHtml}<div class="${container}">${images}</div></div>`;
 }
 
 function videoHtml(input: {
@@ -225,7 +293,7 @@ function offerMeta(
   return quotaMeta(quota, quotaUnit, validitySeconds);
 }
 
-function offerRowSlip(offer: PublicProjectOffer): string {
+function offerRowStandard(offer: PublicProjectOffer): string {
   const meta = offerMeta(offer.quota, offer.quota_unit, offer.validity_seconds);
   const price = formatMoney(offer.price_minor, offer.currency);
   if (offer.availability !== 'unknown' && !offer.purchasable) {
@@ -236,17 +304,38 @@ function offerRowSlip(offer: PublicProjectOffer): string {
   }
   return `<a class="row" href="/buy/${encodeURIComponent(offer.link_id)}">
     <div><div class="name">${escapeHtml(offer.name)}</div><div class="sub">${escapeHtml(meta)}</div></div>
-    <div><div class="price">${escapeHtml(price)}</div><div class="meta">One payment</div></div>
+    <div><div class="price">${escapeHtml(price)}</div><div class="meta">one payment</div></div>
   </a>`;
 }
 
-function offerCardExhibit(offer: PublicProjectOffer): string {
+function offerCardStandard(
+  theme: MarketplaceTheme,
+  offer: PublicProjectOffer,
+  position: number,
+): string {
   const meta = offerMeta(offer.quota, offer.quota_unit, offer.validity_seconds);
   const price = formatMoney(offer.price_minor, offer.currency);
-  const cover = safeHttpsUrl(offer.cover_url);
-  const image = cover
-    ? `<img class="img" src="${escapeHtml(cover)}" alt="" onerror="${imageErrorHandler}">`
-    : '';
+  const thumb = offerCoverHtml({
+    theme,
+    coverUrl: offer.cover_url,
+    position,
+    className: 'thumb',
+  });
+  if (offer.availability !== 'unknown' && !offer.purchasable) {
+    return `<div class="card off">${thumb}<div class="body"><div class="name">${escapeHtml(offer.name)}</div><div class="sub">${escapeHtml(meta)}</div><span class="tag">Unavailable</span><div class="footrow"><span class="meta">Paused</span><span class="price">${escapeHtml(price)}</span></div></div></div>`;
+  }
+  return `<a class="card" href="/buy/${encodeURIComponent(offer.link_id)}">${thumb}<div class="body"><div class="name">${escapeHtml(offer.name)}</div><div class="sub">${escapeHtml(meta)}</div><div class="footrow"><span class="meta">one payment</span><span class="price">${escapeHtml(price)}</span></div></div></a>`;
+}
+
+function offerCardExhibit(offer: PublicProjectOffer, position: number): string {
+  const meta = offerMeta(offer.quota, offer.quota_unit, offer.validity_seconds);
+  const price = formatMoney(offer.price_minor, offer.currency);
+  const image = offerCoverHtml({
+    theme: 'exhibit',
+    coverUrl: offer.cover_url,
+    position,
+    className: 'img',
+  });
   const body = `<div class="body"><div><h3>${escapeHtml(offer.name)}</h3><p class="meta">${escapeHtml(meta)}</p></div><span class="price">${escapeHtml(price)}</span></div>`;
   if (offer.availability !== 'unknown' && !offer.purchasable) {
     return `<div class="card off"><span class="badge">Unavailable</span>${image}${body}</div>`;
@@ -254,27 +343,57 @@ function offerCardExhibit(offer: PublicProjectOffer): string {
   return `<a class="card" href="/buy/${encodeURIComponent(offer.link_id)}">${image}${body}</a>`;
 }
 
-function offerRowIndex(offer: PublicProjectOffer): string {
+function offerRowExhibit(offer: PublicProjectOffer): string {
   const meta = offerMeta(offer.quota, offer.quota_unit, offer.validity_seconds);
   const price = formatMoney(offer.price_minor, offer.currency);
-  const cover = safeHttpsUrl(offer.cover_url);
-  const thumb = cover
-    ? `<img class="thumb" src="${escapeHtml(cover)}" alt="" onerror="this.parentElement.classList.add('nothumb');this.remove();">`
-    : '';
-  const rowClass = cover ? 'row' : 'row nothumb';
   if (offer.availability !== 'unknown' && !offer.purchasable) {
-    const offClass = cover ? 'row off' : 'row off nothumb';
-    return `<div class="${offClass}">
+    return `<div class="row off">
+      <div><div class="name">${escapeHtml(offer.name)}</div><div class="sub">${escapeHtml(meta)}</div><span class="tag">Unavailable</span></div>
+      <div><div class="price">${escapeHtml(price)}</div></div>
+    </div>`;
+  }
+  return `<a class="row" href="/buy/${encodeURIComponent(offer.link_id)}">
+    <div><div class="name">${escapeHtml(offer.name)}</div><div class="sub">${escapeHtml(meta)}</div></div>
+    <div><div class="price">${escapeHtml(price)}</div></div>
+  </a>`;
+}
+
+function offerRowIndex(offer: PublicProjectOffer, position: number): string {
+  const meta = offerMeta(offer.quota, offer.quota_unit, offer.validity_seconds);
+  const price = formatMoney(offer.price_minor, offer.currency);
+  const thumb = offerCoverHtml({
+    theme: 'index',
+    coverUrl: offer.cover_url,
+    position,
+    className: 'thumb',
+  });
+  if (offer.availability !== 'unknown' && !offer.purchasable) {
+    return `<div class="row off">
       ${thumb}
       <div><div class="name">${escapeHtml(offer.name)}</div><div class="line">${escapeHtml(meta)}</div><span class="tag">Unavailable</span></div>
       <div class="right"><div class="p">${escapeHtml(price)}</div><div class="m">Paused</div></div>
     </div>`;
   }
-  return `<a class="${rowClass}" href="/buy/${encodeURIComponent(offer.link_id)}">
+  return `<a class="row" href="/buy/${encodeURIComponent(offer.link_id)}">
     ${thumb}
     <div><div class="name">${escapeHtml(offer.name)}</div><div class="line">${escapeHtml(meta)}</div></div>
     <div class="right"><div class="p">${escapeHtml(price)}</div><div class="m">one payment</div></div>
   </a>`;
+}
+
+function offerCardIndex(offer: PublicProjectOffer, position: number): string {
+  const meta = offerMeta(offer.quota, offer.quota_unit, offer.validity_seconds);
+  const price = formatMoney(offer.price_minor, offer.currency);
+  const thumb = offerCoverHtml({
+    theme: 'index',
+    coverUrl: offer.cover_url,
+    position,
+    className: 'thumb',
+  });
+  if (offer.availability !== 'unknown' && !offer.purchasable) {
+    return `<div class="card off">${thumb}<div class="body"><div class="name">${escapeHtml(offer.name)}</div><div class="line">${escapeHtml(meta)}</div><span class="tag">Unavailable</span><div class="footrow"><span class="m">Paused</span><span class="p">${escapeHtml(price)}</span></div></div></div>`;
+  }
+  return `<a class="card" href="/buy/${encodeURIComponent(offer.link_id)}">${thumb}<div class="body"><div class="name">${escapeHtml(offer.name)}</div><div class="line">${escapeHtml(meta)}</div><div class="footrow"><span class="m">one payment</span><span class="p">${escapeHtml(price)}</span></div></div></a>`;
 }
 
 function projectHeaderSlip(
@@ -310,23 +429,46 @@ function projectHeaderIndex(
   return `<header class="wrap top"><div class="brand">${markHtml(project.mark_url)}<b>${escapeHtml(project.seller_name)}</b></div><span class="count">${escapeHtml(count)}</span></header>`;
 }
 
+function projectHeaderSoft(
+  theme: 'pillow' | 'prompt' | 'stamp',
+  project: PublicProject,
+  options: { count: string; backPath?: string },
+): string {
+  const { count, backPath } = options;
+  if (backPath) return projectHeaderSlip(project, count, backPath);
+  const glyph =
+    theme === 'prompt'
+      ? '<span class="prompt-glyph" aria-hidden="true">&gt;</span>'
+      : '';
+  return `<header class="top"><div class="top-r">${markHtml(project.mark_url)}${glyph}<span class="bname">${escapeHtml(project.seller_name)}</span></div><span class="count">${escapeHtml(count)}</span></header>`;
+}
+
 function projectContentExhibit(project: PublicProject, count: string): string {
   const seller = escapeHtml(project.seller_name);
   const name = escapeHtml(project.name);
+  const layout = offerListLayoutView('exhibit', project.list_layout);
+  const offers = project.offers
+    .map((offer, index) => {
+      const position = offerPositionOf(offer.offer_position, index + 1);
+      return layout === 'rows'
+        ? offerRowExhibit(offer)
+        : offerCardExhibit(offer, position);
+    })
+    .join('');
+  const heroStyle = coverStyleView(project.cover_style);
+  const hero =
+    heroStyle === 'type' ? '' : projectCoverHtml('exhibit', project, 'bg');
   const video = videoHtml({
     videoUrl: project.intro_video_url,
     coverUrl: project.cover_url,
     caption: 'Intro video',
     blockClass: 'videoblock',
   });
-  const offers = project.offers.map(offerCardExhibit).join('');
-  const heroCover = safeHttpsUrl(project.cover_url);
-  const hero = heroCover
-    ? `<img class="bg" src="${escapeHtml(heroCover)}" alt="" onerror="${imageErrorHandler}">`
-    : '';
   const list =
     project.offers.length > 0
-      ? `<div class="grid">${offers}</div>`
+      ? layout === 'rows'
+        ? `<div class="olist rows">${offers}</div>`
+        : `<div class="grid">${offers}</div>`
       : '<p class="empty">No offers yet. Check back soon.</p>';
   return `${projectHeaderExhibit(project, count)}
 <main>
@@ -349,18 +491,25 @@ function projectContentExhibit(project: PublicProject, count: string): string {
 function projectContentIndex(project: PublicProject, count: string): string {
   const seller = escapeHtml(project.seller_name);
   const name = escapeHtml(project.name);
-  const offers = project.offers.map(offerRowIndex).join('');
-  const banner = safeHttpsUrl(project.cover_url);
-  const bannerHtml = banner
-    ? `<img class="banner" src="${escapeHtml(banner)}" alt="" onerror="${imageErrorHandler}">`
-    : '';
+  const layout = offerListLayoutView('index', project.list_layout);
+  const offers = project.offers
+    .map((offer, index) => {
+      const position = offerPositionOf(offer.offer_position, index + 1);
+      return layout === 'cards'
+        ? offerCardIndex(offer, position)
+        : offerRowIndex(offer, position);
+    })
+    .join('');
+  const banner = projectCoverHtml('index', project, 'banner');
   const list =
     project.offers.length > 0
-      ? `<div class="list">${offers}</div>`
+      ? layout === 'cards'
+        ? `<div class="olist cards">${offers}</div>`
+        : `<div class="list">${offers}</div>`
       : '<p class="empty">No offers yet. Check back soon.</p>';
   return `${projectHeaderIndex(project, count)}
 <main class="wrap home">
-  ${bannerHtml}
+  ${banner}
   <div class="head"><h1>${name}</h1><span class="lbl">Sold by ${seller}</span></div>
   ${list}
 </main>
@@ -370,17 +519,66 @@ function projectContentIndex(project: PublicProject, count: string): string {
 function projectContentSlip(project: PublicProject, count: string): string {
   const seller = escapeHtml(project.seller_name);
   const name = escapeHtml(project.name);
-  const offers = project.offers.map(offerRowSlip).join('');
-  const cover = coverHtml(project.cover_url);
+  const layout = offerListLayoutView('slip', project.list_layout);
+  const offers = project.offers
+    .map((offer, index) => {
+      const position = offerPositionOf(offer.offer_position, index + 1);
+      return layout === 'cards'
+        ? offerCardStandard('slip', offer, position)
+        : offerRowStandard(offer);
+    })
+    .join('');
+  const cover = projectCoverHtml('slip', project, 'cover');
   const list =
     project.offers.length > 0
-      ? `<div class="olist">${offers}</div>`
+      ? layout === 'cards'
+        ? `<div class="olist cards">${offers}</div>`
+        : `<div class="olist">${offers}</div>`
       : '<p class="empty">No offers yet. Check back soon.</p>';
   return `<div class="wrap">
   ${projectHeaderSlip(project, count)}
   <main class="home">
     ${cover}
     <h1 class="title">${name}</h1>
+    <div class="listhead"><span>Offers</span><span>${escapeHtml(count)}</span></div>
+    ${list}
+    <footer class="foot"><span>Sold by ${seller}</span><a href="${recoveryLink}">Recover purchase</a></footer>
+  </main>
+</div>`;
+}
+
+function projectContentSoft(
+  theme: 'pillow' | 'prompt' | 'stamp',
+  project: PublicProject,
+  count: string,
+): string {
+  const seller = escapeHtml(project.seller_name);
+  const name = escapeHtml(project.name);
+  const layout = offerListLayoutView(theme, project.list_layout);
+  const offers = project.offers
+    .map((offer, index) => {
+      const position = offerPositionOf(offer.offer_position, index + 1);
+      return layout === 'rows'
+        ? offerRowStandard(offer)
+        : offerCardStandard(theme, offer, position);
+    })
+    .join('');
+  const cover = projectCoverHtml(theme, project, 'cover');
+  const title =
+    theme === 'stamp'
+      ? `<h1 class="title"><span>${name}</span></h1>`
+      : `<h1 class="title">${name}</h1>`;
+  const list =
+    project.offers.length > 0
+      ? layout === 'rows'
+        ? `<div class="olist rows">${offers}</div>`
+        : `<div class="olist cards">${offers}</div>`
+      : '<p class="empty">No offers yet. Check back soon.</p>';
+  return `<div class="wrap">
+  ${projectHeaderSoft(theme, project, { count })}
+  <main class="home">
+    ${cover}
+    ${title}
     <div class="listhead"><span>Offers</span><span>${escapeHtml(count)}</span></div>
     ${list}
     <footer class="foot"><span>Sold by ${seller}</span><a href="${recoveryLink}">Recover purchase</a></footer>
@@ -395,6 +593,8 @@ export function renderProjectPage(project: PublicProject): string {
   let content: string;
   if (theme === 'exhibit') content = projectContentExhibit(project, count);
   else if (theme === 'index') content = projectContentIndex(project, count);
+  else if (theme === 'pillow' || theme === 'prompt' || theme === 'stamp')
+    content = projectContentSoft(theme, project, count);
   else content = projectContentSlip(project, count);
   return documentHtml({
     title: `${project.name} — ${project.seller_name}`,
@@ -471,12 +671,16 @@ function emailForm(
   </form>`;
 }
 
-function priceBlock(item: PublicItem, className: string): string {
+function priceBlock(item: PublicItem, theme: MarketplaceTheme): string {
   const price = formatMoney(item.price_minor, item.currency);
   const meta = `${quotaMeta(item.quota, item.quota_unit, item.validity_seconds)} from claim`;
-  if (className === 'slip') {
+  if (theme === 'slip') {
     return `<div class="slip-row"><span class="plabel">Price</span><span class="price-lg">${escapeHtml(price)}</span></div>
     <p class="slip-meta">${escapeHtml(meta)}</p>`;
+  }
+  if (theme === 'pillow' || theme === 'prompt' || theme === 'stamp') {
+    return `<div class="prow"><span class="plabel">Price</span><span class="price-lg">${escapeHtml(price)}</span></div>
+    <p class="pm">${escapeHtml(meta)}</p>`;
   }
   return `<div class="plabel">Price</div>
   <div class="price">${escapeHtml(price)}</div>
@@ -501,6 +705,7 @@ function buyFormOrPaused(input: BuyContentInput): string {
 function buyContentExhibit(input: BuyContentInput): string {
   const { item, project, notice } = input;
   const projectPath = `/p/${encodeURIComponent(project.public_id)}`;
+  const position = offerPositionOf(item.offer_position, 1);
   const video = videoHtml({
     videoUrl: item.video_url,
     coverUrl: item.cover_url,
@@ -511,12 +716,15 @@ function buyContentExhibit(input: BuyContentInput): string {
     urls: item.gallery_urls,
     max: 6,
     containerClass: 'gal',
+    large: galleryLayoutView(item.gallery_layout) === 'large',
     heading: 'Gallery',
   });
-  const heroCover = safeHttpsUrl(item.cover_url);
-  const hero = heroCover
-    ? `<img class="bg" src="${escapeHtml(heroCover)}" alt="" onerror="${imageErrorHandler}">`
-    : '';
+  const hero = offerCoverHtml({
+    theme: 'exhibit',
+    coverUrl: item.cover_url,
+    position,
+    className: 'bg',
+  });
   return `${projectHeaderExhibit(project, '', projectPath)}
 <main>
   <section class="buyhero">
@@ -545,11 +753,18 @@ function buyContentExhibit(input: BuyContentInput): string {
 function buyContentIndex(input: BuyContentInput): string {
   const { item, project, notice } = input;
   const projectPath = `/p/${encodeURIComponent(project.public_id)}`;
-  const cover = coverHtml(item.cover_url);
+  const position = offerPositionOf(item.offer_position, 1);
+  const cover = offerCoverHtml({
+    theme: 'index',
+    coverUrl: item.cover_url,
+    position,
+    className: 'cover',
+  });
   const galleryBlock = galleryHtml({
     urls: item.gallery_urls,
     max: 4,
     containerClass: 'gal',
+    large: galleryLayoutView(item.gallery_layout) === 'large',
     heading: 'Gallery',
   });
   return `${projectHeaderIndex(project, '', projectPath)}
@@ -575,28 +790,61 @@ function buyContentIndex(input: BuyContentInput): string {
 </main>`;
 }
 
-function buyContentSlip(input: BuyContentInput): string {
+function buyHeaderStandard(
+  theme: 'slip' | 'pillow' | 'prompt' | 'stamp',
+  project: PublicProject,
+  projectPath: string,
+): string {
+  return theme === 'slip'
+    ? projectHeaderSlip(project, '', projectPath)
+    : projectHeaderSoft(theme, project, {
+        count: '',
+        backPath: projectPath,
+      });
+}
+
+function buyContentStandard(
+  input: BuyContentInput,
+  theme: 'slip' | 'pillow' | 'prompt' | 'stamp',
+): string {
   const { item, linkId, project, options, paused, notice } = input;
   const projectPath = `/p/${encodeURIComponent(project.public_id)}`;
-  const cover = coverHtml(item.cover_url);
+  const position = offerPositionOf(item.offer_position, 1);
+  const cover = offerCoverHtml({
+    theme,
+    coverUrl: item.cover_url,
+    position,
+    className: 'cover',
+  });
   const gallery = galleryHtml({
     urls: item.gallery_urls,
     max: 4,
     containerClass: 'gallery',
+    large: galleryLayoutView(item.gallery_layout) === 'large',
   });
+  const title =
+    theme === 'stamp'
+      ? `<h1 class="buy-title"><span>${escapeHtml(item.name)}</span></h1>`
+      : `<h1 class="buy-title">${escapeHtml(item.name)}</h1>`;
+  const included = includedListClass(item, 'included');
+  const form = emailForm(item, linkId, options);
+  const boxClass = theme === 'slip' ? 'slipbox' : 'buybox';
   const purchase = paused
-    ? pausedNotice(item)
-    : `${includedListClass(item, 'included')}${emailForm(item, linkId, options)}`;
+    ? theme === 'slip'
+      ? pausedNotice(item)
+      : `${included}${pausedNotice(item)}`
+    : `${included}${form}`;
+  const header = buyHeaderStandard(theme, project, projectPath);
   return `<div class="wrap">
-  ${projectHeaderSlip(project, '', projectPath)}
+  ${header}
   <main class="buy">
     ${cover}
     <p class="seller">Sold by ${escapeHtml(item.seller_name)}</p>
-    <h1 class="buy-title">${escapeHtml(item.name)}</h1>
+    ${title}
     ${descriptionHtml(item.description)}
     ${gallery}
-    <section class="slipbox" aria-label="Price and purchase">
-      ${priceBlock(item, 'slip')}
+    <section class="${boxClass}" aria-label="Price and purchase">
+      ${priceBlock(item, theme)}
       ${notice}
       ${purchase}
     </section>
@@ -621,6 +869,8 @@ export function renderBuyPage(
     mark_url: item.project.mark_url,
     cover_url: item.project.cover_url,
     intro_video_url: item.project.intro_video_url,
+    list_layout: item.project.list_layout,
+    cover_style: item.project.cover_style,
     offers: [],
   };
   const notice = options.notice
@@ -637,7 +887,7 @@ export function renderBuyPage(
   let content: string;
   if (theme === 'exhibit') content = buyContentExhibit(input);
   else if (theme === 'index') content = buyContentIndex(input);
-  else content = buyContentSlip(input);
+  else content = buyContentStandard(input, theme);
   return documentHtml({
     title: `${item.name} — ${item.seller_name}`,
     theme,
@@ -661,33 +911,45 @@ email.addEventListener('input',clear);
 }
 
 function simpleHeader(theme: MarketplaceTheme, seller?: string | null): string {
-  const sellerHtml = seller
-    ? `<span class="bname">${escapeHtml(seller)}</span>`
-    : '';
+  const name = seller?.trim() ?? '';
+  if (theme === 'index') {
+    const inner = name ? `<b>${escapeHtml(name)}</b>` : '';
+    return `<header class="wrap top"><div class="brand">${inner}</div></header>`;
+  }
+  const inner = name ? `<span class="bname">${escapeHtml(name)}</span>` : '';
   if (theme === 'exhibit')
-    return `<header class="wrap top"><div class="brand">${sellerHtml}</div></header>`;
-  if (theme === 'index')
-    return `<header class="wrap top"><div class="brand">${sellerHtml}</div></header>`;
-  return `<header class="top"><div class="top-r">${sellerHtml}</div></header>`;
+    return `<header class="wrap top"><div class="brand">${inner}</div></header>`;
+  return `<header class="top"><div class="top-r">${inner}</div></header>`;
 }
 
-export function renderProjectNotAvailablePage(seller?: string | null): string {
-  const theme: MarketplaceTheme = 'slip';
-  const sellerHtml = seller
-    ? `<span>Sold by ${escapeHtml(seller)}</span>`
+export function renderProjectNotAvailablePage(
+  seller?: string | null,
+  themeInput?: MarketplaceTheme,
+  accentInput?: MarketplaceAccent,
+): string {
+  const theme = marketplaceThemeView(themeInput);
+  const accent = accentOf(theme, accentInput);
+  const name = seller?.trim() ?? '';
+  const sellerSpan = name
+    ? `<span>Sold by ${escapeHtml(name)}</span>`
     : '<span></span>';
+  const header = simpleHeader(theme, name || null);
+  const main = `<main class="blocked">
+    <h1>This page is not available.</h1>
+    <p>The seller may have closed it, or the link is wrong. Check the link you were given.</p>
+  </main>`;
+  const footer = `<footer class="foot">${sellerSpan}<a href="${recoveryLink}">Recover purchase</a></footer>`;
+  let content: string;
+  if (theme === 'exhibit' || theme === 'index') {
+    content = `${header}<div class="wrap">${main}</div>${footer}`;
+  } else {
+    content = `<div class="wrap">${header}${main}${footer}</div>`;
+  }
   return documentHtml({
     title: 'This page is not available',
     theme,
-    accent: 'rust',
-    content: `<div class="wrap">
-  ${simpleHeader(theme, seller)}
-  <main class="blocked">
-    <h1>This page is not available.</h1>
-    <p>The seller may have closed it, or the link is wrong. Check the link you were given.</p>
-  </main>
-  <footer class="foot">${sellerHtml}<a href="${recoveryLink}">Recover purchase</a></footer>
-</div>`,
+    accent,
+    content,
   });
 }
 

@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import type {
+  CoverStyle,
+  GalleryLayout,
   MarketplaceAccent,
   MarketplaceTheme,
+  OfferListLayout,
   OnSaleView,
   ProjectMode,
   ProjectStatus,
@@ -315,6 +318,8 @@ export type PublicProjectMeta = {
   mark_url: string | null;
   cover_url: string | null;
   intro_video_url: string | null;
+  list_layout: OfferListLayout | null;
+  cover_style: CoverStyle | null;
 };
 
 export type AvailabilityState = 'available' | 'unavailable' | 'unknown';
@@ -327,6 +332,9 @@ export type PublicItem = {
   cover_url: string | null;
   video_url: string | null;
   gallery_urls: string[];
+  gallery_layout: GalleryLayout | null;
+  /** 1-based position among the project's published offers. */
+  offer_position: number;
   price_minor: number;
   currency: string;
   quota: number;
@@ -360,6 +368,9 @@ export type PublicProjectOffer = {
   slug: string;
   name: string;
   cover_url: string | null;
+  gallery_layout: GalleryLayout | null;
+  /** 1-based position among the project's published offers. */
+  offer_position: number;
   price_minor: number;
   currency: string;
   quota: number;
@@ -379,6 +390,8 @@ export type PublicProject = {
   mark_url: string | null;
   cover_url: string | null;
   intro_video_url: string | null;
+  list_layout: OfferListLayout | null;
+  cover_style: CoverStyle | null;
   offers: PublicProjectOffer[];
 };
 

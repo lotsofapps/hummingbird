@@ -21,6 +21,8 @@ function offer(
     slug: 'pro',
     name: 'Northline Pro',
     cover_url: 'https://img.example/cover.svg',
+    gallery_layout: null,
+    offer_position: 1,
     price_minor: 2000,
     currency: 'USD',
     quota: 500,
@@ -42,6 +44,8 @@ function project(overrides: Partial<PublicProject> = {}): PublicProject {
     mark_url: 'https://img.example/mark.svg',
     cover_url: 'https://img.example/banner.svg',
     intro_video_url: null,
+    list_layout: null,
+    cover_style: null,
     offers: [offer()],
     ...overrides,
   };
@@ -63,6 +67,8 @@ function item(overrides: Partial<PublicItem> = {}): PublicItem {
       'https://img.example/g5.svg',
       'https://img.example/g6.svg',
     ],
+    gallery_layout: null,
+    offer_position: 1,
     price_minor: 2000,
     currency: 'USD',
     quota: 500,
@@ -85,6 +91,8 @@ function item(overrides: Partial<PublicItem> = {}): PublicItem {
       mark_url: 'https://img.example/mark.svg',
       cover_url: 'https://img.example/banner.svg',
       intro_video_url: 'https://media.example/intro.mp4',
+      list_layout: null,
+      cover_style: null,
     },
     ...overrides,
   };
@@ -189,7 +197,7 @@ describe('marketplace project page', () => {
     expect(html).toContain('No offers yet. Check back soon.');
   });
 
-  it('renders Index banner, thumbs, paused row, and hidden thumb class', () => {
+  it('renders Index banner, thumbs with offer art fallback, and paused row', () => {
     const html = renderProjectPage(
       project({
         theme: 'index',
@@ -200,12 +208,14 @@ describe('marketplace project page', () => {
             link_id: 'pausedLink12',
             name: 'Starter Pass',
             availability: 'unavailable',
+            offer_position: 2,
             purchasable: false,
             cover_url: 'https://img.example/thumb.svg',
           }),
           offer({
             link_id: 'noThumbLink1',
             name: 'No Thumb',
+            offer_position: 3,
             cover_url: null,
           }),
         ],
@@ -216,10 +226,11 @@ describe('marketplace project page', () => {
       'class="banner" src="https://img.example/banner.svg"',
     );
     expect(html).toContain('class="thumb" src="https://img.example/thumb.svg"');
-    expect(html).toContain('class="row nothumb" href="/buy/noThumbLink1"');
+    expect(html).toContain(
+      'class="thumb" src="/media/defaults/index-offer-3.svg"',
+    );
+    expect(html).not.toContain('nothumb');
     expect(html).toContain('class="row off"');
-    expect(html).not.toContain('row off nothumb');
-    expect(html).toContain('row nothumb');
     expect(html).toContain('3 offers');
     expect(html).toContain('Paused');
   });
@@ -442,7 +453,10 @@ describe('marketplace buy page', () => {
     const html = renderBuyPage(item(), 'offerLink1234', {
       idempotencyKey: key,
     });
-    expect(html).toContain('onerror="this.remove()"');
+    expect(html).toContain(
+      'onerror="this.onerror=null;this.src=\'/media/defaults/slip-offer-1.svg\'"',
+    );
+    expect(html).toContain("p.closest('.gblock').remove()");
     expect(html).toContain('<script>');
     expect(html).toContain("email.addEventListener('input',clear)");
     expect(html).not.toContain("form.addEventListener('submit'");
@@ -453,7 +467,7 @@ describe('marketplace buy page', () => {
     });
     expect(preview).not.toContain('<script');
     expect(preview).toContain('class="buyform"');
-    expect(preview).toContain('onerror="this.remove()"');
+    expect(preview).toContain("this.src='/media/defaults/slip-offer-1.svg'");
   });
 
   it('shows a checkout notice and escapes it', () => {
@@ -559,5 +573,310 @@ describe('marketplace state pages and helpers', () => {
         'offers',
       ),
     ).toBeGreaterThan(0);
+  });
+});
+
+describe('six themes, closed toggles and bundled art', () => {
+  const key = '11111111-1111-4111-8111-111111111111';
+
+  it('renders Pillow, Prompt and Stamp pages with their own markup and fonts', () => {
+    const pillow = renderProjectPage(
+      project({
+        theme: 'pillow',
+        accent: 'bubblegum',
+        cover_url: null,
+        offers: [
+          offer({ cover_url: null }),
+          offer({ link_id: 'secondLink1', offer_position: 2, cover_url: null }),
+        ],
+      }),
+    );
+    expect(pillow).toContain('<body class="t-pillow acc-bubblegum">');
+    expect(pillow).toContain('Bricolage+Grotesque');
+    expect(pillow).toContain('DM+Sans');
+    expect(pillow).toContain('<div class="olist cards">');
+    expect(pillow).toContain(
+      'class="thumb" src="/media/defaults/pillow-offer-1.svg"',
+    );
+    expect(pillow).toContain(
+      'class="cover" src="/media/defaults/pillow-cover.svg"',
+    );
+
+    const prompt = renderProjectPage(
+      project({
+        theme: 'prompt',
+        accent: 'phosphor',
+        offers: [
+          offer(),
+          offer({
+            link_id: 'pausedLink12',
+            offer_position: 2,
+            purchasable: false,
+          }),
+        ],
+      }),
+    );
+    expect(prompt).toContain('<body class="t-prompt acc-phosphor">');
+    expect(prompt).toContain('Azeret+Mono');
+    expect(prompt).toContain(
+      '<span class="prompt-glyph" aria-hidden="true">&gt;</span>',
+    );
+    expect(prompt).toContain('<div class="olist rows">');
+    expect(prompt).toContain('class="row off"');
+    expect(prompt).toContain('<span class="tag">Unavailable</span>');
+    expect(prompt).toContain('<div class="meta">Paused</div>');
+
+    const stamp = renderProjectPage(
+      project({ theme: 'stamp', accent: 'tomato', cover_style: 'art' }),
+    );
+    expect(stamp).toContain('<body class="t-stamp acc-tomato">');
+    expect(stamp).toContain('Anton');
+    expect(stamp).toContain('Space+Grotesk');
+    expect(stamp).toContain(
+      '<h1 class="title"><span>Northline Maps</span></h1>',
+    );
+    expect(stamp).toContain('<div class="olist cards">');
+  });
+
+  it('applies the Offer list toggle for all six themes', () => {
+    const cases: {
+      theme: PublicProject['theme'];
+      accent: PublicProject['accent'];
+      layout: PublicProject['list_layout'];
+      container: string;
+      rowClass: string;
+    }[] = [
+      {
+        theme: 'slip',
+        accent: 'rust',
+        layout: 'cards',
+        container: 'olist cards',
+        rowClass: 'class="card"',
+      },
+      {
+        theme: 'exhibit',
+        accent: 'amber',
+        layout: 'rows',
+        container: 'olist rows',
+        rowClass: 'class="row"',
+      },
+      {
+        theme: 'index',
+        accent: 'cobalt',
+        layout: 'cards',
+        container: 'olist cards',
+        rowClass: 'class="card"',
+      },
+      {
+        theme: 'pillow',
+        accent: 'bubblegum',
+        layout: 'rows',
+        container: 'olist rows',
+        rowClass: 'class="row"',
+      },
+      {
+        theme: 'prompt',
+        accent: 'phosphor',
+        layout: 'cards',
+        container: 'olist cards',
+        rowClass: 'class="card"',
+      },
+      {
+        theme: 'stamp',
+        accent: 'tomato',
+        layout: 'rows',
+        container: 'olist rows',
+        rowClass: 'class="row"',
+      },
+    ];
+    for (const c of cases) {
+      const html = renderProjectPage(
+        project({ theme: c.theme, accent: c.accent, list_layout: c.layout }),
+      );
+      expect(html).toContain(`<div class="${c.container}">`);
+      expect(html).toContain(c.rowClass);
+    }
+  });
+
+  it('shows Cover style image, theme art and type covers with the saved URL kept', () => {
+    const image = renderProjectPage(project({ cover_style: 'image' }));
+    expect(image).toContain(
+      'class="cover" src="https://img.example/banner.svg"',
+    );
+    expect(image).toContain("this.src='/media/defaults/slip-cover.svg'");
+
+    const art = renderProjectPage(project({ cover_style: 'art' }));
+    expect(art).toContain('class="cover" src="/media/defaults/slip-cover.svg"');
+    expect(art).not.toContain('banner.svg');
+
+    const type = renderProjectPage(project({ cover_style: 'type' }));
+    expect(type).toContain(
+      '<div class="cover cover-type" aria-hidden="true"><span>Northline Maps</span></div>',
+    );
+    expect(type).toContain('<h1 class="title">Northline Maps</h1>');
+    expect(type).not.toContain('banner.svg');
+    expect(type).not.toContain('/media/defaults/slip-cover.svg');
+
+    const indexType = renderProjectPage(
+      project({ theme: 'index', accent: 'cobalt', cover_style: 'type' }),
+    );
+    expect(indexType).toContain(
+      '<div class="banner cover-type" aria-hidden="true"><span>Northline Maps</span></div>',
+    );
+
+    const exhibitType = renderProjectPage(
+      project({ theme: 'exhibit', accent: 'amber', cover_style: 'type' }),
+    );
+    expect(exhibitType).toContain('<section class="hero">');
+    expect(exhibitType).not.toContain('class="bg"');
+    expect(exhibitType).not.toContain('class="cover cover-type"');
+    expect(exhibitType).not.toContain('class="banner cover-type"');
+    expect(exhibitType).toContain('<h1 class="title">Northline Maps</h1>');
+
+    const exhibitArt = renderProjectPage(
+      project({ theme: 'exhibit', accent: 'amber', cover_style: 'art' }),
+    );
+    expect(exhibitArt).toContain(
+      'class="bg" src="/media/defaults/exhibit-cover.svg"',
+    );
+    expect(exhibitArt).not.toContain('banner.svg');
+  });
+
+  it('cycles offer cover art by 1-based position and lets a valid cover win', () => {
+    const offers = [1, 2, 3, 4, 5].map((position) =>
+      offer({
+        link_id: `link${position}`,
+        name: `Offer ${position}`,
+        offer_position: position,
+        cover_url: null,
+      }),
+    );
+    offers[1] = offer({
+      link_id: 'link2',
+      name: 'Offer 2',
+      offer_position: 2,
+      cover_url: 'https://img.example/custom.svg',
+    });
+    const html = renderProjectPage(
+      project({ theme: 'pillow', accent: 'bubblegum', offers }),
+    );
+    expect(html).toContain('/media/defaults/pillow-offer-1.svg');
+    expect(html).toContain('src="https://img.example/custom.svg"');
+    expect(html).toContain('/media/defaults/pillow-offer-3.svg');
+    expect(html).toContain('/media/defaults/pillow-offer-4.svg');
+    expect(count(html, '/media/defaults/pillow-offer-1.svg')).toBe(2);
+
+    const buy = renderBuyPage(
+      item({
+        offer_position: 5,
+        cover_url: null,
+        project: { ...item().project, theme: 'exhibit', accent: 'amber' },
+      }),
+      'offerLink1234',
+      { idempotencyKey: key },
+    );
+    expect(buy).toContain(
+      'class="bg" src="/media/defaults/exhibit-offer-1.svg"',
+    );
+  });
+
+  it('renders gallery large for all themes', () => {
+    const slip = renderBuyPage(
+      item({ gallery_layout: 'large' }),
+      'offerLink1234',
+      {
+        idempotencyKey: key,
+      },
+    );
+    expect(slip).toContain('<div class="gallery large">');
+    expect(slip).not.toContain('class="gallery"');
+
+    const exhibit = renderBuyPage(
+      item({
+        gallery_layout: 'large',
+        project: { ...item().project, theme: 'exhibit', accent: 'amber' },
+      }),
+      'offerLink1234',
+      { idempotencyKey: key },
+    );
+    expect(exhibit).toContain('<div class="gal large">');
+
+    const index = renderBuyPage(
+      item({
+        gallery_layout: 'large',
+        project: { ...item().project, theme: 'index', accent: 'cobalt' },
+      }),
+      'offerLink1234',
+      { idempotencyKey: key },
+    );
+    expect(index).toContain('<div class="gal large">');
+  });
+
+  it('renders paused buy pages for Pillow, Prompt and Stamp without the form', () => {
+    for (const [theme, accent] of [
+      ['pillow', 'bubblegum'],
+      ['prompt', 'phosphor'],
+      ['stamp', 'tomato'],
+    ] as const) {
+      const html = renderBuyPage(
+        item({
+          purchasable: false,
+          project: { ...item().project, theme, accent },
+        }),
+        'offerLink1234',
+        { idempotencyKey: key },
+      );
+      expect(html).toContain(`<body class="t-${theme} acc-${accent}">`);
+      expect(html).toContain('class="paused"');
+      expect(html).toContain(
+        '<button class="btn" type="button" disabled>Not available</button>',
+      );
+      expect(html).toContain('<ul class="included">');
+      expect(html).not.toContain('<form class="buyform"');
+      expect(html).not.toContain('class="email"');
+    }
+  });
+
+  it('keeps every buyer image decorative with alt=""', () => {
+    for (const theme of [
+      'slip',
+      'exhibit',
+      'index',
+      'pillow',
+      'prompt',
+      'stamp',
+    ] as const) {
+      const html = renderProjectPage(project({ theme, accent: 'rust' }));
+      const images = html.match(/<img\b[^>]*>/g) ?? [];
+      expect(images.length).toBeGreaterThan(0);
+      for (const image of images) expect(image).toContain('alt=""');
+    }
+  });
+
+  it('renders state pages for all six themes', () => {
+    for (const theme of [
+      'slip',
+      'exhibit',
+      'index',
+      'pillow',
+      'prompt',
+      'stamp',
+    ] as const) {
+      const unavailable = renderProjectNotAvailablePage('Northline', theme);
+      expect(unavailable).toContain(`<body class="t-${theme} `);
+      expect(unavailable).toContain('This page is not available.');
+      expect(unavailable).toContain('Sold by Northline');
+      expect(unavailable).not.toContain('class="mark"');
+
+      const removed = renderRemovedOfferPage(
+        item({
+          offer_state: 'removed',
+          project: { ...item().project, theme },
+        }),
+      );
+      expect(removed).toContain(`<body class="t-${theme} `);
+      expect(removed).toContain('This offer is no longer sold.');
+      expect(removed).toContain('See Northline Maps');
+    }
   });
 });
