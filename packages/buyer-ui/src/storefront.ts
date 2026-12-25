@@ -228,7 +228,7 @@ function offerMeta(
 function offerRowSlip(offer: PublicProjectOffer): string {
   const meta = offerMeta(offer.quota, offer.quota_unit, offer.validity_seconds);
   const price = formatMoney(offer.price_minor, offer.currency);
-  if (!offer.purchasable) {
+  if (offer.availability !== 'unknown' && !offer.purchasable) {
     return `<div class="row off">
       <div><div class="name">${escapeHtml(offer.name)}</div><div class="sub">${escapeHtml(meta)}</div><span class="tag">Unavailable</span></div>
       <div><div class="price">${escapeHtml(price)}</div><div class="meta">Paused</div></div>
@@ -248,7 +248,7 @@ function offerCardExhibit(offer: PublicProjectOffer): string {
     ? `<img class="img" src="${escapeHtml(cover)}" alt="" onerror="${imageErrorHandler}">`
     : '';
   const body = `<div class="body"><div><h3>${escapeHtml(offer.name)}</h3><p class="meta">${escapeHtml(meta)}</p></div><span class="price">${escapeHtml(price)}</span></div>`;
-  if (!offer.purchasable) {
+  if (offer.availability !== 'unknown' && !offer.purchasable) {
     return `<div class="card off"><span class="badge">Unavailable</span>${image}${body}</div>`;
   }
   return `<a class="card" href="/buy/${encodeURIComponent(offer.link_id)}">${image}${body}</a>`;
@@ -262,7 +262,7 @@ function offerRowIndex(offer: PublicProjectOffer): string {
     ? `<img class="thumb" src="${escapeHtml(cover)}" alt="" onerror="this.parentElement.classList.add('nothumb');this.remove();">`
     : '';
   const rowClass = cover ? 'row' : 'row nothumb';
-  if (!offer.purchasable) {
+  if (offer.availability !== 'unknown' && !offer.purchasable) {
     const offClass = cover ? 'row off' : 'row off nothumb';
     return `<div class="${offClass}">
       ${thumb}
@@ -420,7 +420,14 @@ function includedListClass(
 
 function pausedNotice(item: PublicItem, buttonClass = 'btn'): string {
   const seller = escapeHtml(item.seller_name);
-  return `<div class="paused"><b>Not available right now</b>This offer is paused by the seller. Check back later or ask ${seller}.</div>
+  const reason =
+    item.availability === 'unavailable'
+      ? (item.unavailable_reason?.trim() ?? '')
+      : '';
+  const line = reason
+    ? `This offer is unavailable: ${escapeHtml(reason)} Check back later or ask ${seller}.`
+    : `This offer is paused by the seller. Check back later or ask ${seller}.`;
+  return `<div class="paused"><b>Not available right now</b>${line}</div>
 <button class="${buttonClass}" type="button" disabled>Not available</button>
 <p class="fine">No account needed. By buying, you agree to the seller’s terms.</p>`;
 }
@@ -439,8 +446,15 @@ function emailForm(
   const errorHtml = hasError
     ? '<p class="errmsg" id="email-error">Check that email address.</p>'
     : '';
+  const unknown = item.availability === 'unknown';
+  const retryInput = unknown
+    ? '\n    <input type="hidden" name="retry" value="1">'
+    : '';
+  const retryNote = unknown
+    ? '\n    <p class="fine retry-note">The seller’s service could not be reached. Try again.</p>'
+    : '';
   return `<form class="buyform" action="/buy/${encodeURIComponent(linkId)}" method="post" novalidate data-buy-form>
-    <input type="hidden" name="idempotency_key" value="${escapeHtml(options.idempotencyKey)}">
+    <input type="hidden" name="idempotency_key" value="${escapeHtml(options.idempotencyKey)}">${retryInput}
     <label class="fieldlab" for="email">Email · for recovery only</label>
     <input class="email" id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email"${valueAttr}${invalidAttrs}>
     ${errorHtml}
@@ -451,8 +465,8 @@ function emailForm(
     <details class="disc">
       <summary>Have a coupon?</summary>
       <p>Coupon codes are entered at checkout.</p>
-    </details>
-    <button class="btn" type="submit">Buy now</button>
+    </details>${retryNote}
+    <button class="btn" type="submit">${unknown ? 'Try again' : 'Buy now'}</button>
     <p class="fine">No account needed. By buying, you agree to the seller’s terms.</p>
   </form>`;
 }
@@ -617,7 +631,7 @@ export function renderBuyPage(
     linkId,
     project,
     options,
-    paused: !item.purchasable,
+    paused: item.availability !== 'unknown' && !item.purchasable,
     notice,
   };
   let content: string;

@@ -94,7 +94,7 @@ function availabilityWarnings(): Record<string, unknown>[] {
     .filter(
       (entry) =>
         entry.msg ===
-        'creator availability check failed; showing the offer unavailable',
+        'creator availability check failed; availability is unknown',
     );
 }
 
@@ -447,6 +447,7 @@ suite('publish against the fake creator', () => {
       endpoint_url: fakeUrl,
       seller_name: 'Default',
       operations: { call: 3 },
+      availability: 'available',
       available: true,
       unavailable_reason: null,
       purchasable: true,
@@ -458,13 +459,14 @@ suite('publish against the fake creator', () => {
     expect(fake!.report().calls['POST /v1/availability']).toBe(2);
   });
 
-  it('shows the offer unavailable and warns once when availability returns 500', async () => {
+  it('marks the offer unknown and warns once when availability returns 500', async () => {
     await armFault('500');
     const response = await publicItem();
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
+      availability: 'unknown',
       available: false,
-      unavailable_reason: "the seller's service is not answering",
+      unavailable_reason: null,
       purchasable: false,
     });
     const logged = availabilityWarnings();
@@ -476,13 +478,14 @@ suite('publish against the fake creator', () => {
     });
   });
 
-  it('shows the offer unavailable and warns once when availability times out', async () => {
+  it('marks the offer unknown and warns once when availability times out', async () => {
     await armFault('slow');
     const response = await publicItem();
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
+      availability: 'unknown',
       available: false,
-      unavailable_reason: "the seller's service is not answering",
+      unavailable_reason: null,
       purchasable: false,
     });
     const logged = availabilityWarnings();

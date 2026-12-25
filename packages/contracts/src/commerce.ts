@@ -317,6 +317,8 @@ export type PublicProjectMeta = {
   intro_video_url: string | null;
 };
 
+export type AvailabilityState = 'available' | 'unavailable' | 'unknown';
+
 export type PublicItem = {
   slug: string;
   name: string;
@@ -334,14 +336,16 @@ export type PublicItem = {
   endpoint_url: string;
   seller_name: string;
   operations: Record<string, number>;
+  /** Creator check result: available, explicitly unavailable, or no usable answer. */
+  availability: AvailabilityState;
   /** True only when the creator answered available for this product. */
   available: boolean;
   /** The creator's reason, or the service-not-answering fallback. */
   unavailable_reason: string | null;
   /**
    * False when the derived on-sale check refuses, the live payment path is
-   * Direct sale, or the creator answered unavailable: no on-site checkout can
-   * start.
+   * Direct sale, or the creator availability is not available: no on-site
+   * checkout can start.
    */
   purchasable: boolean;
   /** The derived on-sale result used by the buyer page and console. */
@@ -361,6 +365,8 @@ export type PublicProjectOffer = {
   quota: number;
   quota_unit: string;
   validity_seconds: number;
+  /** Creator check result: available, explicitly unavailable, or no usable answer. */
+  availability: AvailabilityState;
   purchasable: boolean;
 };
 
