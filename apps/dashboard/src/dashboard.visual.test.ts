@@ -1966,9 +1966,16 @@ describe('dashboard visual', () => {
           mark.brandBeforeContent,
           `${label}: mark lives in .f-brand`,
         ).toBe('""');
-        expect(mark.background, `${label}: mark uses app-icon.svg`).toContain(
-          'app-icon',
+        const inlined = /^url\("data:image\/svg\+xml,([^"]+)"\)$/.exec(
+          mark.background,
         );
+        const svg = inlined?.[1] ? decodeURIComponent(inlined[1]) : '';
+        const usesAppIcon =
+          mark.background.includes('app-icon') ||
+          (svg.includes('hb-app-title') &&
+            svg.includes('Hummingbird') &&
+            svg.includes('M 344.28 801.50'));
+        expect(usesAppIcon, `${label}: mark uses app-icon.svg`).toBe(true);
         expect(mark.fontSize, `${label}: wordmark size`).toBe(want.font);
         expect(mark.fontFamily, `${label}: wordmark face`).toContain('Anton');
         expect(mark.maskImage, `${label}: H notch`).toContain(
