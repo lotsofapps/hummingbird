@@ -48,7 +48,7 @@
 <body>
 <div class="board">
   <h1>Buyer-side states</h1>
-  <p class="intro">Drawn in theme Slip for layout; Exhibit and Index show the same states and words in their own layout. Every state uses the same slots as the normal page: no new layout, no dialogs. Buyers never see a broken image icon or an error code.</p>
+  <p class="intro">Drawn in theme Slip for layout; Exhibit, Index, Pillow, Prompt and Stamp show the same states and words in their own layout. Every state uses the same slots as the normal page: no new layout, no dialogs. Buyers never see a broken image icon or an error code.</p>
 
   <div class="grid">
 
@@ -156,7 +156,7 @@
 
     <!-- 5. Missing / broken media -->
     <div class="demo wide">
-      <div class="cap"><b>Missing or broken media</b><span>The link is empty or fails to load. The slot is removed and the page closes up; nothing is replaced by a placeholder.</span></div>
+      <div class="cap"><b>Missing or broken media</b><span>Cover links are the one exception to "no placeholder art": an empty or failed project cover shows the theme's bundled cover art (or the typographic cover when that style is chosen), and an empty or failed offer cover shows the theme's offer art. Mark, gallery images and video keep the old rule — the slot is removed and the page closes up.</span></div>
       <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr)); gap:0">
         <div class="frame t-slip mini" style="border-right:1px solid #e2dccf">
           <div class="wrap">
@@ -165,7 +165,8 @@
               <span class="count">2 offers</span>
             </div>
             <div class="home">
-              <h1 class="title" style="margin-top:26px">Northline Maps</h1>
+              <img class="cover" src="media/defaults/slip-cover.svg" alt="">
+              <h1 class="title">Northline Maps</h1>
               <div class="listhead"><span>Offers</span><span>2 offers</span></div>
               <a class="row" href="#">
                 <div><div class="name">Northline Pro</div><div class="sub">500 credits · valid 30 days</div></div>
@@ -185,8 +186,14 @@
               <a class="side" href="#">Recover purchase</a>
             </div>
             <div class="buy">
+              <img class="cover" src="media/defaults/slip-offer-1.svg" alt="">
               <div class="seller">Sold by Northline</div>
               <h1 class="buy-title">Northline Pro</h1>
+              <div class="gallery">
+                <img src="media/gallery-1.svg" alt="">
+                <img src="media/gallery-2.svg" alt="">
+                <img src="media/gallery-3.svg" alt="">
+              </div>
               <div class="slipbox">
                 <div class="slip-row">
                   <span class="plabel">Price</span>
@@ -195,7 +202,7 @@
                 <p class="slip-meta">500 credits · valid 30 days from claim</p>
                 <button class="btn" style="margin-top:14px">Buy now</button>
               </div>
-              <p class="small-note" style="padding:0 0 14px">Mark missing → seller name stays. Cover missing → title starts the page. Gallery: 3 of 4 loaded → 3 tiles, same size. Video broken (Exhibit) → Video block hidden. Cover broken on buy page → title block stays on the theme background.</p>
+              <p class="small-note" style="padding:0 0 14px">Mark missing → seller name stays. Project cover missing → theme cover art (image and art styles) or the typographic cover (type style). Offer cover missing → theme offer art for the offer position (1–4 cycling). Gallery: 3 of 4 loaded → 3 tiles, same size. Video broken (Exhibit) → video block hidden.</p>
             </div>
           </div>
         </div>
