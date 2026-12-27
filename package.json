@@ -33,7 +33,7 @@
     "hooks:install": "lefthook install",
     "lint:staged": "lint-staged",
     "lint:workflows": "actionlint -no-color",
-    "prepare": "lefthook install",
+    "prepare": "bun --bun run hooks:install",
     "secrets:scan": "gitleaks git . --config .gitleaks.toml --redact --no-banner"
   },
   "devDependencies": {
