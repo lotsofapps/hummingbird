@@ -2124,3 +2124,30 @@ describe('support handle recovery', () => {
     ).rejects.toMatchObject({ code, message });
   });
 });
+
+describe('commerce key material', () => {
+  it('rejects encryption keys that are not 32 bytes', () => {
+    expect(() => createAesGcmEncryption('00')).toThrow(
+      'COMMERCE_ENCRYPTION_KEY must be 32-byte hex',
+    );
+  });
+
+  it('derives a deterministic ticket token from a nonce', () => {
+    const encryption = createAesGcmEncryption('11'.repeat(32));
+    const first = encryption.deriveTicketToken('nonce-1');
+    expect(first).toBe(encryption.deriveTicketToken('nonce-1'));
+    expect(first).not.toBe(encryption.deriveTicketToken('nonce-2'));
+    expect(first).toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+
+  it('rejects short purchase handle keys and unavailable versions', () => {
+    expect(() => createPurchaseHandleSigner('v1', '00')).toThrow(
+      'purchase handle key v1 must be at least 32-byte hex',
+    );
+    const signer = createPurchaseHandleSigner('v1', '22'.repeat(32));
+    expect(signer.sign('nonce-1', 'v1').raw).toMatch(/^v1\.nonce-1\./);
+    expect(() => signer.sign('nonce-1', 'old')).toThrow(
+      'purchase handle key old is unavailable',
+    );
+  });
+});

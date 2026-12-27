@@ -30,3 +30,13 @@ describe('commerce rules', () => {
     ).toThrow(CommerceError);
   });
 });
+
+describe('ticket lifetime', () => {
+  it('treats a ticket as expired at its expiry instant', async () => {
+    const { ticketExpired } = await import('./commerce.js');
+    const expiry = new Date('2026-10-27T12:00:00Z');
+    expect(ticketExpired(expiry, new Date(expiry.getTime() - 1))).toBe(false);
+    expect(ticketExpired(expiry, expiry)).toBe(true);
+    expect(ticketExpired(expiry, new Date(expiry.getTime() + 1))).toBe(true);
+  });
+});

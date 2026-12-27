@@ -13,8 +13,6 @@
     "types": ["node"]
   },
   "include": [
-    "apps/*/vitest*.config.ts",
-    "packages/*/vitest*.config.ts",
     "apps/buyer/src/server/*.ts",
     "apps/dashboard/src/*.test.ts",
     "apps/dashboard/src/console/*.test.ts"

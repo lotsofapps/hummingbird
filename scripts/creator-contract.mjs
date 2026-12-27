@@ -1,10 +1,10 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Creator endpoint contract check for the availability protocol.
 //
 //   CREATOR_ENDPOINT=https://creator.example/api \
 //   HUMMINGBIRD_SERVICE_SECRET=<service-secret> \
 //   PRODUCT_REF=<product-ref> \
-//   node scripts/creator-contract.mjs
+//   bun scripts/creator-contract.mjs
 //
 // Run this against a test product before an item is published. The check asks
 // the product's availability and the save-time probe. Exits non-zero when the
@@ -12,10 +12,10 @@
 //
 // apps/fake-creator answers the same contract on the loopback interface:
 //
-//   PORT=4100 node apps/fake-creator/dist/index.js
+//   PORT=4100 bun apps/fake-creator/dist/index.js
 //   CREATOR_ENDPOINT=http://127.0.0.1:4100 \
 //   HUMMINGBIRD_SERVICE_SECRET=dev-service-secret PRODUCT_REF=product-1 \
-//   node scripts/creator-contract.mjs
+//   bun scripts/creator-contract.mjs
 
 const endpoint = (process.env.CREATOR_ENDPOINT ?? '').replace(/\/$/, '');
 const token = process.env.HUMMINGBIRD_SERVICE_SECRET;

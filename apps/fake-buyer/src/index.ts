@@ -1,10 +1,10 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // One fake buyer run against a running dev stack. See server.ts for the steps.
 //
 //   BASE_URL=http://127.0.0.1:3000 USAGE_BASE_URL=http://127.0.0.1:3001 \
 //   OPERATOR_TOKEN=<token> CREATOR_ENDPOINT=http://127.0.0.1:4100 \
 //   HUMMINGBIRD_SERVICE_SECRET=dev-creator-token \
-//   node apps/fake-buyer/dist/index.js
+//   bun apps/fake-buyer/dist/index.js
 //
 // Environment: BASE_URL (3000), USAGE_BASE_URL (3001), OPERATOR_TOKEN,
 // CREATOR_ENDPOINT, HUMMINGBIRD_SERVICE_SECRET (all required), JOURNAL_DIR (default

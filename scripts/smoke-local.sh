@@ -58,7 +58,7 @@ trap cleanup EXIT
 
 # Find a free TCP port on the loopback interface.
 free_port() {
-  node -e '
+  bun -e '
     const { createServer } = require("node:net");
     const server = createServer();
     server.listen(0, "127.0.0.1", () => {
@@ -72,7 +72,7 @@ free_port() {
 wait_for() {
   local url=$1
   local name=$2
-  node -e '
+  bun -e '
     const [url, name] = process.argv.slice(1);
     const deadline = Date.now() + 30_000;
     const tick = async () => {
@@ -93,7 +93,7 @@ wait_for() {
 }
 
 random_hex() {
-  node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))'
+  bun -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))'
 }
 
 pg_port=$(free_port)
@@ -118,10 +118,10 @@ pg_started=1
 createdb -h 127.0.0.1 -p "$pg_port" -U postgres flea
 
 echo "smoke: building the workspace"
-pnpm -r --if-present build >"$work/build.log" 2>&1
+bun run --workspaces --if-present build >"$work/build.log" 2>&1
 
 echo "smoke: applying migrations"
-DATABASE_URL="$database_url" node packages/db/dist/migrate.js
+DATABASE_URL="$database_url" bun packages/db/dist/migrate.js
 
 # The smoke stack sells through its sandbox projects, so give each fresh
 # creator account a Studio plan before the buyer promotes its project.
@@ -142,7 +142,7 @@ echo "smoke: starting the fake creator, the Creator API and the Usage API"
 PORT="$fake_port" HUMMINGBIRD_API_TOKEN=dev-api-token \
   HUMMINGBIRD_SERVICE_SECRET=dev-service-secret \
   USAGE_BASE_URL="http://127.0.0.1:${usage_port}" \
-  node apps/fake-creator/dist/index.js >"$work/fake-creator.log" 2>&1 &
+  bun apps/fake-creator/dist/index.js >"$work/fake-creator.log" 2>&1 &
 children+=($!)
 
 DATABASE_URL="$database_url" \
@@ -153,11 +153,11 @@ DATABASE_URL="$database_url" \
   OPERATOR_TOKEN="$operator_token" \
   CREATOR_ENDPOINT_ALLOWLIST="$creator_endpoint_allowlist" \
   PORT="$creator_port" \
-  node apps/creator-api/dist/index.js >"$work/creator-api.log" 2>&1 &
+  bun apps/creator-api/dist/index.js >"$work/creator-api.log" 2>&1 &
 children+=($!)
 
 DATABASE_URL="$database_url" PORT="$usage_port" \
-  node apps/usage-api/dist/index.js >"$work/usage-api.log" 2>&1 &
+  bun apps/usage-api/dist/index.js >"$work/usage-api.log" 2>&1 &
 children+=($!)
 
 wait_for "http://127.0.0.1:${fake_port}/health" "the fake creator"
@@ -175,7 +175,7 @@ if [[ "$mode" == demo ]]; then
     CREATOR_ENDPOINT="http://127.0.0.1:${fake_port}" \
     HUMMINGBIRD_SERVICE_SECRET=dev-service-secret \
     JOURNAL_DIR="$repo_root/var/runs" \
-    node apps/fake-buyer/dist/index.js || demo_status=$?
+    bun apps/fake-buyer/dist/index.js || demo_status=$?
 
   # Take the journal this run wrote: the only one newer than the start mark.
   journal=$(find "$repo_root/var/runs" -name '*.jsonl' -newer "$work/run-started" -print | head -n 1 || true)
@@ -202,6 +202,6 @@ BASE_URL="http://127.0.0.1:${creator_port}" \
   OPERATOR_TOKEN="$operator_token" \
   DATABASE_URL="$database_url" \
   COMMERCE_ENCRYPTION_KEY="$encryption_key" \
-  node scripts/buyer-smoke.mjs
+  bun scripts/buyer-smoke.mjs
 
 echo "smoke: passed"

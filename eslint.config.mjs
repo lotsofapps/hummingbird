@@ -7,7 +7,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/coverage/**', 'pnpm-lock.yaml', 'flake.lock'] },
+  { ignores: ['**/dist/**', '**/coverage/**', 'bun.lock', 'flake.lock'] },
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
   eslint.configs.recommended,
   {
@@ -30,12 +30,11 @@ export default tseslint.config(
         projectService: {
           defaultProject: './tsconfig.eslint.json',
           allowDefaultProject: [
-            'apps/*/vitest*.config.ts',
-            'packages/*/vitest*.config.ts',
             'apps/buyer/src/server/*.test.ts',
             'apps/buyer/src/server/index.ts',
             'apps/dashboard/src/*.test.ts',
             'apps/dashboard/src/console/*.test.ts',
+            'scripts/*.ts',
           ],
           maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 40,
         },
@@ -93,7 +92,6 @@ export default tseslint.config(
           devDependencies: [
             '**/*.test.{ts,tsx}',
             '**/*.config.{js,mjs,ts}',
-            '**/vitest*.config.ts',
             'scripts/**',
             'eslint.config.mjs',
           ],

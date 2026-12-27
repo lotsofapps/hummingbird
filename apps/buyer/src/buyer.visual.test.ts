@@ -1,12 +1,12 @@
 // Browser test for the buyer pages, at phone and desktop width.
 //
-// It builds the buyer app exactly as `pnpm build` does, serves the static
+// It builds the buyer app exactly as `bun run build` does, serves the static
 // output from a loopback server, stubs the public Creator API routes, and
 // loads the buy, purchase and recovery pages in Chromium. Screenshots land in
 // apps/buyer/test-results/buyer-visual/.
 //
 // The browser is a system Chrome, or a Chromium installed by
-// `pnpm exec playwright install chromium`, or the executable named in
+// `bunx playwright install chromium`, or the executable named in
 // BUYER_TEST_CHROMIUM. Only playwright-core is installed; the browser is not
 // vendored.
 
@@ -241,7 +241,7 @@ function chromiumExecutable(): string {
     // No Chromium on PATH.
   }
   throw new Error(
-    'No Chromium found. Install Chrome, run `pnpm exec playwright install chromium`, or set BUYER_TEST_CHROMIUM.',
+    'No Chromium found. Install Chrome, run `bunx playwright install chromium`, or set BUYER_TEST_CHROMIUM.',
   );
 }
 

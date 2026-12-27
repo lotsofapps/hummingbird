@@ -41,7 +41,7 @@ die() {
 find_repo_root() {
   local dir=$PWD
   while [[ "$dir" != / ]]; do
-    if [[ -f "$dir/pnpm-workspace.yaml" ]]; then
+    if [[ -f "$dir/bun.lock" ]]; then
       printf '%s\n' "$dir"
       return 0
     fi
@@ -51,7 +51,7 @@ find_repo_root() {
 }
 
 repo_root=$(find_repo_root) ||
-  die "run from inside the Hummingbird checkout (no pnpm-workspace.yaml above $PWD)"
+  die "run from inside the Hummingbird checkout (no bun.lock above $PWD)"
 cd "$repo_root"
 
 stack() {
@@ -59,7 +59,7 @@ stack() {
 }
 
 random_hex() {
-  node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))'
+  bun -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))'
 }
 
 # Read KEY=VALUE lines without executing the file. Values are never printed.

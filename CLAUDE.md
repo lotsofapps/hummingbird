@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working in this
 
 ## Project state
 
-The repository has a pnpm workspace and Nix development shell. Enter the shell with `nix develop` before running workspace commands. Use `pnpm install --frozen-lockfile` to install, `pnpm check` for formatting, lint, typecheck, boundary checks, unit tests and builds, and `pnpm --filter @hummingbird/domain test` for the domain tests. PostgreSQL integration tests need `DATABASE_URL`; run them with `pnpm test:integration`. The Usage API budget ledger is implemented. The Creator API serves commerce, read, alert, and notification routes backed by PostgreSQL, and the dashboard calls them.
+The repository has a Bun workspace and Nix development shell. Enter the shell with `nix develop` before running workspace commands. Use `bun install --frozen-lockfile` to install, `bun run check` for formatting, lint, typecheck, boundary checks, unit tests and builds, and `bun run --filter @hummingbird/domain test` for the domain tests. PostgreSQL integration tests need `DATABASE_URL`; run them with `bun run test:integration`. The Usage API budget ledger is implemented. The Creator API serves commerce, read, alert, and notification routes backed by PostgreSQL, and the dashboard calls them.
 
 ## Locked design documents
 
@@ -47,15 +47,15 @@ cover the repository; the global guidelines still apply when they are stricter.
 
 ### Commands
 - **Always:** enter `nix develop` before workspace commands; use
-  `pnpm install --frozen-lockfile`; run `pnpm check` before reporting done.
+  `bun install --frozen-lockfile`; run `bun run check` before reporting done.
 - **Ask first:** add a dependency, or change `flake.nix` / CI / deploy config.
-- **Never:** run `pnpm -r test` (use `pnpm --filter <pkg> test` or
-  `pnpm -r --no-bail`); claim a check passed without running it.
+- **Never:** run bare `bun test` at the repository root (use
+  `bun run --filter <pkg> test`); claim a check passed without running it.
 
 ### Testing
 - **Always:** put unit tests in `*.test.ts(x)` beside the source; put
   PostgreSQL tests in `*.integration.test.ts`; run integration tests with
-  `DATABASE_URL` via `pnpm test:integration`; keep integration suites fail-closed.
+  `DATABASE_URL` via `bun run test:integration`; keep integration suites fail-closed.
 - **Ask first:** delete or skip a test.
 - **Never:** call work done while a test or check is red.
 

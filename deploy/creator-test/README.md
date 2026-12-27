@@ -117,7 +117,7 @@ crafted link cannot redirect the API token. No money moves.
 
 Inside this compose container, `127.0.0.1` is the container itself. A local run
 cannot take the paid notice, so Pay answers 502, "The platform could not be
-reached". Run the fake on the host (`node apps/fake-creator/dist/index.js`) when
+reached". Run the fake on the host (`bun apps/fake-creator/dist/index.js`) when
 the platform runs on the host, or run it as production for staging. The client has
 no production default: a production caller that names no platform throws instead
 of posting to staging.
@@ -193,7 +193,7 @@ platform's `DATABASE_URL`, `COMMERCE_ENCRYPTION_KEY` and
 
 ```bash
 HUMMINGBIRD_SERVICE_SECRET=<the HUMMINGBIRD_SERVICE_SECRET in .env> \
-  pnpm --filter @hummingbird/creator-api provision-connection \
+  bun run --filter @hummingbird/creator-api provision-connection \
   creator <creator-id> <actor-id> <project-id> http://127.0.0.1:4100
 ```
 

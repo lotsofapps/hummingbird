@@ -611,6 +611,49 @@ describe('providers creator http', () => {
     }
   });
 
+  it('refuses a forbidden IP literal through the default resolver', async () => {
+    const service = createCreatorService({
+      forCreatorConnection: vi.fn(async () => ({
+        endpointUrl: 'https://127.0.0.1:4100/creator',
+        bearerToken: 'secret-token',
+      })),
+    });
+    await expect(
+      service.reserve({
+        connectionId: 'connection-1',
+        productRef: 'product-1',
+        attemptKey: 'attempt-1',
+      }),
+    ).rejects.toThrow('unsafe creator host');
+  });
+
+  it('classifies a refused connection from the default requester as unreachable', async () => {
+    const server = createServer();
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const { port } = server.address() as AddressInfo;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    const service = createCreatorService(
+      {
+        forCreatorConnection: vi.fn(async () => ({
+          endpointUrl: `http://127.0.0.1:${port}/creator`,
+          bearerToken: 'secret-token',
+        })),
+      },
+      {
+        allowlist: parseCreatorEndpointAllowlist(`http://127.0.0.1:${port}`),
+      },
+    );
+    const error = await service
+      .checkAvailability({ connectionId: 'connection-1', productRef: 'p' })
+      .catch((failure: unknown) => failure);
+    expect(error).toMatchObject({
+      name: 'CreatorRequestError',
+      kind: 'unreachable',
+    });
+  });
+
   it('reaches a live allowlisted stub over HTTP', async () => {
     const server = createServer((request, response) => {
       request.resume();

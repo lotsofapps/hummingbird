@@ -34,3 +34,15 @@ describe('ledger domain rules', () => {
     );
   });
 });
+
+describe('positive unit validation', () => {
+  it('rejects zero, negative, and non-integer units', async () => {
+    const { validatePositiveUnits } = await import('./index.js');
+    expect(() => validatePositiveUnits(1, 'units')).not.toThrow();
+    for (const units of [0, -1, 1.5]) {
+      expect(() => validatePositiveUnits(units, 'units')).toThrow(
+        'units must be a positive safe integer',
+      );
+    }
+  });
+});

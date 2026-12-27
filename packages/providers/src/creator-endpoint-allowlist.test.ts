@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isAllowedCreatorEndpoint,
   noCreatorEndpoints,
   parseCreatorEndpointAllowlist,
 } from './creator-endpoint-allowlist.js';
@@ -66,5 +67,29 @@ describe('creator endpoint allowlist', () => {
 
   it('exposes a deny-everything allowlist', () => {
     expect(noCreatorEndpoints.allows('http://127.0.0.1:4100')).toBe(false);
+  });
+});
+
+describe('isAllowedCreatorEndpoint', () => {
+  it('allows HTTPS without credentials and allowlisted HTTP only', () => {
+    const allowlist = parseCreatorEndpointAllowlist('http://127.0.0.1:4100');
+    expect(
+      isAllowedCreatorEndpoint(new URL('https://creator.example'), allowlist),
+    ).toBe(true);
+    expect(
+      isAllowedCreatorEndpoint(
+        new URL('https://user:pass@creator.example'),
+        allowlist,
+      ),
+    ).toBe(false);
+    expect(
+      isAllowedCreatorEndpoint(new URL('http://127.0.0.1:4100'), allowlist),
+    ).toBe(true);
+    expect(
+      isAllowedCreatorEndpoint(
+        new URL('http://127.0.0.1:4100'),
+        noCreatorEndpoints,
+      ),
+    ).toBe(false);
   });
 });

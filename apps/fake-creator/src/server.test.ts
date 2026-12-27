@@ -502,6 +502,22 @@ describe('fake-creator checkout face', () => {
     expect(html).not.toContain('whsec_test');
   });
 
+  it('escapes HTML characters in checkout fields', async () => {
+    const { checkout } = checkoutSetup();
+    const url = await start({ checkout });
+    const params = new URLSearchParams({
+      order_id: `order-1&<>"'`,
+      checkout_key: 'checkout-key-1',
+      amount_minor: '500',
+      currency: 'usd',
+    });
+    const response = await fetch(`${url}/checkout?${params}`);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('order-1&amp;&lt;&gt;&quot;&#39;');
+    expect(html).not.toContain('order-1&<>');
+  });
+
   it('accepts a checkout link without a platform origin', async () => {
     const { checkout } = checkoutSetup();
     const url = await start({ checkout });
@@ -1028,6 +1044,29 @@ describe('fake-creator use face', () => {
       'creator.use.settled',
       'creator.use.released',
     ]);
+  });
+
+  it('answers 502 when the Usage API fails a settle or release', async () => {
+    const { usage } = usageSetup(() => ({
+      status: 503,
+      body: { error: 'unavailable' },
+    }));
+    const url = await start({ usage });
+    const settle = await post(url, '/use/settle', {
+      hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+      actual_units: 1,
+    });
+    const release = await post(url, '/use/release', {
+      hold_id: '7c2f9b41-5d6a-4f3e-9b21-abcdef012345',
+    });
+    expect(settle).toEqual({
+      status: 502,
+      body: { error: 'usage API answered 503' },
+    });
+    expect(release).toEqual({
+      status: 502,
+      body: { error: 'usage API answered 503' },
+    });
   });
 
   it('refuses an incomplete use request before calling the Usage API', async () => {

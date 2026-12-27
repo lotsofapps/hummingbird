@@ -415,7 +415,7 @@ source for `process.env`, `requiredEnv` and `import.meta.env` and fails when a
 variable is read but missing from this matrix, so the list cannot drift:
 
 ```bash
-pnpm --filter @hummingbird/creator-api test
+bun run --filter @hummingbird/creator-api test
 ```
 
 <!-- env-matrix:start -->
@@ -923,7 +923,7 @@ The check calls availability for the product and for the `probe` sentinel and
 exits non-zero on any contract breach.
 The check itself is covered by
 `packages/providers/src/creator-contract-check.test.ts`, which runs in
-`pnpm check`: a reference endpoint that answers availability must pass, and one
+`bun run check`: a reference endpoint that answers availability must pass, and one
 that returns a malformed availability answer must fail. `apps/fake-creator`
 passes the same check; the local smoke check below uses it for the whole buyer
 path.
@@ -1274,7 +1274,7 @@ deployed by digest; the static site is built by Render on every deploy, from the
 same lockfile. The dashboard bundle imports `@hummingbird/buyer-ui/storefront`,
 which resolves to buyer-ui's built `dist`, so the dashboard build needs
 buyer-ui built first (after contracts); the dashboard's own `build` script runs
-that prerequisite. `pnpm check` builds the same app on every push, so a broken build
+that prerequisite. `bun run check` builds the same app on every push, so a broken build
 never reaches Render, but the bytes are not the ones a release produced.
 Recording the exception is the point: the alternative is a fourth image
 instance, which the free plan cannot run.
@@ -1589,7 +1589,7 @@ accepts a loopback `http://` endpoint for the creator connection and the item
 (migration `0016`) and still refuses every other plain-HTTP host.
 
 ```bash
-pnpm -r build
+bun run build
 cat > /tmp/local.env <<'ENV'
 NODE_ENV=development
 DATABASE_URL=postgresql://postgres@127.0.0.1:5432/flea

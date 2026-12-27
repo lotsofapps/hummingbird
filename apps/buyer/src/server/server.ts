@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
   createServer as createHttpServer,
   request as httpRequest,
@@ -23,7 +23,23 @@ import {
   renderUnknownOfferPage,
 } from '@hummingbird/buyer-ui/storefront';
 
-const defaultClientDir = fileURLToPath(new URL('../client', import.meta.url));
+// A normal build serves `dist/client` next to `dist/server`. A compiled
+// binary embeds the same directory at `./client` through `bun build --compile
+// --asset`.
+const defaultClientDir = new URL('../client', import.meta.url);
+const defaultClientDirCandidates = [
+  defaultClientDir,
+  new URL('./client', import.meta.url),
+  new URL('./apps/buyer/dist/client', import.meta.url),
+];
+
+function defaultClientDirectory(): string {
+  for (const candidate of defaultClientDirCandidates) {
+    const directory = fileURLToPath(candidate);
+    if (existsSync(directory)) return directory;
+  }
+  return fileURLToPath(defaultClientDir);
+}
 const defaultUpstream = 'http://creator-api:3000';
 const proxyTimeoutMs = 30_000;
 
@@ -228,7 +244,7 @@ function safePathname(rawUrl: string): string | null {
 export function createBuyerServer(
   options: BuyerServerOptions = {},
 ): BuyerServer {
-  const clientDir = resolve(options.clientDir ?? defaultClientDir);
+  const clientDir = resolve(options.clientDir ?? defaultClientDirectory());
   const upstream = parseUpstream(options.creatorApiUpstream ?? defaultUpstream);
   const log = options.log ?? (() => undefined);
   const version = options.version ?? null;
@@ -652,31 +668,30 @@ export function createBuyerServer(
     file: string,
     pathname: string,
   ) {
-    let stats;
+    const extension = extensionOf(file);
+    const hashedAsset = pathname.startsWith('/assets/');
+    let body: Buffer;
     try {
-      stats = statSync(file);
+      // readFileSync also reads Bun's embedded assets in a compiled binary;
+      // createReadStream fails on those paths.
+      body = readFileSync(file);
     } catch {
       sendText(response, 404, 'Not found');
       return;
     }
-    const extension = extensionOf(file);
-    const hashedAsset = pathname.startsWith('/assets/');
-    const headers: Record<string, string | number> = {
+    response.writeHead(200, {
       'content-type': contentTypes[extension] ?? 'application/octet-stream',
-      'content-length': stats.size,
+      'content-length': body.length,
       'cache-control': hashedAsset
         ? 'public, max-age=31536000, immutable'
         : 'no-store',
       'x-content-type-options': 'nosniff',
-    };
-    response.writeHead(200, headers);
+    });
     if (request.method === 'HEAD') {
       response.end();
       return;
     }
-    const stream = createReadStream(file);
-    stream.on('error', () => response.destroy());
-    stream.pipe(response);
+    response.end(body);
   }
 
   function serveStatic(

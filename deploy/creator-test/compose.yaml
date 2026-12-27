@@ -55,11 +55,11 @@ services:
       USAGE_BASE_URL: '${USAGE_BASE_URL:-}'
       FAKE_USAGE_OPERATION: '${FAKE_USAGE_OPERATION:-answer}'
     # /health is unconditional: it answers 200 without a bearer. The probe
-    # follows PORT; the interpreter is the image's own node.
+    # follows PORT; the interpreter is the image's own bun.
     healthcheck:
       test:
         - CMD
-        - /bin/node
+        - /bin/bun
         - -e
         - 'fetch("http://127.0.0.1:" + (process.env.PORT || 4100) + "/health").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
       interval: 5s

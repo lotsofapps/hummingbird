@@ -1,6 +1,6 @@
 // Browser test for the Hummingbird console, at phone and desktop width.
 //
-// It builds the dashboard exactly as `pnpm build` does, serves the static
+// It builds the dashboard exactly as `bun run build` does, serves the static
 // output from a loopback server, stubs the Creator API routes, and loads each
 // place and Setup page in Chromium. For every page and width it asserts the
 // heading renders, the API-backed content is present, no console error or
@@ -11,7 +11,7 @@
 // apps/dashboard/test-results/dashboard-visual/.
 //
 // The browser is a system Chrome, or a Chromium installed by
-// `pnpm exec playwright install chromium`, or the executable named in
+// `bunx playwright install chromium`, or the executable named in
 // DASHBOARD_TEST_CHROMIUM. Only playwright-core is installed; the browser is
 // not vendored.
 
@@ -623,7 +623,7 @@ function chromiumExecutable(): string {
     // No Chromium on PATH.
   }
   throw new Error(
-    'No Chromium found. Install Chrome, run `pnpm exec playwright install chromium`, or set DASHBOARD_TEST_CHROMIUM.',
+    'No Chromium found. Install Chrome, run `bunx playwright install chromium`, or set DASHBOARD_TEST_CHROMIUM.',
   );
 }
 
