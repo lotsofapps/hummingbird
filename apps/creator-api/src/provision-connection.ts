@@ -76,6 +76,12 @@ async function readSecret(name: string): Promise<string> {
   return Buffer.concat(chunks).toString('utf8').trim();
 }
 
+// Read through a parameter so Bun's compiler cannot inline the build-time
+// NODE_ENV into a compiled binary.
+function nodeEnvValue(env: NodeJS.ProcessEnv): string | undefined {
+  return env.NODE_ENV;
+}
+
 async function main(): Promise<void> {
   const args = parseProvisionArgs(process.argv.slice(2));
   const encryption = createAesGcmEncryption(
@@ -86,7 +92,7 @@ async function main(): Promise<void> {
     pool,
     encryption,
     parseCreatorEndpointAllowlist(process.env.CREATOR_ENDPOINT_ALLOWLIST, {
-      production: process.env.NODE_ENV === 'production',
+      production: nodeEnvValue(process.env) === 'production',
     }),
   );
   try {

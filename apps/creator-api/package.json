@@ -16,11 +16,11 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",
-    "test": "vitest run --coverage --passWithNoTests",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "start": "node dist/index.js",
-    "dev": "tsx watch src/index.ts",
-    "provision-connection": "tsx src/provision-connection.ts"
+    "test": "bun test src --path-ignore-patterns '**/*.integration.test.ts' --pass-with-no-tests --coverage --coverage-reporter=lcov && bun ../../scripts/check-coverage.ts 83 86",
+    "test:integration": "bun test --timeout 30000 --preload ../../scripts/require-database.ts src/*.integration.test.ts",
+    "start": "bun dist/index.js",
+    "dev": "bun --watch src/index.ts",
+    "provision-connection": "bun src/provision-connection.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",

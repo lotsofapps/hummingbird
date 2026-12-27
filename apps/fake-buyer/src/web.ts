@@ -1,11 +1,11 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Staging money-path page. One button runs the fake buyer once and shows the
 // steps. It is a test tool: it holds the operator and Paddle credentials, so it
 // is gated by SMOKE_TOKEN and must run with NODE_ENV other than production.
 //
 //   SMOKE_TOKEN=... BASE_URL=... USAGE_BASE_URL=... OPERATOR_TOKEN=... \
 //   CREATOR_ENDPOINT=... HUMMINGBIRD_SERVICE_SECRET=... \
-//   node apps/fake-buyer/dist/web.js
+//   bun apps/fake-buyer/dist/web.js
 //
 // Environment: PORT (3002), HOST (0.0.0.0), SMOKE_TOKEN (required, 16+ chars),
 // BUYER_URL (optional buyer page link), SMOKE_REQUEST_TIMEOUT_MS (75000),

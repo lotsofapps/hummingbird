@@ -1,10 +1,16 @@
 {
   description = "V1 digital product distribution and entitlement platform";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    bun2nix = {
+      url = "github:nix-community/bun2nix/3dd3c3385f34f20f597bb284916f5691c17e6cc5";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
 
   outputs =
-    { self, nixpkgs }:
+    { self, nixpkgs, bun2nix }:
     let
       lib = nixpkgs.lib;
       # Two Linux systems because a container image is a Linux artifact: an arm
@@ -13,7 +19,40 @@
       # system from HB_IMAGE_PLATFORM and builds it in a Linux container.
       systems = [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
       forAllSystems = lib.genAttrs systems;
-      pkgsFor = forAllSystems (system: import nixpkgs { inherit system; });
+      # Bun 1.5.0 is not in nixpkgs 26.05 yet. Pin its release archives here so
+      # the runtime, the dev shell and the package build all use one version.
+      bunSources = pkgs: {
+        "aarch64-darwin" = pkgs.fetchurl {
+          url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip";
+          hash = "sha256-8ZTCyXwYzzseVbW+hrzG8x2PthThltomaYbfRAJ+bmc=";
+        };
+        "aarch64-linux" = pkgs.fetchurl {
+          url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip";
+          hash = "sha256-JPAjC8twdHz0iSAZeiK6TgV9Z2NjgaOnZLanf3Bi8Vk=";
+        };
+        "x86_64-linux" = pkgs.fetchurl {
+          url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-baseline.zip";
+          hash = "sha256-leV+7L4V1FcLA1O60Onu4zZWyKTlM67oZ3ga2+LacB0=";
+        };
+      };
+      pkgsFor = forAllSystems (
+        system:
+        import nixpkgs {
+          inherit system;
+          overlays = [
+            bun2nix.overlays.default
+            (final: prev: {
+              bun = prev.bun.overrideAttrs (old: {
+                version = "1.5.0";
+                src = (bunSources prev).${system};
+                passthru = (old.passthru or { }) // {
+                  sources = bunSources prev;
+                };
+              });
+            })
+          ];
+        }
+      );
     in
     {
       devShells = forAllSystems (system: {
@@ -23,8 +62,7 @@
           in
           pkgs.mkShell {
             packages = with pkgs; [
-              nodejs_24
-              pnpm_11
+              bun
               postgresql_17
               caddy
               cloudflared
@@ -38,7 +76,7 @@
               podman-compose
             ];
             shellHook = ''
-              export PATH="${pkgs.nodejs_24}/bin:${pkgs.pnpm_11}/bin:$PATH"
+              export PATH="${pkgs.bun}/bin:$PATH"
             '';
           };
       });
@@ -51,7 +89,7 @@
         {
           # `nix run .#stg -- up` runs the staging wrapper without the shell.
           # The wrapper starts the stack through scripts/stack.sh, so it needs
-          # node (the runtime environment helper), psql (the Paddle connection
+          # bun (the runtime environment helper), psql (the Paddle connection
           # lookup) and curl (the check gate). podman and podman compose come
           # from the host: a container engine is host state, not a package.
           stg = {
@@ -59,7 +97,7 @@
             program = "${pkgs.writeShellApplication {
               name = "stg";
               runtimeInputs = with pkgs; [
-                nodejs_24
+                bun
                 postgresql_17
                 coreutils
                 curl
@@ -77,7 +115,7 @@
         system:
         let
           pkgs = pkgsFor.${system};
-          nodejs = pkgs.nodejs_24;
+          bun = pkgs.bun;
           version = "0.1.0";
           src = lib.cleanSourceWith {
             src = ./.;
@@ -95,37 +133,35 @@
               && !(lib.hasPrefix "result-" base)
               && !(lib.hasSuffix ".tsbuildinfo" base);
           };
+          bunDeps = pkgs.bun2nix.fetchBunDeps { bunNix = ./bun.nix; };
           workspace = pkgs.stdenv.mkDerivation (finalAttrs: {
             pname = "hummingbird-workspace";
             inherit version;
             inherit src;
-            pnpmDeps = pkgs.fetchPnpmDeps {
-              inherit (finalAttrs) pname version src;
-              fetcherVersion = 3;
-              hash = "sha256-y06OEHLJ7Md4AYs0NbuN8Swb+1JRifROiyDRqnhaRxQ=";
-              # The fetch runs in a builder, often in a container network, with
-              # a default of 16 parallel connections. A network that drops a few
-              # turns that into a failed build, so fetch with fewer connections
-              # and retry more. The store it produces is unchanged.
-              prePnpmInstall = ''
-                pnpm config set network-concurrency 4
-                pnpm config set fetch-retries 5
-              '';
-            };
-            nativeBuildInputs = [
-              nodejs
-              pkgs.pnpm_11
-              pkgs.pnpmConfigHook
-            ];
+            inherit bunDeps;
+            nativeBuildInputs = [ bun ];
+            dontConfigure = true;
             buildPhase = ''
               runHook preBuild
-              pnpm -r --if-present build
+
+              # Install from the bun2nix cache without touching the network.
+              # Lifecycle scripts are skipped: the build needs no native
+              # postinstall, and lefthook only installs git hooks for a
+              # developer checkout.
+              export HOME=$(mktemp -d)
+              export BUN_INSTALL_CACHE_DIR=$(mktemp -d)
+              cp -r ${bunDeps}/share/bun-cache/. "$BUN_INSTALL_CACHE_DIR"
+              patchShebangs .
+              bun install --frozen-lockfile --offline --ignore-scripts \
+                --linker=isolated ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "--backend=symlink"}
+              bun run build
+
               runHook postBuild
             '';
             installPhase = ''
               runHook preInstall
               mkdir -p $out/lib/hummingbird
-              cp -a apps packages node_modules package.json pnpm-workspace.yaml \
+              cp -a apps packages node_modules package.json bun.lock \
                 $out/lib/hummingbird/
               runHook postInstall
             '';
@@ -134,7 +170,7 @@
             name: entrypoint:
             pkgs.writeShellScriptBin name ''
               cd ${workspace}/lib/hummingbird
-              exec ${nodejs}/bin/node ${entrypoint} "$@"
+              exec ${bun}/bin/bun ${entrypoint} "$@"
             '';
           creator-api = service "creator-api" "apps/creator-api/dist/index.js";
           creator-provision = service "creator-provision" "apps/creator-api/dist/provision-connection.js";
@@ -193,7 +229,7 @@
             ];
             contents = [
               creator-api
-              nodejs
+              bun
             ];
             entrypoint = [ "/bin/creator-api" ];
             ports = [ 3000 ];
@@ -206,7 +242,7 @@
             ];
             contents = [
               usage-api
-              nodejs
+              bun
             ];
             entrypoint = [ "/bin/usage-api" ];
             ports = [ 3001 ];
@@ -219,7 +255,7 @@
             ];
             contents = [
               buyer
-              nodejs
+              bun
             ];
             entrypoint = [ "/bin/buyer" ];
             ports = [ 3002 ];
@@ -230,7 +266,7 @@
             name = "fake-creator";
             contents = [
               fake-creator
-              nodejs
+              bun
             ];
             entrypoint = [ "/bin/fake-creator" ];
             ports = [ 4100 ];
@@ -244,6 +280,7 @@
               db-migrate
               expire-holds
               purge-run-events
+              bun
               pkgs.bash
               # The sweep loop in compose.yaml is `while :; do job; sleep 60;
               # done`. Without sleep in the image that command fails and the

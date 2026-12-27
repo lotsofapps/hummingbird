@@ -1,9 +1,9 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Load check for the Usage API hold path.
 //
 //   BASE_URL=http://127.0.0.1:3001 \
 //   HUMMINGBIRD_API_TOKEN=<key> ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<secret> \
-//   UNITS=1 REQUESTS=200 CONCURRENCY=50 node scripts/load.mjs
+//   UNITS=1 REQUESTS=200 CONCURRENCY=50 bun scripts/load.mjs
 //
 // Exits non-zero when any request fails. The entitlement needs enough quota
 // for REQUESTS holds of UNITS units.

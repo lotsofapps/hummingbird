@@ -1,0 +1,3 @@
+# Run package scripts and their node-shebang CLIs under Bun, never Node.
+[run]
+bun = true

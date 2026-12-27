@@ -12,7 +12,7 @@ const entry = fileURLToPath(new URL('./index.ts', import.meta.url));
 // listening. A started process stays up, so it is stopped here.
 function startupLine(env: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--import', 'tsx', entry], {
+    const child = spawn(process.execPath, [entry], {
       cwd: repoRoot,
       env,
     });

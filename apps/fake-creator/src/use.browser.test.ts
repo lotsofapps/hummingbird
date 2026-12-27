@@ -50,7 +50,7 @@ function chromiumExecutable(): string {
     // No Chromium on PATH.
   }
   throw new Error(
-    'No Chromium found. Install Chrome, run `pnpm exec playwright install chromium`, or set DASHBOARD_TEST_CHROMIUM.',
+    'No Chromium found. Install Chrome, run `bunx playwright install chromium`, or set DASHBOARD_TEST_CHROMIUM.',
   );
 }
 

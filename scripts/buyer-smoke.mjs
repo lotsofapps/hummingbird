@@ -1,9 +1,9 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Buyer and metering smoke check against a live Creator API, a live Usage API
 // and the fake creator.
 //
 //   OPERATOR_TOKEN=<token> DATABASE_URL=<url> COMMERCE_ENCRYPTION_KEY=<hex> \
-//   node scripts/buyer-smoke.mjs
+//   bun scripts/buyer-smoke.mjs
 //
 // The script provisions a fresh creator and its creator connection, creates a
 // project with both mode configs pointing at the fake creator's checkout page,
@@ -188,8 +188,14 @@ function startFake() {
 
 function provision(args, env) {
   return execFileSync(
-    'pnpm',
-    ['--filter', '@hummingbird/creator-api', 'provision-connection', ...args],
+    process.execPath,
+    [
+      'run',
+      '--filter',
+      '@hummingbird/creator-api',
+      'provision-connection',
+      ...args,
+    ],
     {
       cwd: repoRoot,
       env: { ...process.env, ...env },

@@ -326,3 +326,14 @@ describe('domain upgrade proration', () => {
     expect(upgradeProrationBillingMode(70)).toBe('prorated_immediately');
   });
 });
+
+describe('paid service plan tiers', () => {
+  it('accepts only paid tier names', async () => {
+    const { isPaidServicePlanTier } = await import('./service-plan.js');
+    expect(isPaidServicePlanTier('free')).toBe(false);
+    expect(isPaidServicePlanTier('starter')).toBe(true);
+    expect(isPaidServicePlanTier('builder')).toBe(true);
+    expect(isPaidServicePlanTier('studio')).toBe(true);
+    expect(isPaidServicePlanTier('other')).toBe(false);
+  });
+});

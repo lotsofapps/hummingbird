@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Money-path fixture for a running staging stack.
 //
 // Rehearse with the creator's own API token. The API token names the creator, so
@@ -9,14 +9,14 @@
 //   FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
 //   HUMMINGBIRD_API_TOKEN=<the creator's API token> \
 //   [BASE_URL=https://<tunnel>] [PRODUCT_REF=...] \
-//   node scripts/stg-fixtures.mjs [--verify]
+//   bun scripts/stg-fixtures.mjs [--verify]
 //
 // Before a first run on a creator without live-service capacity, seed the
 // creator's plan with scripts/stg-fixture-seed.mjs. Older fixture projects
 // named stg-fixture-* can be removed from the capacity count with:
 //
 //   DATABASE_URL=<url> HUMMINGBIRD_API_TOKEN=<key> BASE_URL=https://<tunnel> \
-//   node scripts/stg-fixtures.mjs --reset
+//   bun scripts/stg-fixtures.mjs --reset
 //
 // --reset archives only projects of this creator whose name starts with
 // stg-fixture-. It never touches Default, test or any other project.
@@ -101,8 +101,8 @@ const fixturePath = '/use';
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const usage = `usage: node scripts/stg-fixtures.mjs [--verify] [--creator <id>]
-       node scripts/stg-fixtures.mjs --reset
+const usage = `usage: bun scripts/stg-fixtures.mjs [--verify] [--creator <id>]
+       bun scripts/stg-fixtures.mjs --reset
 
   --verify         drive one buyer through checkout and the paid notice
   --creator <id>   operator path only: reuse a creator instead of creating one

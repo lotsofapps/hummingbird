@@ -28,6 +28,6 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",
-    "test": "vitest run --coverage --passWithNoTests"
+    "test": "bun test src --path-ignore-patterns '**/*.integration.test.ts' --pass-with-no-tests --coverage --coverage-reporter=lcov && bun ../../scripts/check-coverage.ts 94 95"
   }
 }

@@ -33,9 +33,15 @@ export type PlatformSendOptions = {
   signal?: AbortSignal;
 };
 
+// Read through a parameter so Bun's compiler cannot inline the build-time
+// NODE_ENV into a compiled binary.
+function nodeEnvValue(env: NodeJS.ProcessEnv): string | undefined {
+  return env.NODE_ENV;
+}
+
 function resolveTarget(target: PlatformTarget | undefined): PlatformTarget {
   if (target) return target;
-  if (process.env.NODE_ENV === 'production')
+  if (nodeEnvValue(process.env) === 'production')
     throw new Error('NODE_ENV=production needs an explicit platform target');
   return 'development';
 }

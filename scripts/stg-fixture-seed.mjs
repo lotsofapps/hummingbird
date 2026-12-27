@@ -1,15 +1,15 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Developer fixture command for staging. It gives one existing creator the
 // service plan the staging fixture needs, without Paddle and without a server
 // route or flag.
 //
 //   DATABASE_URL=<postgres URL> \
-//   node scripts/stg-fixture-seed.mjs --creator-id <uuid> [--tier <tier>]
+//   bun scripts/stg-fixture-seed.mjs --creator-id <uuid> [--tier <tier>]
 //
 // or resolve the creator through one of its projects:
 //
 //   DATABASE_URL=<postgres URL> \
-//   node scripts/stg-fixture-seed.mjs --project-id <uuid>
+//   bun scripts/stg-fixture-seed.mjs --project-id <uuid>
 //
 // It updates only that creator's creator_service_plan row. It never creates a
 // creator or touches another creator. When that creator has no plan row it
@@ -27,7 +27,7 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const tiers = ['starter', 'builder', 'studio'];
 
-const usage = `usage: node scripts/stg-fixture-seed.mjs (--creator-id <uuid> | --project-id <uuid>)
+const usage = `usage: bun scripts/stg-fixture-seed.mjs (--creator-id <uuid> | --project-id <uuid>)
          [--tier starter|builder|studio] [--studio-extra-blocks <count>]
 
   --creator-id <uuid>          creator whose plan row to set

@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "bun test src --path-ignore-patterns '**/*.integration.test.ts' --pass-with-no-tests"
   },
   "dependencies": {
     "@hummingbird/contracts": "workspace:*",

@@ -409,11 +409,13 @@ describe('stack contract', () => {
     expect(dashboard).toMatch(
       /- type: rewrite\n\s+source: \/\*\n\s+destination: \/index\.html/,
     );
-    expect(dashboard).toContain('pnpm --filter @hummingbird/contracts build');
-    expect(dashboard).toContain('pnpm --filter @hummingbird/buyer-ui build');
-    // engine-strict refuses a Node outside the range every package asks for,
-    // so the version is pinned instead of left to the platform default.
-    expect(dashboard).toMatch(/- key: NODE_VERSION\n\s+value: '24'/);
+    expect(dashboard).toContain(
+      'bun run --filter @hummingbird/contracts build',
+    );
+    expect(dashboard).toContain('bun run --filter @hummingbird/buyer-ui build');
+    // The blueprint pins the runtime instead of leaving it to the platform
+    // default.
+    expect(dashboard).toMatch(/- key: BUN_VERSION\n\s+value: '1\.5\.0'/);
     // The API paths are proxied to the services' live hosts. Those hosts were
     // fixed when the services were created, so they do not follow the
     // hummingbird-* service names above; a rename that "fixed" a destination
@@ -463,10 +465,10 @@ describe('stack contract', () => {
     expect(fixture).toContain('plan: free');
     expect(fixture).toContain('healthCheckPath: /health');
     expect(fixture).toContain(
-      'pnpm --filter @hummingbird/fake-creator... build',
+      'bun run --filter @hummingbird/fake-creator build',
     );
     expect(fixture).toContain(
-      'startCommand: node apps/fake-creator/dist/index.js',
+      'startCommand: bun apps/fake-creator/dist/index.js',
     );
     expect(fixture).toMatch(/- key: HOST\n\s+value: 0\.0\.0\.0/);
     expect(fixture).toMatch(/- key: HUMMINGBIRD_API_TOKEN\n\s+sync: false/);
@@ -577,7 +579,7 @@ describe('stack contract', () => {
     // it. The static site's build-time key is read by no process, so the
     // inventory has no business carrying it. `VITE_CREATOR_API_URL`
     // is not one: the site sets no API base and calls same-origin paths.
-    const buildOnly = ['NODE_VERSION'];
+    const buildOnly = ['BUN_VERSION'];
     const uncovered = [...declared].filter(
       (key) => !fleet.includes(key) && !buildOnly.includes(key),
     );

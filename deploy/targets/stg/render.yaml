@@ -198,7 +198,7 @@ services:
   # The dashboard, as a static site rather than an instance: it costs no
   # instance hours, which is one reason the free plan carries this fleet. Render
   # builds it from this repository, so these are not the bytes a release
-  # smoked - the exception is recorded in docs/operations.md, and `pnpm check`
+  # smoked - the exception is recorded in docs/operations.md, and `bun run check`
   # builds the same app on every push so a broken build never reaches Render.
   #
   # The browser talks to this host alone. The API rewrites below make the
@@ -216,19 +216,15 @@ services:
     # branch trigger would only re-pull a tag that did not move.
     branch: master
     autoDeploy: true
-    # No `corepack enable`: Render's image has a read-only /usr and already
-    # ships pnpm at /usr/bin/pnpm, provisioned from `packageManager` in
-    # package.json. Enabling it again tries to unlink that shim and fails EROFS.
-    # The dashboard imports `@hummingbird/buyer-ui/storefront`, which resolves
-    # to buyer-ui's built dist, so buyer-ui is built after contracts.
-    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @hummingbird/contracts build && pnpm --filter @hummingbird/buyer-ui build && pnpm --filter @hummingbird/dashboard build
+    # Render installs the pinned Bun from `BUN_VERSION` (and this file's
+    # bun.lock). The dashboard imports `@hummingbird/buyer-ui/storefront`,
+    # which resolves to buyer-ui's built dist, so buyer-ui is built after
+    # contracts.
+    buildCommand: bun install --frozen-lockfile && bun run --filter @hummingbird/contracts build && bun run --filter @hummingbird/buyer-ui build && bun run --filter @hummingbird/dashboard build
     staticPublishPath: apps/dashboard/dist
     envVars:
-      # engine-strict is set in .npmrc and every package asks for Node 24, so a
-      # platform default outside that range fails the install rather than
-      # shipping a bundle built on a version nothing else here uses.
-      - key: NODE_VERSION
-        value: '24'
+      - key: BUN_VERSION
+        value: '1.5.0'
     routes:
       # Rules run top to bottom and a real file wins first, so the two API
       # prefixes come before the single-page app's fallback. The destination
@@ -265,17 +261,16 @@ services:
     runtime: node
     plan: free
     region: singapore
-    # No `corepack enable`, for the reason given on the dashboard above: the
-    # image's pnpm already reads the `packageManager` pin, and /usr is read-only.
-    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @hummingbird/fake-creator... build
-    startCommand: node apps/fake-creator/dist/index.js
+    # Render installs the pinned Bun from `BUN_VERSION`, the same as the
+    # dashboard above.
+    buildCommand: bun install --frozen-lockfile && bun run --filter @hummingbird/fake-creator build
+    startCommand: bun apps/fake-creator/dist/index.js
     # Liveness, not readiness. The fake holds no database, and the whole point
     # of this probe is that a test can wake it with one cheap request.
     healthCheckPath: /health
     envVars:
-      # engine-strict is set in .npmrc and every package asks for Node 24.
-      - key: NODE_VERSION
-        value: '24'
+      - key: BUN_VERSION
+        value: '1.5.0'
       # Production keeps the production rules on: an unset API token or
       # service secret fails closed. It no longer chooses the checkout
       # platform.

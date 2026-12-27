@@ -60,9 +60,14 @@ function previousHandleKeys(value: string | undefined): Record<string, string> {
 
 assertEnvironment(process.env);
 
-const trustProxy = parseTrustProxy(process.env.TRUST_PROXY, {
-  production: process.env.NODE_ENV === 'production',
-});
+// Read through a parameter so Bun's compiler cannot inline the build-time
+// NODE_ENV into a compiled binary; the runtime value chooses the guards.
+function nodeEnvValue(env: NodeJS.ProcessEnv): string | undefined {
+  return env.NODE_ENV;
+}
+
+const production = nodeEnvValue(process.env) === 'production';
+const trustProxy = parseTrustProxy(process.env.TRUST_PROXY, { production });
 
 const encryption = createAesGcmEncryption(
   requiredEnv('COMMERCE_ENCRYPTION_KEY'),
@@ -83,7 +88,7 @@ const notifications = createNotificationUseCases({
 const ledger = new PostgresLedger(pool);
 const creatorEndpoints = parseCreatorEndpointAllowlist(
   process.env.CREATOR_ENDPOINT_ALLOWLIST,
-  { production: process.env.NODE_ENV === 'production' },
+  { production },
 );
 const connections = new PostgresConnectionStore(
   pool,

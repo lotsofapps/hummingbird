@@ -4,7 +4,24 @@ import type { Pool, PoolClient } from 'pg';
 import { servicePlanLaunchGraceMs } from '@hummingbird/domain/service-plan';
 import { createPool } from './pool.js';
 
-const migrationDirectory = new URL('../migrations/', import.meta.url);
+// The normal build keeps migrations beside `dist/`; a compiled binary embeds
+// them at `./migrations/` through `bun build --compile --asset`.
+const migrationDirectoryCandidates = [
+  new URL('./migrations/', import.meta.url),
+  new URL('../migrations/', import.meta.url),
+];
+
+async function findMigrationDirectory(): Promise<URL> {
+  for (const candidate of migrationDirectoryCandidates) {
+    try {
+      await readdir(candidate);
+      return candidate;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  throw new Error(`migration directory not found next to ${import.meta.url}`);
+}
 
 /**
  * One fixed key, so every migrator in the fleet queues behind the first one
@@ -91,6 +108,7 @@ export async function applyMigrations(
   options: { until?: string } = {},
 ): Promise<void> {
   await createMigrationsTable(pool);
+  const migrationDirectory = await findMigrationDirectory();
   const files = (await readdir(migrationDirectory))
     .filter((file) => file.endsWith('.sql'))
     .sort();

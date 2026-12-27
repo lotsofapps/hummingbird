@@ -16,7 +16,7 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",
-    "test": "vitest run --passWithNoTests"
+    "test": "bun test src --path-ignore-patterns '**/*.integration.test.ts' --pass-with-no-tests"
   },
   "dependencies": {
     "zod": "^4.1.12",

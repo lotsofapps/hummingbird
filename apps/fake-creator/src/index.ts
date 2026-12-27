@@ -1,9 +1,9 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Loopback fake for local development and the integration suite. See
 // server.ts for the faces. This entrypoint only reads the environment, starts
 // one process and stops it on a signal.
 //
-//   node apps/fake-creator/dist/index.js
+//   bun apps/fake-creator/dist/index.js
 //
 // Environment: PORT (4100), HOST (127.0.0.1; set 0.0.0.0 in a container so a
 // published port can reach it), HUMMINGBIRD_API_TOKEN (dev-api-token outside
@@ -68,13 +68,20 @@ if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
 // the published port reaches the process instead of the container's loopback.
 const host = process.env.HOST ?? '127.0.0.1';
 
+// Read through a parameter so Bun's compiler cannot inline the build-time
+// NODE_ENV into a compiled binary.
+function nodeEnvValue(env: NodeJS.ProcessEnv): string | undefined {
+  return env.NODE_ENV;
+}
+
+const production = nodeEnvValue(process.env) === 'production';
+
 // One key for inbound and outbound: the bearer the fault face requires and
 // the key the checkout and use faces present to the platform. Production has
 // no fallback, so an unset key fails closed; local development keeps the old
 // default.
 const apiToken =
-  text('HUMMINGBIRD_API_TOKEN') ??
-  (process.env.NODE_ENV === 'production' ? undefined : 'dev-api-token');
+  text('HUMMINGBIRD_API_TOKEN') ?? (production ? undefined : 'dev-api-token');
 
 // The service secret the connection stores. The platform sends it as the
 // bearer on POST /v1/availability, so it is separate from the API token.
@@ -82,7 +89,7 @@ const apiToken =
 // development keeps a fixed default.
 const serviceSecret =
   text('HUMMINGBIRD_SERVICE_SECRET') ??
-  (process.env.NODE_ENV === 'production' ? undefined : 'dev-service-secret');
+  (production ? undefined : 'dev-service-secret');
 
 const notificationSecret = text('PADDLE_NOTIFICATION_SECRET');
 // The process names its platform. NODE_ENV used to pin staging here, which sent

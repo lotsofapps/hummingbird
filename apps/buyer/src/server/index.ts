@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // The buyer host's server: static buyer build plus same-origin proxy to the
 // Creator API. See server.ts for the route boundary.
 import { createBuyerServer } from './server.js';
