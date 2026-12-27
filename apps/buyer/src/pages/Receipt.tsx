@@ -77,7 +77,17 @@ export function ReceiptAccess({
         <>
           <div className="receipt-secret" data-receipt-use-link>
             <span className="mono">{useLink}</span>
-            <CopySecret secret={useLink} />
+            <span className="receipt-secret-actions">
+              <CopySecret secret={useLink} />
+              <a
+                className="button"
+                href={useLink}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open
+              </a>
+            </span>
           </div>
           <p className="receipt-note">
             Open this link to use {offerName}. Copy and save it now. The browser

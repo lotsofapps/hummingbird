@@ -750,9 +750,36 @@ describe('buyer visual', () => {
           purchase.page.getByRole('button', { name: 'Copy' }),
           'copy use link',
         );
+        const open = purchase.page.getByRole('link', { name: 'Open' });
+        await visible(open, 'open use link');
+        expect(await open.getAttribute('href')).toBe(useLink);
+        expect(await open.getAttribute('target')).toBe('_blank');
+        expect(await open.getAttribute('rel')).toBe('noopener noreferrer');
         expect(
           await purchase.page.locator('.receipt-access .label').innerText(),
         ).toBe('USE LINK');
+        const linkBox = await purchase.page
+          .locator('[data-receipt-use-link] .mono')
+          .boundingBox();
+        const actionsBox = await purchase.page
+          .locator('.receipt-secret-actions')
+          .boundingBox();
+        const copyBox = await purchase.page
+          .locator('.receipt-secret-actions .copy-secret')
+          .boundingBox();
+        const openBox = await open.boundingBox();
+        expect(linkBox && actionsBox && copyBox && openBox).toBeTruthy();
+        if (linkBox && actionsBox && copyBox && openBox) {
+          expect(actionsBox.y).toBeGreaterThanOrEqual(
+            linkBox.y + linkBox.height - 1,
+          );
+          expect(Math.abs(actionsBox.x - linkBox.x)).toBeLessThanOrEqual(1);
+          expect(Math.abs(copyBox.y - openBox.y)).toBeLessThanOrEqual(1);
+          expect(Math.abs(copyBox.height - openBox.height)).toBeLessThanOrEqual(
+            1,
+          );
+          expect(openBox.x - (copyBox.x + copyBox.width)).toBeCloseTo(10, 0);
+        }
         expect(purchase.failures).toEqual([]);
       } finally {
         await purchase.page.context().close();
@@ -799,6 +826,9 @@ describe('buyer visual', () => {
         expect(
           await purchase.page.locator('[data-receipt]').innerText(),
         ).not.toContain('no longer active');
+        expect(
+          await purchase.page.getByRole('link', { name: 'Open' }).count(),
+        ).toBe(0);
         expect(purchase.failures).toEqual([]);
       } finally {
         await purchase.page.context().close();
@@ -986,6 +1016,11 @@ describe('buyer visual', () => {
             await redeem.page.locator('[data-receipt-use-link]').innerText()
           ).trim(),
         ).toContain(useLink);
+        const open = redeem.page.getByRole('link', { name: 'Open' });
+        await visible(open, 'redeem open use link');
+        expect(await open.getAttribute('href')).toBe(useLink);
+        expect(await open.getAttribute('target')).toBe('_blank');
+        expect(await open.getAttribute('rel')).toBe('noopener noreferrer');
         expect(
           await redeem.page.locator('.receipt-access .label').innerText(),
         ).toBe('USE LINK');
@@ -1062,6 +1097,9 @@ describe('buyer visual', () => {
         ).toContain('hb_redee••••••cret');
         expect(
           await redeem.page.locator('[data-receipt-use-link]').count(),
+        ).toBe(0);
+        expect(
+          await redeem.page.getByRole('link', { name: 'Open' }).count(),
         ).toBe(0);
         expect(redeem.failures).toEqual([]);
       } finally {
