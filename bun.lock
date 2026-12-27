@@ -188,7 +188,6 @@
   },
   "trustedDependencies": [
     "esbuild",
-    "lefthook",
   ],
   "overrides": {
     "@hummingbird/buyer": {

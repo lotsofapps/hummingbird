@@ -9,8 +9,7 @@
     "packages/*"
   ],
   "trustedDependencies": [
-    "esbuild",
-    "lefthook"
+    "esbuild"
   ],
   "overrides": {
     "tinypool": "^2.2.0",
