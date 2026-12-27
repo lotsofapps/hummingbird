@@ -383,7 +383,7 @@ names; none is declared here.
 ```bash
 BASE_URL=https://usage.example HUMMINGBIRD_API_TOKEN=<API token> \
 ENTITLEMENT_ID=<uuid> ACCESS_SECRET=<access-secret> \
-REQUESTS=1000 CONCURRENCY=100 node scripts/load.mjs
+REQUESTS=1000 CONCURRENCY=100 bun scripts/load.mjs
 ```
 
 The script sends unique idempotency keys and prints statuses and p50/p90/p99.
@@ -916,7 +916,7 @@ check against a test product on that endpoint:
 CREATOR_ENDPOINT=https://creator.example/api \
 HUMMINGBIRD_SERVICE_SECRET=<the connection's service secret> \
 PRODUCT_REF=<product-ref> \
-node scripts/creator-contract.mjs
+bun scripts/creator-contract.mjs
 ```
 
 The check calls availability for the product and for the `probe` sentinel and
@@ -1567,7 +1567,7 @@ checkout and use pages on the loopback interface:
 ```bash
 PORT=4100 HUMMINGBIRD_API_TOKEN=dev-api-token \
   HUMMINGBIRD_SERVICE_SECRET=dev-service-secret \
-  USAGE_BASE_URL=http://127.0.0.1:3001 node apps/fake-creator/dist/index.js   # 127.0.0.1:4100
+  USAGE_BASE_URL=http://127.0.0.1:3001 bun apps/fake-creator/dist/index.js   # 127.0.0.1:4100
 ```
 
 The use page is at `/use`; the buyer's use link puts the access secret in the
@@ -1602,7 +1602,7 @@ CREATOR_ENDPOINT_ALLOWLIST=http://127.0.0.1:4100
 PORT=3000
 ENV
 set -a; . /tmp/local.env; set +a
-node apps/creator-api/dist/index.js
+bun apps/creator-api/dist/index.js
 ```
 
 Start the API in a third terminal, or send it to the background, so the smoke
@@ -1613,7 +1613,7 @@ the check drives the ledger:
 
 ```bash
 set -a; . /tmp/local.env; set +a
-PORT=3001 node apps/usage-api/dist/index.js
+PORT=3001 bun apps/usage-api/dist/index.js
 ```
 
 Then run the smoke check. It provisions a fresh creator and its creator
@@ -1623,7 +1623,7 @@ calls:
 
 ```bash
 set -a; . /tmp/local.env; set +a
-node scripts/buyer-smoke.mjs
+bun scripts/buyer-smoke.mjs
 ```
 
 It prints one `PASS` line per step and exits non-zero on the first failure. The
@@ -1697,7 +1697,7 @@ DATABASE_URL=<Neon URL> \
 CREATOR_ENDPOINT=https://creator.example/api \
 FAKE_CHECKOUT_URL=https://<fake-creator>/checkout \
 HUMMINGBIRD_API_TOKEN=<the creator's API token> \
-BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --verify
+BASE_URL=https://<tunnel> nix develop -c bun scripts/stg-fixtures.mjs --verify
 ```
 
 The script uses only the public HTTP routes and no SQL. It reuses one project
@@ -1742,7 +1742,7 @@ project live (Go live). On an account with no capacity, set its
 
 ```bash
 DATABASE_URL=<Neon URL> \
-nix develop -c node scripts/stg-fixture-seed.mjs --creator-id <creator uuid>
+nix develop -c bun scripts/stg-fixture-seed.mjs --creator-id <creator uuid>
 ```
 
 `scripts/stg-fixture-seed.mjs` connects to `DATABASE_URL`, which is required
@@ -1769,7 +1769,7 @@ route and does not connect to the database:
 ```bash
 DATABASE_URL=<Neon URL> \
 HUMMINGBIRD_API_TOKEN=<the creator's API token> \
-BASE_URL=https://<tunnel> nix develop -c node scripts/stg-fixtures.mjs --reset
+BASE_URL=https://<tunnel> nix develop -c bun scripts/stg-fixtures.mjs --reset
 ```
 
 It lists this creator's projects and archives only projects whose name starts
@@ -1822,7 +1822,7 @@ To prove a rerun resumes and reuses the fixture project, run again with the
 same `HUMMINGBIRD_API_TOKEN`:
 
 ```bash
-BASE_URL=https://<tunnel> ... nix develop -c node scripts/stg-fixtures.mjs
+BASE_URL=https://<tunnel> ... nix develop -c bun scripts/stg-fixtures.mjs
 ```
 
 The second run updates the `stg-fixture` project and item in place and reuses
