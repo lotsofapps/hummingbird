@@ -406,6 +406,17 @@
   overflow-wrap: anywhere;
 }
 
+.receipt-secret-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.receipt-secret .copy-secret {
+  min-width: 76px;
+}
+
 .receipt-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
