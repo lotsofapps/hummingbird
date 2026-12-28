@@ -1,4 +1,19 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createHash,
+  createSign,
+  createVerify,
+  generateKeyPairSync,
+} from 'node:crypto';
+import { createServer as createHttpServer, type Server } from 'node:http';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { Ledger } from '@hummingbird/application';
 import type {
@@ -29,12 +44,162 @@ import {
 } from '@hummingbird/domain/service-plan';
 import { CommerceError } from '@hummingbird/domain/errors';
 import type { CreatorService } from '@hummingbird/providers';
-import { createPaddleServicePlanBilling } from '@hummingbird/providers';
+import { createWaffoServicePlanBilling } from '@hummingbird/providers';
 import type { ConnectionStore } from '@hummingbird/db';
 import { createServer } from './server.js';
 
 const NOW = new Date('2026-12-16T12:00:00.000Z');
-const CHECKOUT_URL = 'https://pay.paddle.test/checkout';
+const CHECKOUT_URL =
+  'https://pancake.waffo.ai/store/test-store/checkout/cs_test?test=true';
+const CHANGE_URL =
+  'https://pancake.waffo.ai/store/test-store/change/cs_change?test=true';
+const BLOCK_URL =
+  'https://pancake.waffo.ai/store/test-store/checkout/cs_block?test=true';
+
+const merchantKeys = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+});
+const webhookKeys = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+});
+
+type RecordedWaffoRequest = {
+  method: string;
+  path: string;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+};
+
+const waffoRequests: RecordedWaffoRequest[] = [];
+let waffoBaseUrl = '';
+let fakeWaffo: Server | undefined;
+
+function headerValue(
+  headers: Record<string, string | string[] | undefined>,
+  name: string,
+): string {
+  const value = headers[name];
+  return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
+}
+
+beforeAll(async () => {
+  const server = createHttpServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const rawBody = Buffer.concat(chunks).toString('utf8');
+      const path = request.url ?? '';
+      const method = request.method ?? 'GET';
+      waffoRequests.push({
+        method,
+        path,
+        headers: request.headers,
+        body: rawBody,
+      });
+      const timestamp = headerValue(request.headers, 'x-timestamp');
+      const signature = headerValue(request.headers, 'x-signature');
+      const bodyHash = createHash('sha256').update(rawBody).digest('base64');
+      const verifier = createVerify('RSA-SHA256');
+      verifier.update(`${method}\n${path}\n${timestamp}\n${bodyHash}`);
+      verifier.end();
+      let valid = false;
+      try {
+        valid = verifier.verify(merchantKeys.publicKey, signature, 'base64');
+      } catch {
+        valid = false;
+      }
+      if (
+        headerValue(request.headers, 'x-merchant-id') !== 'merchant_test' ||
+        !valid
+      ) {
+        response.writeHead(401, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            data: null,
+            errors: [{ message: 'invalid signature', layer: 'auth' }],
+          }),
+        );
+        return;
+      }
+      let body: Record<string, unknown> = {};
+      try {
+        body = JSON.parse(rawBody) as Record<string, unknown>;
+      } catch {
+        body = {};
+      }
+      response.setHeader('content-type', 'application/json');
+      if (path === '/v1/actions/checkout/create-session') {
+        const origin =
+          typeof body.originOrderId === 'string' ? body.originOrderId : null;
+        const metadata = body.metadata as Record<string, unknown> | undefined;
+        const kind =
+          metadata?.kind === 'extra_block'
+            ? 'block'
+            : origin
+              ? 'change'
+              : 'checkout';
+        const sessionId =
+          kind === 'block'
+            ? 'cs_block'
+            : kind === 'change'
+              ? 'cs_change'
+              : 'cs_test';
+        const segment = kind === 'change' ? 'change' : 'checkout';
+        response.end(
+          JSON.stringify({
+            data: {
+              sessionId,
+              checkoutUrl: `https://pancake.waffo.ai/store/test-store/${segment}/${sessionId}`,
+              expiresAt: '2026-12-16T13:00:00.000Z',
+            },
+          }),
+        );
+        return;
+      }
+      if (path === '/v1/actions/subscription-order/cancel-order') {
+        const orderId = typeof body.orderId === 'string' ? body.orderId : '';
+        response.end(
+          JSON.stringify({ data: { orderId, status: 'canceling' } }),
+        );
+        return;
+      }
+      response.writeHead(404, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          data: null,
+          errors: [{ message: 'not found', layer: 'test' }],
+        }),
+      );
+    });
+  });
+  fakeWaffo = server;
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string')
+    throw new Error('fake Waffo server has no port');
+  waffoBaseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+afterAll(async () => {
+  if (!fakeWaffo) return;
+  await new Promise<void>((resolve, reject) => {
+    fakeWaffo?.close((error) => (error ? reject(error) : resolve()));
+  });
+});
+
+function signWebhook(rawBody: string, at = NOW): string {
+  const timestamp = at.getTime();
+  const signer = createSign('RSA-SHA256');
+  signer.update(`${timestamp}.${rawBody}`);
+  signer.end();
+  return `t=${timestamp},v1=${signer.sign(webhookKeys.privateKey, 'base64')}`;
+}
 const projectA = '11111111-1111-4111-8111-111111111111';
 const projectB = '22222222-2222-4222-8222-222222222222';
 const projectC = '33333333-3333-4333-8333-333333333333';
@@ -88,8 +253,7 @@ function defaultPlan(creatorId: string): ServicePlanRecord {
     pendingTier: null,
     pendingStudioExtraBlocks: null,
     pendingEffectiveAt: null,
-    paddleSubscriptionId: null,
-    paddleCustomerId: null,
+    waffoOrderId: null,
     currentPeriodStart: null,
     currentPeriodEnd: null,
     graceEndsAt: null,
@@ -311,40 +475,25 @@ function setup(options: FixtureOptions = {}) {
     async getNotificationEmailCiphertext() {
       return null;
     },
+    async listCancellableExtraBlockOrderIds() {
+      return [];
+    },
   };
 
-  const fetchImpl = vi.fn(
-    async (
-      input: string | URL | Request,
-      init?: RequestInit,
-    ): Promise<Response> => {
-      const url = String(input);
-      if (url.includes('/subscriptions/')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ data: {} }),
-        } as Response;
-      }
-      void init;
-      return {
-        ok: true,
-        status: 201,
-        json: async () => ({ data: { checkout: { url: CHECKOUT_URL } } }),
-      } as Response;
+  waffoRequests.length = 0;
+  const billing = createWaffoServicePlanBilling({
+    merchantId: 'merchant_test',
+    privateKey: merchantKeys.privateKey,
+    webhookPublicKey: webhookKeys.publicKey,
+    storeSlug: 'test-store',
+    productIds: {
+      starter: 'prod_starter',
+      builder: 'prod_builder',
+      studio: 'prod_studio',
+      studioExtraBlock: 'prod_studio_block',
     },
-  );
-  const billing = createPaddleServicePlanBilling({
-    apiKey: 'pdl_test_key',
-    webhookSecret: 'whsec_test_secret',
-    priceIds: {
-      starter: 'pri_test_starter',
-      builder: 'pri_test_builder',
-      studio: 'pri_test_studio',
-      studioExtraBlock: 'pri_test_studio_block',
-    },
-    apiBase: 'https://paddle.test',
-    fetchImpl,
+    environment: 'test',
+    apiBase: waffoBaseUrl,
   });
   const encryption: CommerceEncryption = createAesGcmEncryption(
     '11'.repeat(32),
@@ -519,7 +668,14 @@ function setup(options: FixtureOptions = {}) {
     ticketBaseUrl: 'https://dash.example',
   });
   servers.push(server);
-  return { server, plans, projects, audits, fetchImpl, applySubscriptionEvent };
+  return {
+    server,
+    plans,
+    projects,
+    audits,
+    requests: waffoRequests,
+    applySubscriptionEvent,
+  };
 }
 
 function auth(key = 'key-1') {
@@ -585,46 +741,78 @@ describe('creator API routes', () => {
     expect(ticket.json().code).toBe('project_sandbox');
   });
 
-  it('refuses an unsigned or wrongly signed Paddle webhook and changes nothing', async () => {
+  it('refuses unsigned or wrongly signed Waffo webhooks and accepts a signed event', async () => {
     const { server, applySubscriptionEvent } = setup({
       projects: [{ id: projectA, status: 'sandbox' }],
     });
     const payload = JSON.stringify({
-      event_id: 'evt_1',
-      event_type: 'subscription.activated',
-      occurred_at: NOW.toISOString(),
+      id: 'evt_1',
+      timestamp: '2026-12-16T12:00:00.000Z',
+      eventType: 'subscription.activated',
+      eventId: 'evt_1',
+      storeId: 'store_1',
+      storeName: 'Test store',
+      mode: 'test',
       data: {
-        id: 'sub_1',
-        status: 'active',
-        customer_id: 'ctm_1',
-        custom_data: { creator_id: 'creator-1' },
-        items: [{ price_id: 'pri_test_starter', quantity: 1 }],
+        orderId: 'sub_1',
+        orderStatus: 'active',
+        orderMetadata: {
+          creator_id: 'creator-1',
+          tier: 'starter',
+          studio_extra_blocks: 0,
+        },
+        orderMerchantExternalId: 'creator-1',
+        currentPeriodStart: '2026-12-01T00:00:00.000Z',
+        currentPeriodEnd: '2027-01-01T00:00:00.000Z',
       },
     });
 
     const unsigned = await server.inject({
       method: 'POST',
-      url: '/v1/billing/paddle/webhook',
+      url: '/v1/billing/waffo/webhook',
       headers: { 'content-type': 'application/json' },
       payload,
     });
     expect(unsigned.statusCode).toBe(400);
     expect(unsigned.json().code).toBe('invalid_request');
 
-    const timestamp = Math.floor(NOW.getTime() / 1000);
     const wronglySigned = await server.inject({
       method: 'POST',
-      url: '/v1/billing/paddle/webhook',
+      url: '/v1/billing/waffo/webhook',
       headers: {
         'content-type': 'application/json',
-        'paddle-signature': `ts=${timestamp};h1=${'00'.repeat(32)}`,
+        'x-waffo-signature': `t=${NOW.getTime()},v1=AAAA`,
       },
       payload,
     });
     expect(wronglySigned.statusCode).toBe(400);
     expect(wronglySigned.json().code).toBe('invalid_request');
-
     expect(applySubscriptionEvent).not.toHaveBeenCalled();
+
+    const accepted = await server.inject({
+      method: 'POST',
+      url: '/v1/billing/waffo/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-waffo-signature': signWebhook(payload),
+      },
+      payload,
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json()).toEqual({ received: true, changed: false });
+    expect(applySubscriptionEvent).toHaveBeenCalledWith({
+      event: expect.objectContaining({
+        eventId: 'evt_1',
+        eventType: 'subscription.activated',
+        kind: 'activate',
+        scope: 'plan',
+        subscriptionId: 'sub_1',
+        creatorId: 'creator-1',
+        tier: 'starter',
+        studioExtraBlocks: 0,
+      }),
+      now: NOW,
+    });
   });
 
   it('never grants capacity from a browser return alone', async () => {
@@ -644,7 +832,7 @@ describe('creator API routes', () => {
       method: 'POST',
       url: '/v1/service-plan/checkout',
       headers: auth(),
-      payload: { tier: 'studio', studio_extra_blocks: 2 },
+      payload: { tier: 'starter' },
     });
     expect(checkout.statusCode).toBe(200);
     expect(checkout.json().checkout_url).toBe(CHECKOUT_URL);
@@ -870,12 +1058,12 @@ describe('creator API routes', () => {
   it('scopes service-plan reads, checkout and plan change to the authenticated creator', async () => {
     const periodStart = new Date(NOW.getTime() - 10 * 86_400_000);
     const periodEnd = new Date(NOW.getTime() + 20 * 86_400_000);
-    const { server, fetchImpl } = setup({
+    const { server, requests, plans } = setup({
       plans: {
         'creator-1': { tier: 'starter' },
         'creator-2': {
           tier: 'builder',
-          paddleSubscriptionId: 'sub_2',
+          waffoOrderId: 'sub_2',
           currentPeriodStart: periodStart,
           currentPeriodEnd: periodEnd,
         },
@@ -904,6 +1092,7 @@ describe('creator API routes', () => {
     expect(secondPlan.json()).toMatchObject({
       tier: 'builder',
       live_service_limit: 3,
+      waffo_order_id: 'sub_2',
     });
 
     const foreignPromote = await server.inject({
@@ -919,46 +1108,99 @@ describe('creator API routes', () => {
       headers: auth('key-2'),
       payload: {
         tier: 'studio',
-        studio_extra_blocks: 2,
+        studio_extra_blocks: 0,
         creator_id: 'creator-1',
       },
     });
     expect(foreignCheckout.statusCode).toBe(200);
-    const [url, init] = fetchImpl.mock.calls[0]!;
-    expect(String(url)).toBe('https://paddle.test/transactions');
-    const body = JSON.parse(String(init?.body));
-    expect(body.items).toEqual([
-      { price_id: 'pri_test_studio', quantity: 1 },
-      { price_id: 'pri_test_studio_block', quantity: 2 },
-    ]);
-    expect(body.custom_data).toEqual({
-      creator_id: 'creator-2',
-      subscription_id: 'sub_2',
+    expect(foreignCheckout.json()).toEqual({ checkout_url: CHECKOUT_URL });
+    const checkoutRequest = requests.at(-1);
+    expect(checkoutRequest?.path).toBe('/v1/actions/checkout/create-session');
+    const checkoutBody = JSON.parse(checkoutRequest?.body ?? '{}');
+    expect(checkoutBody).toEqual({
+      productId: 'prod_studio',
+      currency: 'USD',
+      metadata: {
+        creator_id: 'creator-2',
+        tier: 'studio',
+        studio_extra_blocks: 0,
+      },
+      orderMerchantExternalId: 'creator-2',
     });
+    expect(plans.get('creator-2')).toMatchObject({
+      pendingTier: 'studio',
+      pendingStudioExtraBlocks: 0,
+    });
+    expect(plans.get('creator-1')?.pendingTier ?? null).toBeNull();
 
     const change = await server.inject({
       method: 'POST',
       url: '/v1/service-plan/change',
       headers: auth('key-2'),
-      payload: { tier: 'studio', studio_extra_blocks: 1 },
+      payload: { tier: 'studio', creator_id: 'creator-1' },
     });
     expect(change.statusCode).toBe(200);
-    expect(change.json()).toMatchObject({ tier: 'builder' });
-    const [patchUrl, patchInit] = fetchImpl.mock.calls.at(-1)!;
-    expect(String(patchUrl)).toBe('https://paddle.test/subscriptions/sub_2');
-    expect(patchInit?.method).toBe('PATCH');
-    const patchBody = JSON.parse(String(patchInit?.body));
-    expect(patchBody.items).toEqual([
-      { price_id: 'pri_test_studio', quantity: 1 },
-      { price_id: 'pri_test_studio_block', quantity: 1 },
-    ]);
-    expect(patchBody.proration_billing_mode).toBe('prorated_immediately');
-    expect(patchBody.effective_from).toBeUndefined();
+    expect(change.json()).toEqual({ checkout_url: CHANGE_URL });
+    const changeRequest = requests.at(-1);
+    expect(changeRequest?.path).toBe('/v1/actions/checkout/create-session');
+    expect(headerValue(changeRequest?.headers ?? {}, 'x-merchant-id')).toBe(
+      'merchant_test',
+    );
+    const changeBody = JSON.parse(changeRequest?.body ?? '{}');
+    expect(changeBody).toEqual({
+      productId: 'prod_studio',
+      currency: 'USD',
+      originOrderId: 'sub_2',
+      changeTiming: 'immediate',
+      metadata: {
+        creator_id: 'creator-2',
+        tier: 'studio',
+        studio_extra_blocks: 0,
+      },
+      orderMerchantExternalId: 'creator-2',
+    });
   });
 
-  it('exposes the launch grace notice and buys a tier through Paddle checkout', async () => {
+  it('adds a Studio extra block through a separate hosted checkout', async () => {
+    const periodStart = new Date(NOW.getTime() - 10 * 86_400_000);
+    const periodEnd = new Date(NOW.getTime() + 20 * 86_400_000);
+    const { server, requests } = setup({
+      plans: {
+        'creator-1': {
+          tier: 'studio',
+          studioExtraBlocks: 1,
+          waffoOrderId: 'sub_studio',
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+        },
+      },
+    });
+    const change = await server.inject({
+      method: 'POST',
+      url: '/v1/service-plan/change',
+      headers: auth(),
+      payload: { tier: 'studio', studio_extra_blocks: 2 },
+    });
+    expect(change.statusCode).toBe(200);
+    expect(change.json()).toEqual({ checkout_url: BLOCK_URL });
+    const request = requests.at(-1);
+    const body = JSON.parse(request?.body ?? '{}');
+    expect(body).toEqual({
+      productId: 'prod_studio_block',
+      currency: 'USD',
+      metadata: {
+        creator_id: 'creator-1',
+        kind: 'extra_block',
+        tier: 'studio',
+        studio_extra_blocks: 1,
+      },
+      orderMerchantExternalId: 'creator-1',
+    });
+  });
+
+  it('exposes the launch grace notice and buys a tier through Waffo checkout', async () => {
     const launchGraceEndsAt = new Date(NOW.getTime() + 14 * 86_400_000);
-    const { server, fetchImpl, plans, audits } = setup({
+    const { server, requests, plans, audits } = setup({
       plans: {
         'creator-1': { launchGraceEndsAt },
       },
@@ -1015,19 +1257,28 @@ describe('creator API routes', () => {
       ]),
     );
 
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0]!;
-    expect(String(url)).toBe('https://paddle.test/transactions');
-    expect((init?.headers as Record<string, string>).authorization).toBe(
-      'Bearer pdl_test_key',
+    expect(requests).toHaveLength(1);
+    const request = requests[0];
+    expect(request?.method).toBe('POST');
+    expect(request?.path).toBe('/v1/actions/checkout/create-session');
+    expect(headerValue(request?.headers ?? {}, 'x-merchant-id')).toBe(
+      'merchant_test',
     );
-    const body = JSON.parse(String(init?.body));
-    expect(body.items).toEqual([{ price_id: 'pri_test_starter', quantity: 1 }]);
-    expect(body.custom_data).toEqual({ creator_id: 'creator-1' });
+    const body = JSON.parse(request?.body ?? '{}');
+    expect(body).toEqual({
+      productId: 'prod_starter',
+      currency: 'USD',
+      metadata: {
+        creator_id: 'creator-1',
+        tier: 'starter',
+        studio_extra_blocks: 0,
+      },
+      orderMerchantExternalId: 'creator-1',
+    });
   });
 
   it('refuses extra Studio blocks on other tiers', async () => {
-    const { server, fetchImpl } = setup();
+    const { server, requests } = setup();
     const checkout = await server.inject({
       method: 'POST',
       url: '/v1/service-plan/checkout',
@@ -1035,7 +1286,7 @@ describe('creator API routes', () => {
       payload: { tier: 'starter', studio_extra_blocks: 1 },
     });
     expect(checkout.statusCode).toBe(400);
-    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
   });
 
   it('exposes service-level restriction notices and refuses sales for restricted services', async () => {

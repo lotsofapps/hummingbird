@@ -1016,7 +1016,7 @@ suite('migrations against rows', () => {
     const storedPlan = await pool.query(
       `SELECT status, tier, studio_extra_blocks, pending_tier,
               pending_studio_extra_blocks, pending_effective_at,
-              paddle_subscription_id, paddle_customer_id,
+              waffo_order_id,
               current_period_start, current_period_end, grace_ends_at,
               last_event_at, last_event_id, launch_grace_ends_at,
               launch_grace_notified_at, launch_grace_closed_at
@@ -1030,8 +1030,7 @@ suite('migrations against rows', () => {
       pending_tier: null,
       pending_studio_extra_blocks: null,
       pending_effective_at: null,
-      paddle_subscription_id: null,
-      paddle_customer_id: null,
+      waffo_order_id: null,
       current_period_start: null,
       current_period_end: null,
       grace_ends_at: null,

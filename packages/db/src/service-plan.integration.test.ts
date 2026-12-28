@@ -107,8 +107,10 @@ function subscriptionEvent(
 ): ServicePlanWebhookEvent {
   return {
     eventId: 'evt-1',
+    eventType: 'subscription.activated',
+    kind: 'activate',
+    scope: 'plan',
     subscriptionId: 'sub-1',
-    customerId: 'ctm-1',
     creatorId,
     status: 'active',
     tier: 'starter',
@@ -117,6 +119,7 @@ function subscriptionEvent(
     currentPeriodStart: new Date(now.getTime() - 10 * 86_400_000),
     currentPeriodEnd: new Date(now.getTime() + 20 * 86_400_000),
     graceEndsAt: null,
+    effectiveAt: null,
     ...overrides,
   };
 }
@@ -155,22 +158,32 @@ afterAll(async () => {
 });
 
 suite('db service plan integration', () => {
-  it('stores tier and blocks on the creator account and no paid flag on projects', async () => {
+  it('stores tier and add-on blocks on the creator account and no paid flag on projects', async () => {
     const change = await planStore.applySubscriptionEvent({
       event: subscriptionEvent({
         eventId: 'evt-store-1',
         subscriptionId: 'sub-store-1',
-        customerId: 'ctm-store-1',
         tier: 'studio',
-        studioExtraBlocks: 2,
       }),
       now,
     });
     expect(change.changed).toBe(true);
+    for (const [index, orderId] of ['ord-block-1', 'ord-block-2'].entries()) {
+      const addon = await planStore.applySubscriptionEvent({
+        event: subscriptionEvent({
+          eventId: `evt-block-${index}`,
+          scope: 'extra_block',
+          subscriptionId: orderId,
+          tier: 'studio',
+          studioExtraBlocks: 1,
+        }),
+        now,
+      });
+      expect(addon.changed).toBe(true);
+    }
 
     const stored = await pool.query(
-      `SELECT status, tier, studio_extra_blocks,
-              paddle_subscription_id, paddle_customer_id
+      `SELECT status, tier, studio_extra_blocks, waffo_order_id
        FROM creator_service_plan WHERE creator_id = $1`,
       [creatorId],
     );
@@ -178,9 +191,20 @@ suite('db service plan integration', () => {
       status: 'active',
       tier: 'studio',
       studio_extra_blocks: 2,
-      paddle_subscription_id: 'sub-store-1',
-      paddle_customer_id: 'ctm-store-1',
+      waffo_order_id: 'sub-store-1',
     });
+    const planColumns = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'creator_service_plan'`,
+    );
+    expect(
+      planColumns.rows.some((row) => row.column_name === 'paddle_customer_id'),
+    ).toBe(false);
+    expect(
+      planColumns.rows.some(
+        (row) => row.column_name === 'paddle_subscription_id',
+      ),
+    ).toBe(false);
 
     const columns = await pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.columns
@@ -267,6 +291,8 @@ suite('db service plan integration', () => {
     await planStore.applySubscriptionEvent({
       event: subscriptionEvent({
         eventId: 'evt-past-due',
+        eventType: 'subscription.past_due',
+        kind: 'past_due',
         subscriptionId: 'sub-grace',
         status: 'past_due',
         tier: 'starter',
@@ -639,6 +665,145 @@ suite('db service plan integration', () => {
       [creatorId],
     );
     expect(audits.rowCount).toBe(0);
+  });
+
+  it('deduplicates webhook event pairs and ignores stale subscription events', async () => {
+    const event = subscriptionEvent({
+      eventId: 'evt-dedupe',
+      eventType: 'subscription.activated',
+      subscriptionId: 'sub-new',
+      tier: 'builder',
+    });
+    const first = await planStore.applySubscriptionEvent({ event, now });
+    expect(first.changed).toBe(true);
+    const duplicate = await planStore.applySubscriptionEvent({ event, now });
+    expect(duplicate).toEqual({
+      changed: false,
+      newlyRestricted: [],
+      newlyRestored: [],
+    });
+    const stale = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-stale-cancel',
+        eventType: 'subscription.canceled',
+        kind: 'canceled',
+        subscriptionId: 'sub-old',
+        status: 'canceled',
+        tier: 'builder',
+      }),
+      now: new Date(now.getTime() + 1000),
+    });
+    expect(stale.changed).toBe(false);
+    const snapshot = await planStore.getSnapshot(creatorId, now);
+    expect(snapshot.plan).toMatchObject({
+      status: 'active',
+      tier: 'builder',
+      waffoOrderId: 'sub-new',
+    });
+  });
+
+  it('tracks scheduled plan changes without granting access until plan_changed', async () => {
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-plan-started',
+        subscriptionId: 'sub-plan-1',
+        tier: 'builder',
+      }),
+      now,
+    });
+    const effectiveAt = new Date(now.getTime() + 20 * 86_400_000);
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-plan-scheduled',
+        eventType: 'subscription.plan_change_scheduled',
+        kind: 'plan_change_scheduled',
+        subscriptionId: 'sub-plan-2',
+        tier: 'starter',
+        effectiveAt,
+        occurredAt: new Date(now.getTime() + 1000),
+      }),
+      now: new Date(now.getTime() + 1000),
+    });
+    const scheduled = await planStore.getSnapshot(
+      creatorId,
+      new Date(now.getTime() + 1000),
+    );
+    expect(scheduled.plan).toMatchObject({
+      tier: 'builder',
+      studioExtraBlocks: 0,
+      waffoOrderId: 'sub-plan-1',
+      pendingTier: 'starter',
+      pendingStudioExtraBlocks: 0,
+      pendingEffectiveAt: effectiveAt,
+    });
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-plan-failed',
+        eventType: 'subscription.plan_change_failed',
+        kind: 'plan_change_failed',
+        subscriptionId: 'sub-plan-2',
+        tier: 'starter',
+        occurredAt: new Date(now.getTime() + 2000),
+      }),
+      now: new Date(now.getTime() + 2000),
+    });
+    const failed = await planStore.getSnapshot(
+      creatorId,
+      new Date(now.getTime() + 2000),
+    );
+    expect(failed.plan).toMatchObject({
+      status: 'active',
+      tier: 'builder',
+      waffoOrderId: 'sub-plan-1',
+      pendingTier: null,
+      pendingEffectiveAt: null,
+    });
+  });
+
+  it('preserves grace when a past-due subscription is canceled during the grace window', async () => {
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-grace-start',
+        subscriptionId: 'sub-grace-cancel',
+        tier: 'starter',
+      }),
+      now,
+    });
+    const graceEndsAt = new Date(now.getTime() + 7 * 86_400_000);
+    const failedAt = new Date(now.getTime() + 1000);
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-grace-past-due',
+        eventType: 'subscription.past_due',
+        kind: 'past_due',
+        subscriptionId: 'sub-grace-cancel',
+        status: 'past_due',
+        tier: 'starter',
+        occurredAt: failedAt,
+        graceEndsAt,
+      }),
+      now: failedAt,
+    });
+    const canceledAt = new Date(now.getTime() + 2000);
+    const canceled = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-grace-canceled',
+        eventType: 'subscription.canceled',
+        kind: 'canceled',
+        subscriptionId: 'sub-grace-cancel',
+        status: 'canceled',
+        tier: 'starter',
+        occurredAt: canceledAt,
+        graceEndsAt: null,
+      }),
+      now: canceledAt,
+    });
+    expect(canceled.changed).toBe(true);
+    const snapshot = await planStore.getSnapshot(creatorId, canceledAt);
+    expect(snapshot.plan).toMatchObject({
+      status: 'past_due',
+      graceEndsAt,
+    });
   });
 
   it('refuses concurrent promotions beyond live-service capacity', async () => {

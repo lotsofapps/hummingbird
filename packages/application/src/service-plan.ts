@@ -1,6 +1,7 @@
 import type {
   PaidServicePlanTier,
   ServicePlanChangeRequest,
+  ServicePlanChangeView,
   ServicePlanCheckoutRequest,
   ServicePlanCheckoutView,
   ServicePlanNotice,
@@ -25,7 +26,7 @@ import {
   servicePlanPriceCurrency,
   servicePlanTierLiveLimit,
   servicePlanTierPriceMinor,
-  upgradeProrationBillingMode,
+  upgradeChangeTiming,
   type ServicePlanProject,
   type ServicePlanService,
   type ServicePlanState,
@@ -41,8 +42,7 @@ export type ServicePlanRecord = {
   pendingTier: PaidServicePlanTier | null;
   pendingStudioExtraBlocks: number | null;
   pendingEffectiveAt: Date | null;
-  paddleSubscriptionId: string | null;
-  paddleCustomerId: string | null;
+  waffoOrderId: string | null;
   currentPeriodStart: Date | null;
   currentPeriodEnd: Date | null;
   graceEndsAt: Date | null;
@@ -66,10 +66,24 @@ export type ServicePlanAudit = {
   projectId?: string | null;
 };
 
+export type ServicePlanWebhookKind =
+  | 'activate'
+  | 'renew'
+  | 'recover'
+  | 'canceling'
+  | 'uncancel'
+  | 'plan_changed'
+  | 'plan_change_scheduled'
+  | 'plan_change_failed'
+  | 'canceled'
+  | 'past_due';
+
 export type ServicePlanWebhookEvent = {
   eventId: string;
+  eventType: string;
+  kind: ServicePlanWebhookKind;
+  scope: 'plan' | 'extra_block';
   subscriptionId: string;
-  customerId: string | null;
   creatorId: string | null;
   status: ServicePlanStatus;
   tier: PaidServicePlanTier;
@@ -78,6 +92,7 @@ export type ServicePlanWebhookEvent = {
   currentPeriodStart: Date | null;
   currentPeriodEnd: Date | null;
   graceEndsAt: Date | null;
+  effectiveAt: Date | null;
 };
 
 export type ServicePlanServiceChange = {
@@ -147,6 +162,7 @@ export type ServicePlanStore = {
     audit: ServicePlanAudit;
   }): Promise<{ id: string; name: string; status: 'sandbox' }>;
   getNotificationEmailCiphertext(creatorId: string): Promise<string | null>;
+  listCancellableExtraBlockOrderIds(creatorId: string): Promise<string[]>;
 };
 
 export type ServicePlanBilling = {
@@ -154,22 +170,27 @@ export type ServicePlanBilling = {
     creatorId: string;
     tier: PaidServicePlanTier;
     studioExtraBlocks: number;
-    subscriptionId: string | null;
   }): Promise<{ checkoutUrl: string }>;
   changeSubscription(input: {
+    creatorId: string;
     subscriptionId: string;
     tier: PaidServicePlanTier;
     studioExtraBlocks: number;
-    mode: 'upgrade' | 'downgrade';
-    prorationBillingMode?:
-      'prorated_immediately' | 'prorated_next_billing_period' | undefined;
-  }): Promise<void>;
+    changeTiming: 'immediate' | 'next_period';
+  }): Promise<{ checkoutUrl: string }>;
+  startExtraBlockCheckout(input: {
+    creatorId: string;
+  }): Promise<{ checkoutUrl: string }>;
+  cancelExtraBlock(input: { orderId: string }): Promise<void>;
   verifyWebhookSignature(input: {
     rawBody: string | Uint8Array;
     signature: string | undefined;
     now: Date;
   }): void;
-  parseWebhookEvent(payload: unknown, now: Date): ServicePlanWebhookEvent;
+  parseWebhookEvent(
+    payload: unknown,
+    now: Date,
+  ): ServicePlanWebhookEvent | null;
 };
 
 export type ServicePlanDependencies = {
@@ -191,8 +212,7 @@ function defaultPlan(creatorId: string, now: Date): ServicePlanRecord {
     pendingTier: null,
     pendingStudioExtraBlocks: null,
     pendingEffectiveAt: null,
-    paddleSubscriptionId: null,
-    paddleCustomerId: null,
+    waffoOrderId: null,
     currentPeriodStart: null,
     currentPeriodEnd: null,
     graceEndsAt: null,
@@ -358,7 +378,7 @@ export function createServicePlanUseCases({
             }
           : null,
       notices,
-      paddle_subscription_id: plan.paddleSubscriptionId,
+      waffo_order_id: plan.waffoOrderId,
       current_period_start: iso(plan.currentPeriodStart),
       current_period_end: iso(plan.currentPeriodEnd),
       grace_ends_at: iso(plan.graceEndsAt),
@@ -382,6 +402,186 @@ export function createServicePlanUseCases({
     return view;
   }
 
+  async function addStudioExtraBlock(input: {
+    creatorId: string;
+    plan: ServicePlanRecord;
+    selection: { tier: PaidServicePlanTier; studioExtraBlocks: number };
+    at: Date;
+  }): Promise<ServicePlanChangeView> {
+    const { creatorId, plan, selection, at } = input;
+    let started: { checkoutUrl: string };
+    try {
+      started = await billing.startExtraBlockCheckout({ creatorId });
+    } catch {
+      throw new CommerceError('unavailable', 'plan change could not start');
+    }
+    if (!started.checkoutUrl)
+      throw new CommerceError('unavailable', 'checkout did not start');
+    await store.recordAudit(creatorId, {
+      actorType: 'creator_service',
+      actorId: creatorId,
+      entityType: 'service_plan',
+      entityId: creatorId,
+      action: 'service_plan_extra_block_checkout_started',
+      before: { studio_extra_blocks: plan.studioExtraBlocks },
+      after: {
+        studio_extra_blocks: plan.studioExtraBlocks,
+        requested_studio_extra_blocks: selection.studioExtraBlocks,
+      },
+      occurredAt: at,
+    });
+    return { checkout_url: started.checkoutUrl };
+  }
+
+  async function removeStudioExtraBlock(input: {
+    creatorId: string;
+    plan: ServicePlanRecord;
+    selection: { tier: PaidServicePlanTier; studioExtraBlocks: number };
+    at: Date;
+  }): Promise<ServicePlanChangeView> {
+    const { creatorId, plan, selection, at } = input;
+    if (!plan.currentPeriodEnd)
+      throw new CommerceError(
+        'invalid_request',
+        'The current billing period is not known yet.',
+      );
+    const orderIds = await store.listCancellableExtraBlockOrderIds(creatorId);
+    const orderId = orderIds[0];
+    if (!orderId)
+      throw new CommerceError(
+        'conflict',
+        'No Studio extra block is available to remove.',
+      );
+    try {
+      await billing.cancelExtraBlock({ orderId });
+    } catch {
+      throw new CommerceError('unavailable', 'plan change could not start');
+    }
+    const pending: PendingServicePlanChange = {
+      tier: 'studio',
+      studioExtraBlocks: selection.studioExtraBlocks,
+      effectiveAt: plan.currentPeriodEnd,
+    };
+    await store.savePendingChange({
+      creatorId,
+      pending,
+      now: at,
+      audit: {
+        actorType: 'creator_service',
+        actorId: creatorId,
+        entityType: 'service_plan',
+        entityId: creatorId,
+        action: 'service_plan_extra_block_cancel_scheduled',
+        before: {
+          studio_extra_blocks: plan.studioExtraBlocks,
+          pending_tier: plan.pendingTier,
+          pending_studio_extra_blocks: plan.pendingStudioExtraBlocks,
+          pending_effective_at: iso(plan.pendingEffectiveAt),
+        },
+        after: {
+          studio_extra_blocks: plan.studioExtraBlocks,
+          pending_tier: pending.tier,
+          pending_studio_extra_blocks: pending.studioExtraBlocks,
+          pending_effective_at: iso(pending.effectiveAt),
+        },
+        occurredAt: at,
+      },
+    });
+    return { checkout_url: null };
+  }
+
+  async function startPlanTierChange(input: {
+    creatorId: string;
+    plan: ServicePlanRecord;
+    subscriptionId: string;
+    selection: { tier: PaidServicePlanTier; studioExtraBlocks: number };
+    at: Date;
+  }): Promise<ServicePlanChangeView> {
+    const { creatorId, plan, subscriptionId, selection, at } = input;
+    const currentPrice = servicePlanTierPriceMinor(
+      plan.tier,
+      plan.studioExtraBlocks,
+    );
+    const newPrice = servicePlanTierPriceMinor(
+      selection.tier,
+      selection.studioExtraBlocks,
+    );
+    if (newPrice === currentPrice)
+      throw new CommerceError('conflict', 'This is already your current plan.');
+    if (!plan.currentPeriodEnd)
+      throw new CommerceError(
+        'invalid_request',
+        'The current billing period is not known yet.',
+      );
+    const upgrade = newPrice > currentPrice;
+    const estimate = upgrade
+      ? estimatedProrationMinor({
+          currentTier: plan.tier,
+          currentStudioExtraBlocks: plan.studioExtraBlocks,
+          newTier: selection.tier,
+          newStudioExtraBlocks: selection.studioExtraBlocks,
+          periodStart: plan.currentPeriodStart,
+          periodEnd: plan.currentPeriodEnd,
+          now: at,
+        })
+      : 0;
+    const changeTiming = upgrade
+      ? upgradeChangeTiming({
+          estimatedMinor: estimate,
+          periodEnd: plan.currentPeriodEnd,
+          now: at,
+        })
+      : 'next_period';
+    if (
+      changeTiming === 'next_period' &&
+      plan.currentPeriodEnd.getTime() - at.getTime() < 60 * 60 * 1000
+    )
+      throw new CommerceError(
+        'invalid_request',
+        'The current billing period ends too soon to change plans.',
+      );
+    let started: { checkoutUrl: string };
+    try {
+      started = await billing.changeSubscription({
+        creatorId,
+        subscriptionId,
+        tier: selection.tier,
+        studioExtraBlocks: selection.studioExtraBlocks,
+        changeTiming,
+      });
+    } catch {
+      throw new CommerceError('unavailable', 'plan change could not start');
+    }
+    if (!started.checkoutUrl)
+      throw new CommerceError('unavailable', 'plan change did not start');
+    await store.recordAudit(creatorId, {
+      actorType: 'creator_service',
+      actorId: creatorId,
+      entityType: 'service_plan',
+      entityId: creatorId,
+      action: 'service_plan_change_requested',
+      before: {
+        tier: plan.tier,
+        studio_extra_blocks: plan.studioExtraBlocks,
+        pending_tier: plan.pendingTier,
+        pending_studio_extra_blocks: plan.pendingStudioExtraBlocks,
+        pending_effective_at: iso(plan.pendingEffectiveAt),
+      },
+      after: {
+        tier: plan.tier,
+        studio_extra_blocks: plan.studioExtraBlocks,
+        pending_tier: plan.pendingTier,
+        pending_studio_extra_blocks: plan.pendingStudioExtraBlocks,
+        pending_effective_at: iso(plan.pendingEffectiveAt),
+        requested_tier: selection.tier,
+        requested_studio_extra_blocks: selection.studioExtraBlocks,
+        change_timing: changeTiming,
+      },
+      occurredAt: at,
+    });
+    return { checkout_url: started.checkoutUrl };
+  }
+
   return {
     async getPlan(creatorId: string): Promise<ServicePlanView> {
       return viewPlan(creatorId, now());
@@ -392,6 +592,11 @@ export function createServicePlanUseCases({
       request: ServicePlanCheckoutRequest,
     ): Promise<ServicePlanCheckoutView> {
       const selection = planSelection(request);
+      if (selection.studioExtraBlocks > 0)
+        throw new CommerceError(
+          'invalid_request',
+          'Start with a plan, then add Studio extra blocks after it is active.',
+        );
       const at = now();
       const { plan: stored } = await store.getSnapshot(creatorId, at);
       const plan = stored ?? defaultPlan(creatorId, at);
@@ -432,7 +637,6 @@ export function createServicePlanUseCases({
           creatorId,
           tier: selection.tier,
           studioExtraBlocks: selection.studioExtraBlocks,
-          subscriptionId: plan.paddleSubscriptionId,
         });
       } catch {
         throw new CommerceError('unavailable', 'checkout could not start');
@@ -445,7 +649,7 @@ export function createServicePlanUseCases({
     async changePlan(
       creatorId: string,
       request: ServicePlanChangeRequest,
-    ): Promise<ServicePlanView> {
+    ): Promise<ServicePlanChangeView> {
       const selection = planSelection(request);
       const at = now();
       const { plan: stored } = await store.getSnapshot(creatorId, at);
@@ -455,7 +659,7 @@ export function createServicePlanUseCases({
           'service_plan_restricted',
           'The service plan is restricted.',
         );
-      if (!plan.paddleSubscriptionId)
+      if (!plan.waffoOrderId)
         throw new CommerceError(
           'invalid_request',
           'Start a subscription before changing plans.',
@@ -468,90 +672,34 @@ export function createServicePlanUseCases({
           'conflict',
           'This is already your current plan.',
         );
-      const currentPrice = servicePlanTierPriceMinor(
-        plan.tier,
-        plan.studioExtraBlocks,
-      );
-      const newPrice = servicePlanTierPriceMinor(
-        selection.tier,
-        selection.studioExtraBlocks,
-      );
-      if (newPrice === currentPrice)
+      if (selection.tier !== 'studio' && plan.studioExtraBlocks > 0)
         throw new CommerceError(
-          'conflict',
-          'This is already your current plan.',
+          'invalid_request',
+          'Remove Studio extra blocks before changing to another plan.',
         );
-      const upgrade = newPrice > currentPrice;
-      let pending: PendingServicePlanChange | null;
-      let prorationBillingMode:
-        'prorated_immediately' | 'prorated_next_billing_period' | undefined;
-      if (upgrade) {
-        const estimate = estimatedProrationMinor({
-          currentTier: plan.tier,
-          currentStudioExtraBlocks: plan.studioExtraBlocks,
-          newTier: selection.tier,
-          newStudioExtraBlocks: selection.studioExtraBlocks,
-          periodStart: plan.currentPeriodStart,
-          periodEnd: plan.currentPeriodEnd,
-          now: at,
-        });
-        prorationBillingMode = upgradeProrationBillingMode(estimate);
-        pending = null;
-      } else {
-        if (!plan.currentPeriodEnd)
+      if (plan.tier !== 'studio' && selection.studioExtraBlocks > 0)
+        throw new CommerceError(
+          'invalid_request',
+          'Choose Studio before adding Studio extra blocks.',
+        );
+      if (plan.tier === 'studio' && selection.tier === 'studio') {
+        const delta = selection.studioExtraBlocks - plan.studioExtraBlocks;
+        if (Math.abs(delta) !== 1)
           throw new CommerceError(
             'invalid_request',
-            'The current billing period is not known yet.',
+            'Change one Studio extra block at a time.',
           );
-        pending = {
-          tier: selection.tier,
-          studioExtraBlocks: selection.studioExtraBlocks,
-          effectiveAt: plan.currentPeriodEnd,
-        };
+        return delta > 0
+          ? addStudioExtraBlock({ creatorId, plan, selection, at })
+          : removeStudioExtraBlock({ creatorId, plan, selection, at });
       }
-      try {
-        await billing.changeSubscription({
-          subscriptionId: plan.paddleSubscriptionId,
-          tier: selection.tier,
-          studioExtraBlocks: selection.studioExtraBlocks,
-          mode: upgrade ? 'upgrade' : 'downgrade',
-          ...(prorationBillingMode === undefined
-            ? {}
-            : { prorationBillingMode }),
-        });
-      } catch {
-        throw new CommerceError('unavailable', 'plan change could not start');
-      }
-      await store.savePendingChange({
+      return startPlanTierChange({
         creatorId,
-        pending,
-        now: at,
-        audit: {
-          actorType: 'creator_service',
-          actorId: creatorId,
-          entityType: 'service_plan',
-          entityId: creatorId,
-          action: upgrade
-            ? 'service_plan_upgrade_accepted'
-            : 'service_plan_downgrade_scheduled',
-          before: {
-            tier: plan.tier,
-            studio_extra_blocks: plan.studioExtraBlocks,
-            pending_tier: plan.pendingTier,
-            pending_studio_extra_blocks: plan.pendingStudioExtraBlocks,
-            pending_effective_at: iso(plan.pendingEffectiveAt),
-          },
-          after: {
-            tier: plan.tier,
-            studio_extra_blocks: plan.studioExtraBlocks,
-            pending_tier: pending?.tier ?? null,
-            pending_studio_extra_blocks: pending?.studioExtraBlocks ?? null,
-            pending_effective_at: iso(pending?.effectiveAt ?? null),
-          },
-          occurredAt: at,
-        },
+        plan,
+        subscriptionId: plan.waffoOrderId,
+        selection,
+        at,
       });
-      return viewPlan(creatorId, at);
     },
 
     async handleWebhook(input: {
@@ -578,15 +726,16 @@ export function createServicePlanUseCases({
       } catch {
         throw new CommerceError('invalid_request', 'invalid webhook payload');
       }
-      let parsed: ServicePlanWebhookEvent;
+      let parsed: ServicePlanWebhookEvent | null;
       try {
         parsed = billing.parseWebhookEvent(payload, at);
       } catch {
         throw new CommerceError('invalid_request', 'invalid webhook event');
       }
+      if (!parsed) return { received: true, changed: false };
       const status = parsed.status;
       const graceEndsAt =
-        status === 'past_due'
+        parsed.kind === 'past_due'
           ? (parsed.graceEndsAt ?? graceEndAfterFailure(parsed.occurredAt))
           : status === 'active'
             ? null
@@ -683,22 +832,24 @@ export function createUnavailableServicePlanBilling(): ServicePlanBilling {
     Promise.reject(
       new CommerceError(
         'misconfigured',
-        'Platform Paddle billing is not configured.',
+        'Platform Waffo billing is not configured.',
       ),
     );
   return {
     startCheckout: unavailable,
     changeSubscription: unavailable,
+    startExtraBlockCheckout: unavailable,
+    cancelExtraBlock: unavailable,
     verifyWebhookSignature() {
       throw new CommerceError(
         'misconfigured',
-        'Platform Paddle billing is not configured.',
+        'Platform Waffo billing is not configured.',
       );
     },
     parseWebhookEvent() {
       throw new CommerceError(
         'misconfigured',
-        'Platform Paddle billing is not configured.',
+        'Platform Waffo billing is not configured.',
       );
     },
   };

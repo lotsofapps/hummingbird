@@ -195,6 +195,7 @@ export {
 export type {
   PaidServicePlanTier,
   ServicePlanChangeRequest,
+  ServicePlanChangeView,
   ServicePlanCheckoutRequest,
   ServicePlanCheckoutView,
   ServicePlanNotice,

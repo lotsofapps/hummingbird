@@ -49,11 +49,13 @@ export {
 } from './email.js';
 
 export {
-  createPaddleServicePlanBilling,
-  parsePaddleServicePlanWebhook,
-  verifyPaddleSignature,
-  type PaddleServicePlanBillingOptions,
-  type PaddleServicePlanPriceIds,
-  type PaddleServicePlanTier,
-  type PaddleServicePlanWebhookEvent,
-} from './paddle.js';
+  createWaffoServicePlanBilling,
+  parseWaffoServicePlanWebhook,
+  verifyWaffoSignature,
+  type WaffoServicePlanBillingOptions,
+  type WaffoServicePlanEnvironment,
+  type WaffoServicePlanProductIds,
+  type WaffoServicePlanTier,
+  type WaffoServicePlanWebhookEvent,
+  type WaffoServicePlanWebhookKind,
+} from './waffo.js';

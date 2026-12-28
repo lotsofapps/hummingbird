@@ -33,8 +33,7 @@ function defaultPlan(now: Date): ServicePlanRecord {
     pendingTier: null,
     pendingStudioExtraBlocks: null,
     pendingEffectiveAt: null,
-    paddleSubscriptionId: null,
-    paddleCustomerId: null,
+    waffoOrderId: null,
     currentPeriodStart: null,
     currentPeriodEnd: null,
     graceEndsAt: null,
@@ -62,6 +61,11 @@ class MemoryServicePlanStore implements ServicePlanStore {
   projects: ServicePlanProject[];
   services: ServicePlanService[];
   audits: ServicePlanAudit[] = [];
+  seen = new Set<string>();
+  addons = new Map<
+    string,
+    { status: 'active' | 'past_due' | 'canceling' | 'canceled' }
+  >();
 
   constructor(now: Date) {
     this.plan = defaultPlan(now);
@@ -121,16 +125,67 @@ class MemoryServicePlanStore implements ServicePlanStore {
     now: Date;
   }) {
     const { event, now } = input;
-    if (event.eventId === this.plan.lastEventId)
+    const dedupeKey = `${event.eventType}:${event.eventId}`;
+    if (this.seen.has(dedupeKey))
       return {
         changed: false,
         creatorId,
         newlyRestricted: [],
         newlyRestored: [],
       };
+    this.seen.add(dedupeKey);
+    if (event.scope === 'extra_block') {
+      const before = restrictedServiceIds(
+        stateOf(this.plan, now),
+        this.projects,
+        this.services,
+        now,
+      );
+      const status =
+        event.kind === 'past_due'
+          ? 'past_due'
+          : event.kind === 'canceled'
+            ? 'canceled'
+            : event.kind === 'canceling'
+              ? 'canceling'
+              : 'active';
+      this.addons.set(event.subscriptionId, { status });
+      const addonCount = [...this.addons.values()].filter(
+        (addon) => addon.status !== 'canceled',
+      ).length;
+      const blocks = this.plan.tier === 'studio' ? addonCount : 0;
+      const clearsPending =
+        this.plan.pendingTier === this.plan.tier &&
+        this.plan.pendingStudioExtraBlocks === blocks;
+      this.plan = {
+        ...this.plan,
+        studioExtraBlocks: blocks,
+        pendingTier: clearsPending ? null : this.plan.pendingTier,
+        pendingStudioExtraBlocks: clearsPending
+          ? null
+          : this.plan.pendingStudioExtraBlocks,
+        pendingEffectiveAt: clearsPending ? null : this.plan.pendingEffectiveAt,
+        lastEventAt: event.occurredAt,
+        lastEventId: event.eventId,
+        updatedAt: now,
+      };
+      const after = restrictedServiceIds(
+        stateOf(this.plan, now),
+        this.projects,
+        this.services,
+        now,
+      );
+      return this.diff(before, after);
+    }
+    const orderMismatch =
+      this.plan.waffoOrderId !== null &&
+      this.plan.waffoOrderId !== event.subscriptionId;
     if (
-      this.plan.lastEventAt &&
-      event.occurredAt.getTime() < this.plan.lastEventAt.getTime()
+      orderMismatch &&
+      event.kind !== 'activate' &&
+      event.kind !== 'plan_changed' &&
+      event.kind !== 'plan_change_scheduled' &&
+      event.kind !== 'plan_change_failed'
     )
       return {
         changed: false,
@@ -144,26 +199,94 @@ class MemoryServicePlanStore implements ServicePlanStore {
       this.services,
       now,
     );
-    const pendingMatches =
-      event.status === 'canceled' ||
-      (event.status === 'active' && this.plan.pendingEffectiveAt === null) ||
-      (this.plan.pendingTier === event.tier &&
-        this.plan.pendingStudioExtraBlocks === event.studioExtraBlocks);
+    const addonCount = [...this.addons.values()].filter(
+      (addon) => addon.status !== 'canceled',
+    ).length;
+    const blocksFor = (tier: ServicePlanRecord['tier']) =>
+      tier === 'studio' ? addonCount : 0;
+    let status = event.status;
+    let graceEndsAt = event.graceEndsAt;
+    let orderId = this.plan.waffoOrderId;
+    let tier: ServicePlanRecord['tier'] = event.tier;
+    let blocks = blocksFor(event.tier);
+    let periodStart = event.currentPeriodStart;
+    let periodEnd = event.currentPeriodEnd;
+    let pendingTier = this.plan.pendingTier;
+    let pendingBlocks = this.plan.pendingStudioExtraBlocks;
+    let pendingAt = this.plan.pendingEffectiveAt;
+    if (event.kind === 'plan_change_scheduled') {
+      pendingTier = event.tier;
+      pendingBlocks = event.studioExtraBlocks;
+      pendingAt = event.effectiveAt;
+      tier = this.plan.tier;
+      blocks = this.plan.studioExtraBlocks;
+      status = this.plan.status;
+      graceEndsAt = this.plan.graceEndsAt;
+      orderId = this.plan.waffoOrderId;
+      periodStart = this.plan.currentPeriodStart;
+      periodEnd = this.plan.currentPeriodEnd;
+    } else if (event.kind === 'plan_change_failed') {
+      pendingTier = null;
+      pendingBlocks = null;
+      pendingAt = null;
+      tier = this.plan.tier;
+      blocks = this.plan.studioExtraBlocks;
+      status = this.plan.status;
+      graceEndsAt = this.plan.graceEndsAt;
+      orderId = this.plan.waffoOrderId;
+      periodStart = this.plan.currentPeriodStart;
+      periodEnd = this.plan.currentPeriodEnd;
+    } else if (event.kind === 'canceled') {
+      if (
+        this.plan.status === 'past_due' &&
+        this.plan.graceEndsAt &&
+        this.plan.graceEndsAt.getTime() > event.occurredAt.getTime()
+      ) {
+        status = 'past_due';
+        graceEndsAt = this.plan.graceEndsAt;
+      }
+      pendingTier = null;
+      pendingBlocks = null;
+      pendingAt = null;
+      periodStart = event.currentPeriodStart ?? this.plan.currentPeriodStart;
+      periodEnd = event.currentPeriodEnd ?? this.plan.currentPeriodEnd;
+    } else if (event.kind === 'past_due') {
+      graceEndsAt = event.graceEndsAt;
+      periodStart = event.currentPeriodStart ?? this.plan.currentPeriodStart;
+      periodEnd = event.currentPeriodEnd ?? this.plan.currentPeriodEnd;
+    } else if (event.kind === 'activate' || event.kind === 'plan_changed') {
+      orderId = event.subscriptionId;
+      pendingTier = null;
+      pendingBlocks = null;
+      pendingAt = null;
+      periodStart = event.currentPeriodStart ?? this.plan.currentPeriodStart;
+      periodEnd = event.currentPeriodEnd ?? this.plan.currentPeriodEnd;
+    } else {
+      orderId = this.plan.waffoOrderId ?? event.subscriptionId;
+      periodStart = event.currentPeriodStart ?? this.plan.currentPeriodStart;
+      periodEnd = event.currentPeriodEnd ?? this.plan.currentPeriodEnd;
+      const clearsPending =
+        this.plan.pendingEffectiveAt === null ||
+        (this.plan.pendingTier === event.tier &&
+          this.plan.pendingStudioExtraBlocks === event.studioExtraBlocks);
+      if (clearsPending) {
+        pendingTier = null;
+        pendingBlocks = null;
+        pendingAt = null;
+      }
+    }
     this.plan = {
       ...this.plan,
-      status: event.status,
-      tier: event.tier,
-      studioExtraBlocks: event.studioExtraBlocks,
-      pendingTier: pendingMatches ? null : this.plan.pendingTier,
-      pendingStudioExtraBlocks: pendingMatches
-        ? null
-        : this.plan.pendingStudioExtraBlocks,
-      pendingEffectiveAt: pendingMatches ? null : this.plan.pendingEffectiveAt,
-      paddleSubscriptionId: event.subscriptionId,
-      paddleCustomerId: event.customerId,
-      currentPeriodStart: event.currentPeriodStart,
-      currentPeriodEnd: event.currentPeriodEnd,
-      graceEndsAt: event.graceEndsAt,
+      status,
+      tier,
+      studioExtraBlocks: blocks,
+      pendingTier,
+      pendingStudioExtraBlocks: pendingBlocks,
+      pendingEffectiveAt: pendingAt,
+      waffoOrderId: orderId,
+      currentPeriodStart: periodStart,
+      currentPeriodEnd: periodEnd,
+      graceEndsAt,
       lastEventAt: event.occurredAt,
       lastEventId: event.eventId,
       updatedAt: now,
@@ -174,6 +297,10 @@ class MemoryServicePlanStore implements ServicePlanStore {
       this.services,
       now,
     );
+    return this.diff(before, after);
+  }
+
+  diff(before: Set<string>, after: Set<string>) {
     const ordered = orderedLiveServices(this.projects, this.services);
     const change = (id: string) => {
       const service = ordered.find((entry) => entry.id === id)!;
@@ -192,6 +319,14 @@ class MemoryServicePlanStore implements ServicePlanStore {
       .filter((entry) => before.has(entry.id) && !after.has(entry.id))
       .map((entry) => change(entry.id));
     return { changed: true, creatorId, newlyRestricted, newlyRestored };
+  }
+
+  async listCancellableExtraBlockOrderIds() {
+    return [...this.addons.entries()]
+      .filter(
+        ([, addon]) => addon.status === 'active' || addon.status === 'past_due',
+      )
+      .map(([orderId]) => orderId);
   }
 
   async sweep() {
@@ -316,47 +451,64 @@ function service(
   return { id, projectId, name: `Service ${id}`, createdAt };
 }
 
-function billing(secret = 'whsec_test') {
+function billing() {
   const startCheckout = vi.fn(async () => ({
     checkoutUrl: 'https://pay.example/checkout',
   }));
-  const changeSubscription = vi.fn(async () => undefined);
-  const parseWebhookEvent = vi.fn((payload: unknown) => {
-    const value = payload as {
-      eventId: string;
-      subscriptionId: string;
-      customerId?: string | null;
-      creatorId?: string | null;
-      status: ServicePlanWebhookEvent['status'];
-      tier: ServicePlanWebhookEvent['tier'];
-      studioExtraBlocks?: number;
-      occurredAt?: string;
-      currentPeriodStart?: string | null;
-      currentPeriodEnd?: string | null;
-      graceEndsAt?: string | null;
-    };
-    return {
-      eventId: value.eventId,
-      subscriptionId: value.subscriptionId,
-      customerId: value.customerId ?? null,
-      creatorId: value.creatorId ?? creatorId,
-      status: value.status,
-      tier: value.tier,
-      studioExtraBlocks: value.studioExtraBlocks ?? 0,
-      occurredAt: new Date(value.occurredAt ?? '2026-12-01T10:00:00Z'),
-      currentPeriodStart: value.currentPeriodStart
-        ? new Date(value.currentPeriodStart)
-        : null,
-      currentPeriodEnd: value.currentPeriodEnd
-        ? new Date(value.currentPeriodEnd)
-        : null,
-      graceEndsAt: value.graceEndsAt ? new Date(value.graceEndsAt) : null,
-    };
-  });
+  const changeSubscription = vi.fn(async () => ({
+    checkoutUrl: 'https://pay.example/change',
+  }));
+  const startExtraBlockCheckout = vi.fn(async () => ({
+    checkoutUrl: 'https://pay.example/block',
+  }));
+  const cancelExtraBlock = vi.fn(async () => undefined);
+  const parseWebhookEvent = vi.fn(
+    (payload: unknown): ServicePlanWebhookEvent | null => {
+      const value = payload as {
+        eventId: string;
+        eventType?: string;
+        kind?: ServicePlanWebhookEvent['kind'];
+        scope?: ServicePlanWebhookEvent['scope'];
+        subscriptionId: string;
+        creatorId?: string | null;
+        status?: ServicePlanWebhookEvent['status'];
+        tier: ServicePlanWebhookEvent['tier'];
+        studioExtraBlocks?: number;
+        occurredAt?: string;
+        currentPeriodStart?: string | null;
+        currentPeriodEnd?: string | null;
+        graceEndsAt?: string | null;
+        effectiveAt?: string | null;
+      };
+      const kind = value.kind ?? 'activate';
+      return {
+        eventId: value.eventId,
+        eventType: value.eventType ?? `subscription.${kind}`,
+        kind,
+        scope: value.scope ?? 'plan',
+        subscriptionId: value.subscriptionId,
+        creatorId: value.creatorId ?? creatorId,
+        status: value.status ?? 'active',
+        tier: value.tier,
+        studioExtraBlocks: value.studioExtraBlocks ?? 0,
+        occurredAt: new Date(value.occurredAt ?? '2026-12-01T10:00:00Z'),
+        currentPeriodStart: value.currentPeriodStart
+          ? new Date(value.currentPeriodStart)
+          : null,
+        currentPeriodEnd: value.currentPeriodEnd
+          ? new Date(value.currentPeriodEnd)
+          : null,
+        graceEndsAt: value.graceEndsAt ? new Date(value.graceEndsAt) : null,
+        effectiveAt: value.effectiveAt ? new Date(value.effectiveAt) : null,
+      };
+    },
+  );
   const verifyWebhookSignature = vi.fn(() => undefined);
   const billing: ServicePlanBilling = {
     startCheckout,
     changeSubscription,
+    startExtraBlockCheckout,
+    cancelExtraBlock,
     verifyWebhookSignature,
     parseWebhookEvent,
   };
@@ -364,9 +516,10 @@ function billing(secret = 'whsec_test') {
     billing,
     startCheckout,
     changeSubscription,
+    startExtraBlockCheckout,
+    cancelExtraBlock,
     parseWebhookEvent,
     verifyWebhookSignature,
-    secret,
   };
 }
 
@@ -383,46 +536,70 @@ function useCases(
   });
 }
 
+type WebhookPayloadInput = Partial<
+  Omit<
+    ServicePlanWebhookEvent,
+    | 'occurredAt'
+    | 'currentPeriodStart'
+    | 'currentPeriodEnd'
+    | 'graceEndsAt'
+    | 'effectiveAt'
+  >
+> & {
+  occurredAt?: string | Date;
+  currentPeriodStart?: string | Date | null;
+  currentPeriodEnd?: string | Date | null;
+  graceEndsAt?: string | Date | null;
+  effectiveAt?: string | Date | null;
+};
+
 function webhookPayload(
-  overrides: Partial<ServicePlanWebhookEvent> = {},
+  overrides: WebhookPayloadInput = {},
 ): ServicePlanWebhookEvent {
+  const toDate = (value: string | Date | null | undefined): Date | null =>
+    value === null || value === undefined ? null : new Date(value);
   return {
     eventId: 'evt-1',
+    eventType: 'subscription.activated',
+    kind: 'activate',
+    scope: 'plan',
     subscriptionId: 'sub-1',
-    customerId: 'ctm-1',
     creatorId,
     status: 'active',
     tier: 'builder',
     studioExtraBlocks: 0,
-    occurredAt: new Date('2026-12-01T10:00:00Z'),
-    currentPeriodStart: new Date('2026-12-01T00:00:00Z'),
-    currentPeriodEnd: new Date('2027-01-01T00:00:00Z'),
-    graceEndsAt: null,
     ...overrides,
+    occurredAt: new Date(overrides.occurredAt ?? '2026-12-01T10:00:00Z'),
+    currentPeriodStart:
+      overrides.currentPeriodStart === undefined
+        ? new Date('2026-12-01T00:00:00Z')
+        : toDate(overrides.currentPeriodStart),
+    currentPeriodEnd:
+      overrides.currentPeriodEnd === undefined
+        ? new Date('2027-01-01T00:00:00Z')
+        : toDate(overrides.currentPeriodEnd),
+    graceEndsAt: toDate(overrides.graceEndsAt),
+    effectiveAt: toDate(overrides.effectiveAt),
   };
 }
 
 describe('service plan use cases', () => {
-  it('starts checkout with the chosen tier and Studio extra blocks', async () => {
+  it('starts checkout for a paid plan and records the pending choice', async () => {
     const now = new Date('2026-12-01T00:00:00Z');
     const memory = new MemoryServicePlanStore(now);
     const mocked = billing();
     const plan = useCases(memory, () => now, mocked);
     await expect(
-      plan.startCheckout(creatorId, {
-        tier: 'studio',
-        studio_extra_blocks: 2,
-      }),
+      plan.startCheckout(creatorId, { tier: 'studio' }),
     ).resolves.toEqual({ checkout_url: 'https://pay.example/checkout' });
     expect(mocked.startCheckout).toHaveBeenCalledWith({
       creatorId,
       tier: 'studio',
-      studioExtraBlocks: 2,
-      subscriptionId: null,
+      studioExtraBlocks: 0,
     });
     expect(memory.plan).toMatchObject({
       pendingTier: 'studio',
-      pendingStudioExtraBlocks: 2,
+      pendingStudioExtraBlocks: 0,
       pendingEffectiveAt: null,
     });
     expect(memory.audits).toEqual([
@@ -434,6 +611,24 @@ describe('service plan use cases', () => {
         action: 'service_plan_checkout_started',
       }),
     ]);
+  });
+
+  it('refuses Studio extra blocks at initial checkout', async () => {
+    const now = new Date('2026-12-01T00:00:00Z');
+    const memory = new MemoryServicePlanStore(now);
+    const mocked = billing();
+    const plan = useCases(memory, () => now, mocked);
+    await expect(
+      plan.startCheckout(creatorId, {
+        tier: 'studio',
+        studio_extra_blocks: 2,
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message:
+        'Start with a plan, then add Studio extra blocks after it is active.',
+    });
+    expect(mocked.startCheckout).not.toHaveBeenCalled();
   });
 
   it('refuses checkout while the plan is restricted', async () => {
@@ -467,7 +662,7 @@ describe('service plan use cases', () => {
     expect(memory.plan).toMatchObject({
       tier: 'starter',
       studioExtraBlocks: 0,
-      paddleSubscriptionId: 'sub-1',
+      waffoOrderId: 'sub-1',
     });
     const view = await plan.getPlan(creatorId);
     expect(view).toMatchObject({
@@ -477,6 +672,7 @@ describe('service plan use cases', () => {
       available_live_services: 0,
       restricted_service_count: 1,
       sandbox_limit: 2,
+      waffo_order_id: 'sub-1',
     });
     expect(view.restricted_services).toEqual([
       {
@@ -491,10 +687,11 @@ describe('service plan use cases', () => {
     );
   });
 
-  it('treats duplicate and older Paddle webhooks as idempotent no-ops', async () => {
+  it('treats duplicate and stale Waffo webhooks as idempotent no-ops', async () => {
     const now = new Date('2026-12-01T10:00:00Z');
     const memory = new MemoryServicePlanStore(now);
-    const plan = useCases(memory, () => now);
+    const mocked = billing();
+    const plan = useCases(memory, () => now, mocked);
     await plan.handleWebhook({
       rawBody: JSON.stringify(webhookPayload({ eventId: 'evt-2' })),
       signature: 'sig',
@@ -510,11 +707,23 @@ describe('service plan use cases', () => {
       plan.handleWebhook({
         rawBody: JSON.stringify(
           webhookPayload({
-            eventId: 'evt-1',
-            occurredAt: new Date('2026-12-01T09:00:00Z'),
+            eventId: 'evt-old-order',
+            eventType: 'subscription.canceled',
+            kind: 'canceled',
+            subscriptionId: 'sub-old',
+            status: 'canceled',
             tier: 'starter',
           }),
         ),
+        signature: 'sig',
+      }),
+    ).resolves.toEqual({ received: true, changed: false });
+    mocked.parseWebhookEvent.mockReturnValueOnce(null);
+    await expect(
+      plan.handleWebhook({
+        rawBody: JSON.stringify({
+          eventType: 'subscription.payment_succeeded',
+        }),
         signature: 'sig',
       }),
     ).resolves.toEqual({ received: true, changed: false });
@@ -535,41 +744,70 @@ describe('service plan use cases', () => {
     ).rejects.toMatchObject({ code: 'invalid_request' });
   });
 
-  it('upgrades immediately with a prorated charge estimate and clears pending change', async () => {
+  it('builds a 7-day grace window when a payment fails', async () => {
+    const now = new Date('2026-12-10T12:00:00Z');
+    const memory = new MemoryServicePlanStore(now);
+    const plan = useCases(memory, () => now);
+    await plan.handleWebhook({
+      rawBody: JSON.stringify(
+        webhookPayload({
+          eventId: 'evt-past-due',
+          eventType: 'subscription.past_due',
+          kind: 'past_due',
+          status: 'past_due',
+          occurredAt: '2026-12-10T12:00:00Z',
+        }),
+      ),
+      signature: 'sig',
+    });
+    expect(memory.plan).toMatchObject({
+      status: 'past_due',
+      graceEndsAt: new Date('2026-12-17T12:00:00Z'),
+    });
+  });
+
+  it('starts a hosted immediate upgrade and keeps the current plan until the webhook', async () => {
     const now = new Date('2026-12-16T00:00:00Z');
     const memory = new MemoryServicePlanStore(now);
     memory.plan = {
       ...memory.plan,
       tier: 'starter',
-      paddleSubscriptionId: 'sub-1',
+      waffoOrderId: 'sub-1',
       currentPeriodStart: new Date('2026-12-01T00:00:00Z'),
       currentPeriodEnd: new Date('2026-12-31T00:00:00Z'),
-      pendingTier: 'studio',
-      pendingStudioExtraBlocks: 0,
-      pendingEffectiveAt: new Date('2026-12-31T00:00:00Z'),
     };
     const mocked = billing();
     const plan = useCases(memory, () => now, mocked);
-    const view = await plan.changePlan(creatorId, { tier: 'builder' });
+    const result = await plan.changePlan(creatorId, { tier: 'builder' });
+    expect(result).toEqual({ checkout_url: 'https://pay.example/change' });
     expect(mocked.changeSubscription).toHaveBeenCalledWith({
+      creatorId,
       subscriptionId: 'sub-1',
       tier: 'builder',
       studioExtraBlocks: 0,
-      mode: 'upgrade',
-      prorationBillingMode: 'prorated_immediately',
+      changeTiming: 'immediate',
     });
+    expect(memory.audits.at(-1)).toMatchObject({
+      action: 'service_plan_change_requested',
+      after: expect.objectContaining({
+        requested_tier: 'builder',
+        requested_studio_extra_blocks: 0,
+        change_timing: 'immediate',
+      }),
+    });
+    const view = await plan.getPlan(creatorId);
     expect(view.tier).toBe('starter');
     expect(view.pending_change).toBeNull();
     expect(memory.plan.pendingTier).toBeNull();
   });
 
-  it('schedules a downgrade for the period end and keeps current capacity until the webhook', async () => {
+  it('starts a hosted downgrade and records pending only when Waffo schedules it', async () => {
     const now = new Date('2026-12-16T00:00:00Z');
     const memory = new MemoryServicePlanStore(now);
     memory.plan = {
       ...memory.plan,
       tier: 'builder',
-      paddleSubscriptionId: 'sub-1',
+      waffoOrderId: 'sub-1',
       currentPeriodStart: new Date('2026-12-01T00:00:00Z'),
       currentPeriodEnd: new Date('2026-12-31T00:00:00Z'),
     };
@@ -577,29 +815,110 @@ describe('service plan use cases', () => {
     memory.services = [service('s1', 'p1')];
     const mocked = billing();
     const plan = useCases(memory, () => now, mocked);
-    const view = await plan.changePlan(creatorId, { tier: 'starter' });
+    await expect(
+      plan.changePlan(creatorId, { tier: 'starter' }),
+    ).resolves.toEqual({ checkout_url: 'https://pay.example/change' });
     expect(mocked.changeSubscription).toHaveBeenCalledWith({
+      creatorId,
       subscriptionId: 'sub-1',
       tier: 'starter',
       studioExtraBlocks: 0,
-      mode: 'downgrade',
+      changeTiming: 'next_period',
     });
+    const view = await plan.getPlan(creatorId);
     expect(view.tier).toBe('builder');
     expect(view.live_service_limit).toBe(3);
-    expect(view.pending_change).toEqual({
+    expect(view.pending_change).toBeNull();
+
+    await plan.handleWebhook({
+      rawBody: JSON.stringify(
+        webhookPayload({
+          eventId: 'scheduled-1',
+          eventType: 'subscription.plan_change_scheduled',
+          kind: 'plan_change_scheduled',
+          subscriptionId: 'sub-2',
+          tier: 'starter',
+          studioExtraBlocks: 0,
+          effectiveAt: '2026-12-31T00:00:00.000Z',
+          occurredAt: '2026-12-16T00:00:00.000Z',
+        }),
+      ),
+      signature: 'sig',
+    });
+    const scheduled = await plan.getPlan(creatorId);
+    expect(scheduled.tier).toBe('builder');
+    expect(scheduled.waffo_order_id).toBe('sub-1');
+    expect(scheduled.pending_change).toEqual({
       tier: 'starter',
       studio_extra_blocks: 0,
       effective_at: '2026-12-31T00:00:00.000Z',
     });
+
+    await plan.handleWebhook({
+      rawBody: JSON.stringify(
+        webhookPayload({
+          eventId: 'failed-1',
+          eventType: 'subscription.plan_change_failed',
+          kind: 'plan_change_failed',
+          subscriptionId: 'sub-2',
+          tier: 'starter',
+          studioExtraBlocks: 0,
+          occurredAt: '2026-12-16T00:05:00.000Z',
+        }),
+      ),
+      signature: 'sig',
+    });
+    const failed = await plan.getPlan(creatorId);
+    expect(failed.tier).toBe('builder');
+    expect(failed.waffo_order_id).toBe('sub-1');
+    expect(failed.pending_change).toBeNull();
+
+    await plan.handleWebhook({
+      rawBody: JSON.stringify(
+        webhookPayload({
+          eventId: 'scheduled-2',
+          eventType: 'subscription.plan_change_scheduled',
+          kind: 'plan_change_scheduled',
+          subscriptionId: 'sub-3',
+          tier: 'starter',
+          studioExtraBlocks: 0,
+          effectiveAt: '2026-12-31T00:00:00.000Z',
+          occurredAt: '2026-12-16T00:10:00.000Z',
+        }),
+      ),
+      signature: 'sig',
+    });
+    await plan.handleWebhook({
+      rawBody: JSON.stringify(
+        webhookPayload({
+          eventId: 'changed-1',
+          eventType: 'subscription.plan_changed',
+          kind: 'plan_changed',
+          subscriptionId: 'sub-3',
+          tier: 'starter',
+          studioExtraBlocks: 0,
+          occurredAt: '2026-12-31T00:00:00.000Z',
+          currentPeriodStart: '2026-12-31T00:00:00.000Z',
+          currentPeriodEnd: '2027-01-31T00:00:00.000Z',
+        }),
+      ),
+      signature: 'sig',
+    });
+    const changed = await plan.getPlan(creatorId);
+    expect(changed).toMatchObject({
+      tier: 'starter',
+      waffo_order_id: 'sub-3',
+      pending_change: null,
+    });
   });
 
-  it('uses next-period billing when the upgrade proration is under the minimum', async () => {
-    const now = new Date('2026-12-30T23:59:00Z');
+  it('uses next-period timing when the upgrade charge is under the minimum', async () => {
+    const now = new Date('2026-12-30T22:00:00Z');
     const memory = new MemoryServicePlanStore(now);
     memory.plan = {
       ...memory.plan,
       tier: 'starter',
-      paddleSubscriptionId: 'sub-1',
+      waffoOrderId: 'sub-1',
       currentPeriodStart: new Date('2026-12-01T00:00:00Z'),
       currentPeriodEnd: new Date('2026-12-31T00:00:00Z'),
     };
@@ -608,10 +927,30 @@ describe('service plan use cases', () => {
     await plan.changePlan(creatorId, { tier: 'builder' });
     expect(mocked.changeSubscription).toHaveBeenCalledWith(
       expect.objectContaining({
-        mode: 'upgrade',
-        prorationBillingMode: 'prorated_next_billing_period',
+        changeTiming: 'next_period',
       }),
     );
+  });
+
+  it('refuses a next-period change in the last hour of the period', async () => {
+    const now = new Date('2026-12-30T23:30:00Z');
+    const memory = new MemoryServicePlanStore(now);
+    memory.plan = {
+      ...memory.plan,
+      tier: 'builder',
+      waffoOrderId: 'sub-1',
+      currentPeriodStart: new Date('2026-12-01T00:00:00Z'),
+      currentPeriodEnd: new Date('2026-12-31T00:00:00Z'),
+    };
+    const mocked = billing();
+    const plan = useCases(memory, () => now, mocked);
+    await expect(
+      plan.changePlan(creatorId, { tier: 'starter' }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'The current billing period ends too soon to change plans.',
+    });
+    expect(mocked.changeSubscription).not.toHaveBeenCalled();
   });
 
   it('refuses a no-op plan change and changes without a subscription', async () => {
@@ -625,11 +964,133 @@ describe('service plan use cases', () => {
     memory.plan = {
       ...memory.plan,
       tier: 'starter',
-      paddleSubscriptionId: 'sub-1',
+      waffoOrderId: 'sub-1',
     };
     await expect(
       plan.changePlan(creatorId, { tier: 'starter' }),
     ).rejects.toMatchObject({ code: 'conflict' });
+    expect(mocked.changeSubscription).not.toHaveBeenCalled();
+  });
+
+  it('adds one Studio extra block through a hosted checkout', async () => {
+    const now = new Date('2026-12-16T00:00:00Z');
+    const memory = new MemoryServicePlanStore(now);
+    memory.plan = {
+      ...memory.plan,
+      tier: 'studio',
+      studioExtraBlocks: 1,
+      waffoOrderId: 'sub-1',
+      currentPeriodStart: new Date('2026-12-01T00:00:00Z'),
+      currentPeriodEnd: new Date('2026-12-31T00:00:00Z'),
+    };
+    const mocked = billing();
+    const plan = useCases(memory, () => now, mocked);
+    await expect(
+      plan.changePlan(creatorId, { tier: 'studio', studio_extra_blocks: 2 }),
+    ).resolves.toEqual({ checkout_url: 'https://pay.example/block' });
+    expect(mocked.startExtraBlockCheckout).toHaveBeenCalledWith({ creatorId });
+    expect(mocked.changeSubscription).not.toHaveBeenCalled();
+    expect(memory.plan.studioExtraBlocks).toBe(1);
+    expect(memory.audits.at(-1)).toMatchObject({
+      action: 'service_plan_extra_block_checkout_started',
+      after: {
+        studio_extra_blocks: 1,
+        requested_studio_extra_blocks: 2,
+      },
+    });
+  });
+
+  it('removes one Studio extra block at period end and applies the canceling webhook', async () => {
+    const now = new Date('2026-12-16T00:00:00Z');
+    const memory = new MemoryServicePlanStore(now);
+    memory.plan = {
+      ...memory.plan,
+      tier: 'studio',
+      studioExtraBlocks: 2,
+      waffoOrderId: 'sub-1',
+      currentPeriodStart: new Date('2026-12-01T00:00:00Z'),
+      currentPeriodEnd: new Date('2026-12-31T00:00:00Z'),
+    };
+    memory.addons.set('ord-a', { status: 'active' });
+    memory.addons.set('ord-b', { status: 'active' });
+    const mocked = billing();
+    const plan = useCases(memory, () => now, mocked);
+    await expect(
+      plan.changePlan(creatorId, { tier: 'studio', studio_extra_blocks: 1 }),
+    ).resolves.toEqual({ checkout_url: null });
+    expect(mocked.cancelExtraBlock).toHaveBeenCalledWith({ orderId: 'ord-a' });
+    const pending = await plan.getPlan(creatorId);
+    expect(pending.studio_extra_blocks).toBe(2);
+    expect(pending.pending_change).toEqual({
+      tier: 'studio',
+      studio_extra_blocks: 1,
+      effective_at: '2026-12-31T00:00:00.000Z',
+    });
+
+    await plan.handleWebhook({
+      rawBody: JSON.stringify(
+        webhookPayload({
+          eventId: 'block-canceled',
+          eventType: 'subscription.canceled',
+          kind: 'canceled',
+          scope: 'extra_block',
+          subscriptionId: 'ord-a',
+          status: 'canceled',
+          tier: 'studio',
+          studioExtraBlocks: 1,
+          occurredAt: '2026-12-31T00:00:00.000Z',
+        }),
+      ),
+      signature: 'sig',
+    });
+    const after = await plan.getPlan(creatorId);
+    expect(after.studio_extra_blocks).toBe(1);
+    expect(after.pending_change).toBeNull();
+  });
+
+  it('refuses invalid Studio extra-block changes', async () => {
+    const now = new Date('2026-12-16T00:00:00Z');
+    const memory = new MemoryServicePlanStore(now);
+    memory.plan = {
+      ...memory.plan,
+      tier: 'studio',
+      studioExtraBlocks: 1,
+      waffoOrderId: 'sub-1',
+      currentPeriodEnd: new Date('2026-12-31T00:00:00Z'),
+    };
+    const mocked = billing();
+    const plan = useCases(memory, () => now, mocked);
+    await expect(
+      plan.changePlan(creatorId, { tier: 'builder' }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Remove Studio extra blocks before changing to another plan.',
+    });
+    await expect(
+      plan.changePlan(creatorId, { tier: 'studio', studio_extra_blocks: 3 }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Change one Studio extra block at a time.',
+    });
+    await expect(
+      plan.changePlan(creatorId, { tier: 'studio', studio_extra_blocks: 0 }),
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message: 'No Studio extra block is available to remove.',
+    });
+    memory.plan = {
+      ...memory.plan,
+      tier: 'builder',
+      studioExtraBlocks: 0,
+    };
+    await expect(
+      plan.changePlan(creatorId, { tier: 'studio', studio_extra_blocks: 1 }),
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      message: 'Choose Studio before adding Studio extra blocks.',
+    });
+    expect(mocked.startExtraBlockCheckout).not.toHaveBeenCalled();
+    expect(mocked.cancelExtraBlock).not.toHaveBeenCalled();
     expect(mocked.changeSubscription).not.toHaveBeenCalled();
   });
 
