@@ -436,10 +436,9 @@ export function createServicePlanUseCases({
   async function removeStudioExtraBlock(input: {
     creatorId: string;
     plan: ServicePlanRecord;
-    selection: { tier: PaidServicePlanTier; studioExtraBlocks: number };
     at: Date;
   }): Promise<ServicePlanChangeView> {
-    const { creatorId, plan, selection, at } = input;
+    const { creatorId, plan, at } = input;
     if (!plan.currentPeriodEnd)
       throw new CommerceError(
         'invalid_request',
@@ -457,9 +456,11 @@ export function createServicePlanUseCases({
     } catch {
       throw new CommerceError('unavailable', 'plan change could not start');
     }
+    // Blocks already in `canceling` still count in the current total but leave
+    // at period end, so the pending target is the remaining active orders.
     const pending: PendingServicePlanChange = {
       tier: 'studio',
-      studioExtraBlocks: selection.studioExtraBlocks,
+      studioExtraBlocks: orderIds.length - 1,
       effectiveAt: plan.currentPeriodEnd,
     };
     await store.savePendingChange({
@@ -691,7 +692,7 @@ export function createServicePlanUseCases({
           );
         return delta > 0
           ? addStudioExtraBlock({ creatorId, plan, selection, at })
-          : removeStudioExtraBlock({ creatorId, plan, selection, at });
+          : removeStudioExtraBlock({ creatorId, plan, at });
       }
       return startPlanTierChange({
         creatorId,

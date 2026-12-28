@@ -251,9 +251,10 @@ type ExtraBlockRow = {
   order_id: string;
   creator_id: string;
   status: 'active' | 'past_due' | 'canceling' | 'canceled';
+  last_event_at: Date | null;
 };
 
-const extraBlockColumns = `order_id, creator_id, status`;
+const extraBlockColumns = `order_id, creator_id, status, last_event_at`;
 
 async function ensurePlanRow(
   client: PoolClient,
@@ -276,17 +277,18 @@ async function ensurePlanRow(
   );
 }
 
-async function activeExtraBlockCount(
+async function extraBlockCounts(
   client: PoolClient,
   creatorId: string,
-): Promise<number> {
-  const result = await client.query<{ count: number }>(
-    `SELECT count(*)::int AS count
+): Promise<{ blocks: number; canceling: number }> {
+  const result = await client.query<{ blocks: number; canceling: number }>(
+    `SELECT count(*)::int AS blocks,
+            count(*) FILTER (WHERE status = 'canceling')::int AS canceling
      FROM creator_service_plan_extra_block
      WHERE creator_id = $1 AND status IN ('active', 'past_due', 'canceling')`,
     [creatorId],
   );
-  return oneRow(result.rows).count;
+  return oneRow(result.rows);
 }
 
 type PlanUpdate = {
@@ -431,6 +433,16 @@ async function applyPlanEvent(
   const locked = await lockPlan(client, creatorId);
   creatorId = locked.creator_id;
   const beforePlan = planRecord(locked);
+  if (
+    beforePlan.lastEventAt &&
+    event.occurredAt.getTime() <= beforePlan.lastEventAt.getTime()
+  )
+    return {
+      changed: false,
+      creatorId,
+      newlyRestricted: [],
+      newlyRestored: [],
+    };
   const orderMismatch =
     beforePlan.waffoOrderId !== null &&
     beforePlan.waffoOrderId !== event.subscriptionId;
@@ -447,7 +459,7 @@ async function applyPlanEvent(
       newlyRestricted: [],
       newlyRestored: [],
     };
-  const addonCount = await activeExtraBlockCount(client, creatorId);
+  const addonCount = (await extraBlockCounts(client, creatorId)).blocks;
   const update = applyPlanEventUpdate(beforePlan, event, addonCount);
   if (!update)
     return {
@@ -623,6 +635,16 @@ async function applyExtraBlockEvent(
     [event.subscriptionId],
   );
   const beforeAddon = existing.rows[0] ?? null;
+  if (
+    beforeAddon?.last_event_at &&
+    event.occurredAt.getTime() <= beforeAddon.last_event_at.getTime()
+  )
+    return {
+      changed: false,
+      creatorId,
+      newlyRestricted: [],
+      newlyRestored: [],
+    };
   const status = addonStatus(event.kind);
   await client.query(
     `INSERT INTO creator_service_plan_extra_block
@@ -651,11 +673,12 @@ async function applyExtraBlockEvent(
       now,
     ],
   );
-  const addonCount = await activeExtraBlockCount(client, creatorId);
-  const newBlocks = beforePlan.tier === 'studio' ? addonCount : 0;
+  const counts = await extraBlockCounts(client, creatorId);
+  const newBlocks = beforePlan.tier === 'studio' ? counts.blocks : 0;
   const clearsPending =
     beforePlan.pendingTier === beforePlan.tier &&
-    beforePlan.pendingStudioExtraBlocks === newBlocks;
+    beforePlan.pendingStudioExtraBlocks === newBlocks &&
+    counts.canceling === 0;
   const projects = await loadProjects(client, creatorId);
   const services = await loadServices(client, creatorId);
   const beforeRestricted = restrictedServiceIds(
@@ -671,12 +694,10 @@ async function applyExtraBlockEvent(
          pending_studio_extra_blocks =
            CASE WHEN $3 THEN NULL ELSE pending_studio_extra_blocks END,
          pending_effective_at = CASE WHEN $3 THEN NULL ELSE pending_effective_at END,
-         last_event_at = $4,
-         last_event_id = $5,
-         updated_at = $6
+         updated_at = $4
      WHERE creator_id = $1
      RETURNING ${planColumns}`,
-    [creatorId, newBlocks, clearsPending, event.occurredAt, event.eventId, now],
+    [creatorId, newBlocks, clearsPending, now],
   );
   const afterPlan = planRecord(oneRow(updated.rows));
   const afterRestricted = restrictedServiceIds(

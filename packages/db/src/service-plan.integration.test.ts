@@ -700,6 +700,277 @@ suite('db service plan integration', () => {
       tier: 'builder',
       waffoOrderId: 'sub-new',
     });
+
+    const renewedAt = new Date(now.getTime() + 1000);
+    const renewedEnd = new Date('2027-01-01T00:00:00Z');
+    const renewed = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-renewed',
+        eventType: 'subscription.renewed',
+        kind: 'renew',
+        subscriptionId: 'sub-new',
+        tier: 'builder',
+        occurredAt: renewedAt,
+        currentPeriodEnd: renewedEnd,
+      }),
+      now: renewedAt,
+    });
+    expect(renewed.changed).toBe(true);
+    const latePastDue = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-late-past-due',
+        eventType: 'subscription.past_due',
+        kind: 'past_due',
+        subscriptionId: 'sub-new',
+        status: 'past_due',
+        tier: 'builder',
+        occurredAt: new Date(now.getTime() + 500),
+        currentPeriodEnd: new Date('2026-12-01T00:00:00Z'),
+        graceEndsAt: new Date('2026-12-08T00:00:00Z'),
+      }),
+      now: renewedAt,
+    });
+    expect(latePastDue.changed).toBe(false);
+    const afterLatePastDue = await planStore.getSnapshot(creatorId, renewedAt);
+    expect(afterLatePastDue.plan).toMatchObject({
+      status: 'active',
+      tier: 'builder',
+      currentPeriodEnd: renewedEnd,
+      graceEndsAt: null,
+      lastEventId: 'evt-renewed',
+    });
+
+    const canceledAt = new Date(now.getTime() + 2000);
+    const canceled = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-canceled',
+        eventType: 'subscription.canceled',
+        kind: 'canceled',
+        subscriptionId: 'sub-new',
+        status: 'canceled',
+        tier: 'builder',
+        occurredAt: canceledAt,
+      }),
+      now: canceledAt,
+    });
+    expect(canceled.changed).toBe(true);
+    const lateActivation = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-late-activation',
+        eventType: 'subscription.activated',
+        kind: 'activate',
+        subscriptionId: 'sub-new',
+        tier: 'builder',
+        occurredAt: new Date(now.getTime() + 1500),
+      }),
+      now: canceledAt,
+    });
+    expect(lateActivation.changed).toBe(false);
+    const afterLateActivation = await planStore.getSnapshot(
+      creatorId,
+      canceledAt,
+    );
+    expect(afterLateActivation.plan).toMatchObject({
+      status: 'canceled',
+      tier: 'builder',
+      waffoOrderId: 'sub-new',
+      lastEventId: 'evt-canceled',
+    });
+  });
+
+  it('ignores out-of-order extra-block webhook events', async () => {
+    const firstAt = new Date(now.getTime());
+    const renewAt = new Date(now.getTime() + 1000);
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-plan-studio',
+        subscriptionId: 'sub-studio-ooo',
+        tier: 'studio',
+        occurredAt: firstAt,
+      }),
+      now: firstAt,
+    });
+    const first = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-block-active',
+        scope: 'extra_block',
+        subscriptionId: 'ord-ooo',
+        tier: 'studio',
+        studioExtraBlocks: 1,
+        occurredAt: firstAt,
+      }),
+      now: firstAt,
+    });
+    expect(first.changed).toBe(true);
+    const renewed = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-block-renewed',
+        eventType: 'subscription.renewed',
+        kind: 'renew',
+        scope: 'extra_block',
+        subscriptionId: 'ord-ooo',
+        tier: 'studio',
+        studioExtraBlocks: 1,
+        occurredAt: renewAt,
+      }),
+      now: renewAt,
+    });
+    expect(renewed.changed).toBe(true);
+    const latePastDue = await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-block-late-past-due',
+        eventType: 'subscription.past_due',
+        kind: 'past_due',
+        scope: 'extra_block',
+        subscriptionId: 'ord-ooo',
+        status: 'past_due',
+        tier: 'studio',
+        studioExtraBlocks: 1,
+        occurredAt: firstAt,
+      }),
+      now: renewAt,
+    });
+    expect(latePastDue.changed).toBe(false);
+    const addon = await pool.query(
+      `SELECT status, last_event_id FROM creator_service_plan_extra_block
+       WHERE order_id = $1`,
+      ['ord-ooo'],
+    );
+    expect(addon.rows[0]).toEqual({
+      status: 'active',
+      last_event_id: 'evt-block-renewed',
+    });
+    const snapshot = await planStore.getSnapshot(creatorId, renewAt);
+    expect(snapshot.plan).toMatchObject({
+      studioExtraBlocks: 1,
+      lastEventId: 'evt-plan-studio',
+    });
+  });
+
+  it('clears a pending Studio block target only after canceling orders leave', async () => {
+    const base = new Date(now.getTime());
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-pending-plan',
+        subscriptionId: 'sub-pending',
+        tier: 'studio',
+        occurredAt: base,
+      }),
+      now: base,
+    });
+    for (const [index, orderId] of [
+      'ord-pending-1',
+      'ord-pending-2',
+    ].entries()) {
+      const at = new Date(base.getTime() + index * 1000);
+      await planStore.applySubscriptionEvent({
+        event: subscriptionEvent({
+          eventId: `evt-pending-block-${index}`,
+          scope: 'extra_block',
+          subscriptionId: orderId,
+          tier: 'studio',
+          studioExtraBlocks: 1,
+          occurredAt: at,
+        }),
+        now: at,
+      });
+    }
+    const pendingEffectiveAt = new Date(base.getTime() + 30 * 86_400_000);
+    await planStore.savePendingChange({
+      creatorId,
+      pending: {
+        tier: 'studio',
+        studioExtraBlocks: 0,
+        effectiveAt: pendingEffectiveAt,
+      },
+      now: base,
+      audit: {
+        actorType: 'creator_service',
+        actorId: creatorId,
+        entityType: 'service_plan',
+        entityId: creatorId,
+        action: 'service_plan_extra_block_cancel_scheduled',
+        before: {},
+        after: {},
+        occurredAt: base,
+      },
+    });
+    for (const [index, orderId] of [
+      'ord-pending-1',
+      'ord-pending-2',
+    ].entries()) {
+      const at = new Date(base.getTime() + (index + 1) * 1000);
+      await planStore.applySubscriptionEvent({
+        event: subscriptionEvent({
+          eventId: `evt-pending-canceling-${index}`,
+          eventType: 'subscription.canceling',
+          kind: 'canceling',
+          scope: 'extra_block',
+          subscriptionId: orderId,
+          tier: 'studio',
+          studioExtraBlocks: 1,
+          occurredAt: at,
+        }),
+        now: at,
+      });
+    }
+    const afterCanceling = await planStore.getSnapshot(
+      creatorId,
+      new Date(base.getTime() + 2000),
+    );
+    expect(afterCanceling.plan).toMatchObject({
+      studioExtraBlocks: 2,
+      pendingStudioExtraBlocks: 0,
+      pendingEffectiveAt,
+    });
+    const firstCanceledAt = new Date(base.getTime() + 3000);
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-pending-canceled-1',
+        eventType: 'subscription.canceled',
+        kind: 'canceled',
+        scope: 'extra_block',
+        subscriptionId: 'ord-pending-1',
+        status: 'canceled',
+        tier: 'studio',
+        studioExtraBlocks: 1,
+        occurredAt: firstCanceledAt,
+      }),
+      now: firstCanceledAt,
+    });
+    const afterFirstCanceled = await planStore.getSnapshot(
+      creatorId,
+      firstCanceledAt,
+    );
+    expect(afterFirstCanceled.plan).toMatchObject({
+      studioExtraBlocks: 1,
+      pendingStudioExtraBlocks: 0,
+      pendingEffectiveAt,
+    });
+    const secondCanceledAt = new Date(base.getTime() + 4000);
+    await planStore.applySubscriptionEvent({
+      event: subscriptionEvent({
+        eventId: 'evt-pending-canceled-2',
+        eventType: 'subscription.canceled',
+        kind: 'canceled',
+        scope: 'extra_block',
+        subscriptionId: 'ord-pending-2',
+        status: 'canceled',
+        tier: 'studio',
+        studioExtraBlocks: 1,
+        occurredAt: secondCanceledAt,
+      }),
+      now: secondCanceledAt,
+    });
+    const afterSecondCanceled = await planStore.getSnapshot(
+      creatorId,
+      secondCanceledAt,
+    );
+    expect(afterSecondCanceled.plan).toMatchObject({
+      studioExtraBlocks: 0,
+      pendingStudioExtraBlocks: null,
+      pendingEffectiveAt: null,
+    });
   });
 
   it('tracks scheduled plan changes without granting access until plan_changed', async () => {

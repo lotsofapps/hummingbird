@@ -154,9 +154,13 @@ class MemoryServicePlanStore implements ServicePlanStore {
         (addon) => addon.status !== 'canceled',
       ).length;
       const blocks = this.plan.tier === 'studio' ? addonCount : 0;
+      const canceling = [...this.addons.values()].some(
+        (addon) => addon.status === 'canceling',
+      );
       const clearsPending =
         this.plan.pendingTier === this.plan.tier &&
-        this.plan.pendingStudioExtraBlocks === blocks;
+        this.plan.pendingStudioExtraBlocks === blocks &&
+        !canceling;
       this.plan = {
         ...this.plan,
         studioExtraBlocks: blocks,
@@ -1045,6 +1049,105 @@ describe('service plan use cases', () => {
     });
     const after = await plan.getPlan(creatorId);
     expect(after.studio_extra_blocks).toBe(1);
+    expect(after.pending_change).toBeNull();
+  });
+
+  it('accounts for canceling Studio blocks on a second removal before period end', async () => {
+    const now = new Date('2026-12-16T00:00:00Z');
+    const memory = new MemoryServicePlanStore(now);
+    memory.plan = {
+      ...memory.plan,
+      tier: 'studio',
+      studioExtraBlocks: 2,
+      waffoOrderId: 'sub-1',
+      currentPeriodStart: new Date('2026-12-01T00:00:00Z'),
+      currentPeriodEnd: new Date('2026-12-31T00:00:00Z'),
+    };
+    memory.addons.set('ord-a', { status: 'active' });
+    memory.addons.set('ord-b', { status: 'active' });
+    const mocked = billing();
+    const plan = useCases(memory, () => now, mocked);
+
+    await expect(
+      plan.changePlan(creatorId, { tier: 'studio', studio_extra_blocks: 1 }),
+    ).resolves.toEqual({ checkout_url: null });
+    expect(mocked.cancelExtraBlock).toHaveBeenLastCalledWith({
+      orderId: 'ord-a',
+    });
+    expect((await plan.getPlan(creatorId)).pending_change).toEqual({
+      tier: 'studio',
+      studio_extra_blocks: 1,
+      effective_at: '2026-12-31T00:00:00.000Z',
+    });
+
+    await plan.handleWebhook({
+      rawBody: JSON.stringify(
+        webhookPayload({
+          eventId: 'block-a-canceling',
+          eventType: 'subscription.canceling',
+          kind: 'canceling',
+          scope: 'extra_block',
+          subscriptionId: 'ord-a',
+          status: 'active',
+          tier: 'studio',
+          studioExtraBlocks: 1,
+          occurredAt: '2026-12-16T01:00:00.000Z',
+        }),
+      ),
+      signature: 'sig',
+    });
+    expect(memory.plan.studioExtraBlocks).toBe(2);
+
+    await expect(
+      plan.changePlan(creatorId, { tier: 'studio', studio_extra_blocks: 1 }),
+    ).resolves.toEqual({ checkout_url: null });
+    expect(mocked.cancelExtraBlock).toHaveBeenLastCalledWith({
+      orderId: 'ord-b',
+    });
+    expect((await plan.getPlan(creatorId)).pending_change).toEqual({
+      tier: 'studio',
+      studio_extra_blocks: 0,
+      effective_at: '2026-12-31T00:00:00.000Z',
+    });
+
+    await plan.handleWebhook({
+      rawBody: JSON.stringify(
+        webhookPayload({
+          eventId: 'block-a-canceled',
+          eventType: 'subscription.canceled',
+          kind: 'canceled',
+          scope: 'extra_block',
+          subscriptionId: 'ord-a',
+          status: 'canceled',
+          tier: 'studio',
+          studioExtraBlocks: 1,
+          occurredAt: '2026-12-31T00:00:00.000Z',
+        }),
+      ),
+      signature: 'sig',
+    });
+    expect(memory.plan.studioExtraBlocks).toBe(1);
+    expect(memory.plan.pendingStudioExtraBlocks).toBe(0);
+    expect(memory.plan.pendingEffectiveAt).not.toBeNull();
+
+    await plan.handleWebhook({
+      rawBody: JSON.stringify(
+        webhookPayload({
+          eventId: 'block-b-canceled',
+          eventType: 'subscription.canceled',
+          kind: 'canceled',
+          scope: 'extra_block',
+          subscriptionId: 'ord-b',
+          status: 'canceled',
+          tier: 'studio',
+          studioExtraBlocks: 1,
+          occurredAt: '2026-12-31T00:00:01.000Z',
+        }),
+      ),
+      signature: 'sig',
+    });
+    const after = await plan.getPlan(creatorId);
+    expect(after.studio_extra_blocks).toBe(0);
     expect(after.pending_change).toBeNull();
   });
 
