@@ -1,7 +1,8 @@
 # Operations
 
-V1 runs as four artifacts: the Creator API, the Usage API, the buyer host and
-the static dashboard. PostgreSQL is the only stateful dependency.
+V1 runs as four artifacts: the Creator API, the Usage API, the buyer site on
+Cloudflare Pages and the static dashboard. PostgreSQL is the only stateful
+dependency.
 
 ## Build
 
@@ -11,8 +12,8 @@ nix build 'path:.#creator-api' 'path:.#usage-api' 'path:.#buyer' 'path:.#db-migr
 
 Each output is a store path. The API outputs contain `bin/creator-api`,
 `bin/creator-provision`, `bin/usage-api`, `bin/db-migrate` and
-`bin/expire-holds`; the buyer output contains `bin/buyer`; the dashboard output
-is the static build.
+`bin/expire-holds`; the buyer output contains `bin/buyer`, the static preview
+server; the dashboard output is the static build.
 Use `path:.` for an uncommitted working tree. A clean, committed tree also
 builds with `nix build .#creator-api`.
 
@@ -54,6 +55,52 @@ produces them with a different `HB_IMAGE_PLATFORM` value (`linux/arm64` or
 `linux/amd64`), and the env file on each host carries the right one. Never let
 the build inherit whatever builder happens to exist.
 
+### Buyer site on Cloudflare Pages
+
+The buyer site is a static React + Vite build. `bun run build` writes
+`apps/buyer/dist/client` with `index.html`, content-hashed `assets/*`, copied
+`media/*`, and the Pages directives from `apps/buyer/public/_redirects` and
+`apps/buyer/public/_headers`. The Cloudflare Pages project uses:
+
+| setting        | value                                            |
+| -------------- | ------------------------------------------------ |
+| build command  | `bun install --frozen-lockfile && bun run build` |
+| build output   | `apps/buyer/dist/client`                         |
+| Function entry | `apps/buyer/functions/[[path]].ts`               |
+| bindings       | `CREATOR_API_UPSTREAM`, optional `HB_VERSION`, `HB_COMMIT` |
+
+`_redirects` maps `/p/*`, `/buy/*`, `/purchase`, `/purchases`, `/recover`,
+`/redeem` and `/ticket/*` to `/index.html` with status 200 for client routing.
+`_headers` marks `/assets/*` `public, max-age=31536000, immutable` and the rest
+`no-store`. The Pages Function owns `/healthz`, `/readyz`, `/version`,
+`/v1/public/*` and exact `POST /v1/orders/<id>/paid-notice`; it proxies public
+reads and paid notices to `CREATOR_API_UPSTREAM`, forwards cookies and
+`x-forwarded-proto`/`x-forwarded-host`, extends `x-forwarded-for` from the
+Cloudflare peer address, and preserves multiple `Set-Cookie` headers so
+`hb_purchase` is first-party. A missing or invalid upstream answers `502
+upstream_unavailable`, a 30-second timeout answers `504 upstream_timeout`, other
+`/v1` paths answer 404, and Function responses carry `Cache-Control: no-store`.
+`HB_VERSION` and `HB_COMMIT` are returned by `/version` for a rollout check. No
+secret belongs in the static bundle, `_headers` or the Pages project bindings.
+
+Deploy the buyer site separately from the fleet:
+
+1. Run `bun install --frozen-lockfile && bun run check` on the commit. The build
+   produces `apps/buyer/dist/client`.
+2. Deploy that output with `apps/buyer/functions/[[path]].ts` as the Pages
+   Function directory. Set `CREATOR_API_UPSTREAM` to the Creator API origin and
+   set `HB_VERSION`/`HB_COMMIT` to the commit being deployed.
+3. Verify `/healthz` and `/readyz` answer 200, `/version` names the commit, an
+   unknown `/p/...` path returns the SPA shell, `/assets/*` answers immutable,
+   `/v1/public/items/<id>` reaches the Creator API, and a `Set-Cookie` response
+   from the API arrives on the buyer origin.
+
+For a local check, build and run `apps/buyer/src/server` (the `buyer` image or
+`bun apps/buyer/dist/server/index.js`). It serves the same static output, SPA
+fallback and health routes on port 3002, but it is a static preview server: it
+does not proxy `/v1`, and `/v1` answers 404. Vite's development server proxies
+`/v1/public` and `/v1/orders` for local browser work.
+
 ## Release
 
 A tag is a release. `.github/workflows/release.yml` builds the same flake
@@ -83,9 +130,9 @@ an arm64 host finds nothing under that tag and says so at pull time.
 
 Every architecture that is built is then **started**, on a runner of that same
 architecture, before the manifest list is written: a Postgres container, the
-migrations through the jobs image, then both APIs and the buyer server probed
-on `/readyz`. The
-manifest job waits for that, so a tag that cannot run is never a tag a host can
+migrations through the jobs image, then both APIs and the buyer preview server
+probed on `/readyz`. The manifest job waits for that, so a tag that cannot run
+is never a tag a host can
 pull. It is the cheapest way to close the gap between "the build exited 0" and
 "the image serves" without a deployment.
 
@@ -192,8 +239,9 @@ does not depend on that staying true.
 
 The five names are `creator-api`, `usage-api`, `buyer`, `jobs` and `edge`. The
 jobs image runs `migrate`, `expire-holds` and `purge-run-events`; compose
-selects the binary with `command:`. The buyer image serves the buyer build and
-proxies its public API paths to the Creator API same-origin.
+selects the binary with `command:`. The buyer image serves the buyer build for
+local preview and answers its health routes; production serves the buyer site
+from Cloudflare Pages with the Pages Function proxy.
 
 ### Without a hosted registry
 
@@ -232,13 +280,20 @@ this order in executable form, and `scripts/stack.sh up` runs it:
    else. The packaged migration binary reads the SQL files from its own package.
 3. `expire-holds` starts its one-sweep-per-minute loop; it is safe to start
    before or after the APIs, see _Expiring open holds_.
-4. The Creator API, Usage API and buyer server start and answer `/readyz`.
+4. The Creator API, Usage API and buyer preview server start and answer `/readyz`.
 5. The edge starts once all three `/readyz` probes pass, and the tunnel joins
    if the env file selects its profile.
 6. Move traffic to the edge.
 
 Migrations are additive and tracked in `schema_migration`; a second run is a
 no-op.
+
+The buyer site is not an edge or fleet process. Deploy it to Cloudflare Pages
+after the Creator API answers `/readyz`, using the build, bindings and checks
+under [Buyer site on Cloudflare Pages](#buyer-site-on-cloudflare-pages). The
+Render staging blueprint's buyer preview service does not own the proxy after
+this change; move the buyer hostname to the Pages project when the cutover is
+approved.
 
 ## Edge deployment (CDN and TLS tunnel)
 
@@ -252,10 +307,12 @@ never listens on a public address.
   `CLOUDFLARE_TUNNEL_TOKEN`.
 - **TLS mode.** Set the zone's SSL/TLS mode to **Full (strict)**. Cloudflare
   verifies the connection to the origin; the origin never terminates TLS itself.
-- **Proxy contract.** Set `TRUST_PROXY` to the edge's and buyer server's
-  addresses, which `compose.yaml` pins (`10.231.7.10,10.231.7.12`). The edge
-  and the buyer server are the two proxies the Creator API trusts, and the edge
-  trusts only the tunnel, pinned at `10.231.7.11` in `Caddyfile`. That chain is
+- **Proxy contract.** Set `TRUST_PROXY` to the edge's and, for local or fleet
+  previews, the buyer preview server's addresses, which `compose.yaml` pins
+  (`10.231.7.10,10.231.7.12`). The edge trusts only the tunnel, pinned at
+  `10.231.7.11` in `Caddyfile`. The Cloudflare Pages Function sends
+  `x-forwarded-proto`, `x-forwarded-host` and `x-forwarded-for`; the Creator API
+  must trust the Pages proxy for the buyer site's production deployment. That chain is
   what carries the client address and the real protocol from the tunnel to the
   API. Every example env file sets
   the same value; it is not a per-host difference. `NODE_ENV=production` with
@@ -270,23 +327,26 @@ never listens on a public address.
 - **Cache bypass.** Every `/v1` and `/auth` response carries
   `Cache-Control: no-store`. Keep the edge from storing those paths as well:
   add Cloudflare Cache Rules that bypass `/v1/*`, `/auth/*`, `/healthz`,
-  `/readyz`, `/metrics`, `/buy/*`, `/purchase`, `/recover`, `/ticket/*` and
-  `/index.html`.
-  Only the dashboard's and buyer host's content-hashed `/assets/*` files are
-  cached, with a one-year immutable lifetime. A cached purchase status or claim
+  `/readyz`, `/metrics`, `/p/*`, `/buy/*`, `/purchase`, `/purchases`,
+  `/recover`, `/redeem`, `/ticket/*` and `/index.html`.
+  Only the dashboard's and buyer site's content-hashed `/assets/*` files are
+  cached, with a one-year immutable lifetime; Cloudflare Pages applies the buyer
+  site's `_headers` rule. A cached purchase status or claim
   response leaks one buyer's access to another.
 - **Metrics.** `/metrics` is never published. Return 404 for it at the edge and
   scrape it from the private network. The API also refuses a scrape that
   carries a forwarded client address, so a misrouted edge rule does not expose
   it.
 - **Health.** Move traffic only after `/readyz` answers 200 on the Creator API,
-  Usage API and buyer server. The APIs query PostgreSQL; `/healthz` proves only
-  that the process answers.
+  Usage API and the buyer site's Pages Function. The APIs query PostgreSQL; the
+  buyer Function holds no database; `/healthz` proves only that the process
+  answers.
 - **Access.** Put Cloudflare Access in front of the **staging** dashboard only.
   Production creator access is the OIDC sign-in plus the operator-provisioned
   keyed by the provider-verified email, and staging is the environment Access protects by hand. Never
   put Access or an interactive challenge on the public buyer paths
-  (`/v1/public/*`, `/buy/*`, `/purchase`, `/recover`, `/ticket/*`).
+  (`/v1/public/*`, `/p/*`, `/buy/*`, `/purchase`, `/purchases`, `/recover`,
+  `/redeem`, `/ticket/*`).
 - **Rate limiting.** Claim redemption, purchase recovery and usage decisions are
   limited in the application (per code, per client address and per keyed email
   hash), and the ledger fails closed. An edge rate-limit rule is a bonus layer
@@ -303,17 +363,22 @@ billing; Waffo signs it with the platform webhook key and the route verifies
 ## Topology
 
 ```text
+browser ──TLS──> buyer site on Cloudflare Pages
+                    ├─ static build + SPA fallback
+                    └─ Pages Function ──/v1/public/*, paid-notice──> creator-api :3000
+
 browser ──TLS──> reverse proxy ─┬─ /v1/usage/*, /v1/entitlements/* ─> usage-api :3001
                                 ├─ /v1/*, /auth/* ──────────────────> creator-api :3000
-                                ├─ buyer host ──────────────────────> buyer :3002
-                                │    └─ /v1/public/*, paid-notice ──> creator-api :3000
                                 └─ everything else ─────────────────> dashboard static files
 ```
 
-Route the buyer host to the buyer server first. It serves the buyer build and
-proxies `/v1/public/*` and exact `POST /v1/orders/<id>/paid-notice` to the
-Creator API same-origin, so the HttpOnly purchase cookie stays first-party. On
-the dashboard host, route by path prefix. The two APIs share the `/v1` prefix,
+The buyer site's Pages Function serves `/healthz`, `/readyz` and `/version`
+and proxies `/v1/public/*` and exact `POST /v1/orders/<id>/paid-notice` to the
+Creator API same-origin, so the HttpOnly purchase cookie stays first-party.
+Cloudflare Pages serves the static build and SPA fallback. The local preview
+server in `apps/buyer/src/server` serves the same static build on
+`buyer.localhost` and does not proxy `/v1`. On the dashboard host, route by path
+prefix. The two APIs share the `/v1` prefix,
 so route `/v1/usage/` and `/v1/entitlements/` to the Usage API first, then all
 other `/v1` paths to the Creator API.
 
@@ -326,14 +391,15 @@ The dashboard must be served same-origin with the Creator API, or
 `DASHBOARD_ORIGIN` must name its origin. Static hosting must rewrite console
 routes to `index.html`.
 
-Prefer same-origin on both the console and buyer hosts. When the API sits on a
+Prefer same-origin on both the console and buyer sites. When the API sits on a
 different host from a page, a cookie the API sets for its own host is
 third-party to that page, and mobile browsers withhold third-party cookies even
 with `SameSite=None; Secure`. The Render target avoids this without a proxy of
 ours for the console: the static host's rewrite rules proxy `/v1/*` and
 `/auth/*` to the APIs, so the browser stays on the dashboard's origin for
-console and sign-in requests. The buyer service serves the buyer build and
-proxies `/v1/public/*` and `POST /v1/orders/<id>/paid-notice` same-origin. See
+console and sign-in requests. The buyer site meets the same rule through its
+Cloudflare Pages Function, which proxies `/v1/public/*` and
+`POST /v1/orders/<id>/paid-notice` same-origin. See
 [A target with a control plane](#a-target-with-a-control-plane).
 
 ## Health and metrics
@@ -346,9 +412,11 @@ Both APIs expose:
 | `GET /readyz`  | Queries PostgreSQL. 503 when the database is unreachable. |
 | `GET /metrics` | Prometheus text format.                                   |
 
-The buyer server exposes `GET /healthz`, `GET /readyz` and `GET /version`. It
-holds no database, so its readiness proves the process answers and the built
-buyer page is present.
+The buyer site's Pages Function and local preview server expose `GET /healthz`,
+`GET /readyz` and `GET /version`. The Function holds no database and answers
+`/healthz` and `/readyz` with 200 while it serves `/version` with `HB_VERSION`
+and `HB_COMMIT`. The preview server's readiness also proves the built buyer page
+is present. All three responses are `no-store`.
 
 Metrics:
 
@@ -439,7 +507,7 @@ read, and what it costs to get it wrong. Deployed processes
 | `PURCHASE_HANDLE_KEY`           | 32-byte hex generated for staging                         | A different 32-byte hex                                                              | Unset: startup throws. Wrong: every purchase handle is unverifiable, so buyers cannot recover a purchase.                                                                                                                                    |
 | `PURCHASE_HANDLE_PREVIOUS_KEYS` | unset                                                     | unset                                                                                | Invalid JSON or a non-string value throws at startup. A missing previous key makes handles signed by that version unverifiable during rotation.                                                                                              |
 | `HUMMINGBIRD_SERVICE_SECRET`          | Per-creator token in the environment or on standard input | Per-creator token in the environment or on standard input                            | Empty: the provisioning CLI throws `creator bearer token is required`. Wrong: the creator endpoint rejects availability and legacy confirmation calls.                                                                                       |
-| `TRUST_PROXY`                   | `10.231.7.10,10.231.7.12`, the edge's and buyer server's pinned addresses | `10.231.7.10,10.231.7.12`, same                                      | Unset in production: refuses to start. `true`: refused everywhere. `none`: every client is seen as the edge, so one rate-limit bucket is shared and the purchase cookie loses `Secure`.                                                      |
+| `TRUST_PROXY`                   | `10.231.7.10,10.231.7.12`, the edge's and buyer preview server's pinned addresses | `10.231.7.10,10.231.7.12`, same                                      | Unset in production: refuses to start. `true`: refused everywhere. `none`: every client is seen as the edge, so one rate-limit bucket is shared and the purchase cookie loses `Secure`.                                                      |
 | `NODE_ENV`                      | `production` under `up`; `development` under `check`      | `production`                                                                         | Anything other than exactly `development` or `test`, including unset, keeps the production rule for the allowlist. The proxy requirement still keys off exactly `production`.                                                                |
 | `CREATOR_ENDPOINT_ALLOWLIST`    | unset                                                     | unset                                                                                | Set unless `NODE_ENV` is exactly `development` or `test`: refuses to start. A non-empty value permits plain HTTP and loopback or private creator endpoints.                                                                                  |
 | `DASHBOARD_ORIGIN`              | `https://<dashboard-host>` or unset, same origin          | `https://<dashboard-host>`                                                           | Unset disables credentialed CORS to the dashboard; a wrong origin blocks the console or allows the wrong one.                                                                                                                               |
@@ -468,17 +536,19 @@ read, and what it costs to get it wrong. Deployed processes
 | `DASHBOARD_URL`                 | unset                                                     | `https://<dashboard-host>` with the sign-in group                                    | A wrong value sends a signed-in user to the wrong host. It is also the fallback ticket link base when `BUYER_URL` is unset.                                                                                                                  |
 | `OPERATOR_TOKEN`                | 32-byte hex generated for staging                         | A different 32-byte hex                                                              | Unset leaves every operator route closed. Reusing the staging token gives staging credentials operator access to production.                                                                                                                 |
 | `OPERATOR_ID`                   | `stg-operator`                                            | `prd-operator` or the named operator                                                 | Audit rows name the wrong actor.                                                                                                                                                                                                             |
-| `PORT`                          | `3000` Creator API, `3001` Usage API, `3002` buyer server | `3000` Creator API, `3001` Usage API, `3002` buyer server                             | A wrong port makes the edge and healthcheck call nothing; a non-numeric value fails to bind.                                                                                                                                                 |
+| `PORT`                          | `3000` Creator API, `3001` Usage API, `3002` buyer preview server | `3000` Creator API, `3001` Usage API, `3002` buyer preview server                    | A wrong port makes the edge and healthcheck call nothing; a non-numeric value fails to bind.                                                                                                                                                 |
 
 The staging and production columns describe an env file that a fleet host
 renders. The Render target keeps its environment in the provider instead, so it
 is the one place where a value differs: `DASHBOARD_ORIGIN`,
 `CREATOR_API_PUBLIC_URL` and `DASHBOARD_URL` all name the static dashboard
 site's origin, because the static host proxies `/v1/*` and `/auth/*` there.
-`BUYER_URL` and `BUYER_ORIGIN` name the buyer service's origin, because that
-service serves the buyer build and proxies its public API paths. See [The
-dashboard is the one artifact Render
-builds](#the-dashboard-is-the-one-artifact-render-builds).
+`BUYER_URL` and `BUYER_ORIGIN` name the buyer site's origin, because the Pages
+Function proxies its public API paths same-origin. The Cloudflare Pages project
+sets `CREATOR_API_UPSTREAM` to the Creator API's public origin and may set
+`HB_VERSION` and `HB_COMMIT` from the deployed commit. See [Buyer site on
+Cloudflare Pages](#buyer-site-on-cloudflare-pages) and [The dashboard is the
+one artifact Render builds](#the-dashboard-is-the-one-artifact-render-builds).
 
 Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
 `scripts/stg.sh`, `apps/dashboard/vite.config.ts`, `apps/buyer/vite.config.ts`,
@@ -495,15 +565,15 @@ Deployment and build inputs (`compose.yaml`, `Caddyfile`, `scripts/stack.sh`,
 | `HB_PROFILE`              | `tunnel`                                                  | `tunnel`                                                              | Empty, the tunnel service never starts and the public hostname answers nothing. It is a space-separated list: `local` selects the bundled database, `tunnel` selects cloudflared. |
 | `CLOUDFLARE_TUNNEL_TOKEN` | The named tunnel's token                                  | The production tunnel's token                                         | Empty: cloudflared exits and the stack is unreachable from outside the host.                                                                                                      |
 | `HB_EDGE_PORT`            | `8080`                                                    | `8080`                                                                | The edge publishes a port the tunnel or firewall does not expect.                                                                                                                 |
-| `CREATOR_API_UPSTREAM`    | `http://creator-api:3000`                                 | `https://<creator-api-host>` on Render; unset uses the compose service | A wrong upstream makes the edge or buyer proxy reach nothing and `/readyz` fails. On Render it is set on the buyer service to the Creator API's public host.                    |
+| `CREATOR_API_UPSTREAM`    | `http://creator-api:3000`                                 | `https://<creator-api-host>` on Render/Pages; unset uses the compose service | A wrong upstream makes the edge or the Pages Function reach nothing and buyer API calls answer 502 or 504. The Pages project sets it to the Creator API's public host.            |
 | `USAGE_API_UPSTREAM`      | unset, the edge uses the compose service name             | unset, same                                                           | Usage and entitlement routes return 502.                                                                                                                                          |
-| `BUYER_HOST`              | `buyer.localhost`                                         | `buyer.<domain>`                                                      | The edge does not match the buyer host and serves the dashboard instead.                                                                                                          |
-| `BUYER_UPSTREAM`          | `buyer:3002`                                              | `buyer:3002`                                                          | The buyer host proxies to nothing.                                                                                                                                                |
+| `BUYER_HOST`              | `buyer.localhost`                                         | `buyer.<domain>`                                                      | The local edge does not match the buyer preview host and serves the dashboard instead. Production uses the Cloudflare Pages hostname.                                             |
+| `BUYER_UPSTREAM`          | `buyer:3002`                                              | `buyer:3002`                                                          | The local preview host route reaches nothing; it does not proxy `/v1`.                                                                                                            |
 | `DASHBOARD_ROOT`          | unset, the edge image serves `/srv/dashboard`             | unset, same                                                           | The edge serves 404s instead of the dashboard.                                                                                                                                    |
 | `HB_ENV_FILE`             | `~/.local/state/flea-market/stg.env`                      | `/etc/flea-market/prd.env`                                            | `up` reads the wrong source file. `stack.sh` falls back to `deploy/env/local.example.env` when neither the flag nor this variable is set.                                         |
 | `HB_STG_STATE`            | `~/.local/state/flea-market/stg`                          | not used                                                              | `down` cannot find the derived runtime environment file, so it is left behind.                                                                                                    |
-| `HB_VERSION`              | Baked into the image by the release; unset in development | Baked into the image by the release                                   | `GET /version` answers `null`, and the deploy job's commit check fails: a rollout cannot be proved, so it is refused.                                                             |
-| `HB_COMMIT`               | Baked into the image by the release; unset in development | Baked into the image by the release                                   | Same: the rollout poll cannot tell the new container from the old one, which is exactly how `v0.0.12` shipped while the fleet kept serving `v0.0.11`.                             |
+| `HB_VERSION`              | Baked into the image by the release; unset in development | Baked into the image by the release; set on the Pages project        | `GET /version` answers `null`, and the deploy job's commit check fails: a rollout cannot be proved, so it is refused.                                                             |
+| `HB_COMMIT`               | Baked into the image by the release; unset in development | Baked into the image by the release; set on the Pages project        | Same: the rollout poll cannot tell the new container or Pages build from the old one, which is exactly how `v0.0.12` shipped while the fleet kept serving `v0.0.11`.             |
 | `VITE_CREATOR_API_URL`    | unset, same origin                                        | unset, same origin                                                    | The dashboard calls the wrong API origin or breaks same-origin routing. The buyer bundle always calls its own host.                                                                |
 | `VITE_SUPPORT_URL`        | unset, the warning has no `Contact support` link          | unset, the warning has no `Contact support` link                      | Baked into the bundle at build. Unset omits the link; a wrong URL sends a blocked seller nowhere.                                                                                 |
 | `CREATOR_API_PROXY`       | unset, Vite dev server default                            | unset, not part of a deployment                                       | The dashboard or buyer Vite dev server proxies to the wrong port.                                                                                                                 |
@@ -1054,11 +1124,14 @@ The static site is not a role. The `edge` role's job — routing, plus serving
 the dashboard build — splits on this target. The platform terminates TLS and
 routes to each service's own host; the static host serves the dashboard build
 and proxies the API paths for the console, so its browser never leaves the
-dashboard's origin. The buyer role is a real image service: it serves the buyer
-build and proxies `/v1/public/*` and `POST /v1/orders/<id>/paid-notice` to the
-Creator API same-origin, so the purchase cookie stays first-party there. The
-static host runs no process of ours, so the contract's rule (a target may not
-add a process the file does not name) is intact.
+dashboard's origin. The buyer site is a static Cloudflare Pages deployable and
+its Pages Function proxies `/v1/public/*` and `POST /v1/orders/<id>/paid-notice`
+to the Creator API same-origin, so the purchase cookie stays first-party there.
+The staging blueprint still lists the buyer preview image as a third web
+service while the Pages cutover is pending; that image serves the static build
+and health routes only and does not own the buyer proxy. The static hosts run no
+process of ours, so the contract's rule (a target may not add a process the file
+does not name) is intact.
 
 The API rewrites are what make console sign-in work. `onrender.com` is on the
 public suffix list, so `flea-market-dashboard.onrender.com` and
@@ -1071,8 +1144,8 @@ API, and `/*` falls back to `index.html`. Each destination repeats its source
 prefix, because `*` carries only the part after the prefix. The bundle names no
 API base (`VITE_CREATOR_API_URL` is unset), so it calls those same-origin paths.
 The `hb_oidc`, `hb_session` and `hb_github` cookies are then first-party to the
-browser, which stores them. The buyer service's proxy keeps the public purchase
-cookie first-party on the buyer host instead.
+browser, which stores them. The buyer site's Pages Function keeps the public
+purchase cookie first-party on the buyer site instead.
 
 Render does not document whether an external rewrite returns the upstream's
 `Set-Cookie` response header. Sign-in depends on it, so verify it after the
@@ -1122,8 +1195,8 @@ by hand with no laptop awake, no tunnel, and no re-attach after every restart. T
   `HUMMINGBIRD_API_TOKEN`. The platform never receives a Paddle event. No money
   moves.
   The face is off unless both values are set. `HUMMINGBIRD_PLATFORM` names the
-  platform: `production` or `staging` (both
-  `https://hummingbird-buyer-sg.onrender.com`, the buyer host) or `development`
+  platform: `production` or `staging` (the deployed buyer site host) or
+  `development`
   (`http://buyer.localhost:8080`, the default). A Pay uses the handoff's
   `platform_base_url` instead when its origin is the platform's own or one named
   in `FAKE_ALLOWED_PLATFORM_ORIGINS`; any other origin is ignored, so a crafted
@@ -1152,10 +1225,12 @@ The free plan is its own shape rather than the paid one with a smaller bill:
   while they are mostly idle.
 - A free service stops after 15 idle minutes and takes about a minute to wake.
   A cold start is part of the request budget, not a defect.
-- The buyer service is a third image instance, and the fake creator is a fourth
-  service. They are affordable only because they sleep: a few hours of manual
-  testing a day is tens of hours a month. A schedule that pings one would hold
-  730 hours by itself and suspend the workspace.
+- The buyer preview service is a third image instance while it remains in the
+  blueprint, and the fake creator is a fourth service. They are affordable only
+  because they sleep: a few hours of manual testing a day is tens of hours a
+  month. Cloudflare Pages serves the production buyer site without a Render
+  instance. A schedule that pings one service would hold 730 hours by itself and
+  suspend the workspace.
 - No `preDeployCommand` and no cron service. The first absence is why the
   migration runs inside each service; the second is why the sweep is scheduled
   by `.github/workflows/sweep-stg.yml` instead of by a process here.
@@ -1224,8 +1299,8 @@ database credential at all.
 URLs that name this deployment and do not exist until the first deploy does.
 Render asks for them when the blueprint is created — after that they live under
 **Service → Environment** — and they come from the deployment's secret store,
-the same source `scripts/render-env.sh` reads on a compose host. The buyer host
-is already fixed by its service name, so `BUYER_URL`, `BUYER_ORIGIN` and the
+the same source `scripts/render-env.sh` reads on a compose host. The buyer site host
+is the Cloudflare Pages custom domain, so `BUYER_URL`, `BUYER_ORIGIN` and the
 fake creator's `FAKE_ALLOWED_PLATFORM_ORIGINS` are committed `value` entries.
 
 No creator-sale provider credential is in this inventory: the platform stores
@@ -1245,7 +1320,7 @@ What must exist before the first deploy, once per workspace:
 | `RENDER_HOOK_BUYER`          | GitHub environment `stg`, secret — the hook URL            |
 | `RENDER_HOOK_DASHBOARD`      | GitHub environment `stg`, secret — the hook URL            |
 | `RENDER_READY_URL`           | environment `stg` variable, the creator API's URL          |
-| `RENDER_BUYER_URL`           | environment `stg` variable, the buyer service's URL        |
+| `RENDER_BUYER_URL`           | environment `stg` variable, the buyer preview service's URL |
 | `RENDER_DASHBOARD_URL`       | environment `stg` variable, the static site's URL          |
 | `STG_DATABASE_URL`           | environment `stg`, secret — the Neon URL                   |
 | a `:stg` tag in the registry | `promote.yml`, run once before the first sync              |
@@ -1308,18 +1383,18 @@ release, so a fleet without the secret still deploys the four platform roles.
 A hook that answers other than 2xx is an error, because a stale service id or
 key would otherwise look like a successful deploy.
 
-The console site is same-origin with the API, and the buyer service is
-same-origin with its public API proxy, so these values have to agree, or the
-pages load and then fail silently:
+The console site is same-origin with the API, and the buyer site is same-origin
+with its public API proxy, so these values have to agree, or the pages load and
+then fail silently:
 
 | value                             | lives in                           | names                                       |
 | --------------------------------- | ---------------------------------- | ------------------------------------------- |
 | `DASHBOARD_ORIGIN`                | creator API env, `sync: false`     | the static site's origin exactly            |
 | `CREATOR_API_PUBLIC_URL`          | creator API env, `sync: false`     | the static site's origin                    |
 | `DASHBOARD_URL`                   | creator API env, `sync: false`     | the static site's origin                    |
-| `BUYER_URL`                       | creator API env, blueprint `value` | the buyer service's origin                  |
-| `BUYER_ORIGIN`                    | creator API env, blueprint `value` | the buyer service's origin                  |
-| `CREATOR_API_UPSTREAM`            | buyer service blueprint value      | the Creator API's public origin             |
+| `BUYER_URL`                       | creator API env, blueprint `value` | the buyer site's origin                     |
+| `BUYER_ORIGIN`                    | creator API env, blueprint `value` | the buyer site's origin                     |
+| `CREATOR_API_UPSTREAM`            | Cloudflare Pages project bindings  | the Creator API's public origin             |
 | `VITE_CREATOR_API_URL`            | nowhere; the bundle calls the site | the API paths the console's rewrites proxy  |
 
 `CREATOR_API_PUBLIC_URL` sets the OAuth redirect base, so the callback
@@ -1332,8 +1407,8 @@ origin guard's same-host check does not match and the named origin is what
 allows the request. The session cookie therefore stays `SameSite=None; Secure`,
 which is correct and now first-party.
 
-The static site renders the console bundle and the buyer service renders the
-buyer bundle. The creator's API token never reaches the browser. A changed
+The static site renders the console bundle and the Cloudflare Pages buyer site
+renders the buyer bundle. The creator's API token never reaches the browser. A changed
 console setting needs a site rebuild, not a service restart.
 
 `VITE_SUPPORT_URL` is optional. Set it to the support page's URL and the
@@ -1351,8 +1426,8 @@ names an origin other than the API's own, and the API allows exactly that origin
 Staging does not use it, because `SameSite=None` is not enough on mobile: Safari
 blocks third-party cookies by default, and sign-in silently returns to the login
 page. Same-origin, either through the static host's rewrites or through one host
-serving both, is the shape that works on a phone. The buyer host meets the same
-rule through its own same-origin public proxy, so the purchase cookie stays
+serving both, is the shape that works on a phone. The buyer site meets the same
+rule through its Cloudflare Pages Function proxy, so the purchase cookie stays
 first-party there.
 
 GitHub holds no database credential for this target: migrations run inside the
@@ -1463,11 +1538,12 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
    every missing variable. It never prints a value.
 
 2. Create the named tunnel in the Cloudflare dashboard, point its public
-   hostnames for the API, dashboard and buyer pages at `http://edge:8080` (the
-   compose service name, reachable on the compose network), and put the tunnel
-   token in `CLOUDFLARE_TUNNEL_TOKEN`. The edge routes the buyer host by its
-   `Host` header, so set `BUYER_HOST` to that public hostname. The tunnel is a
-   container in the stack, so there is nothing to start beside it. Set
+   hostnames for the API and dashboard at `http://edge:8080` (the compose
+   service name, reachable on the compose network), and put the tunnel token in
+   `CLOUDFLARE_TUNNEL_TOKEN`. The edge routes a local buyer preview by its
+   `Host` header, so set `BUYER_HOST` to that local preview hostname; the
+   production buyer hostname points at the Cloudflare Pages project. The tunnel
+   is a container in the stack, so there is nothing to start beside it. Set
    `CREATOR_API_PUBLIC_URL`, `DASHBOARD_URL`, `DASHBOARD_ORIGIN`, `BUYER_URL`
    and `BUYER_ORIGIN` to the matching public hosts.
 
@@ -1503,7 +1579,7 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
 
 Two limits to know. The edge publishes its port on the host, so on a shared
 network it is reachable from other hosts; use a firewall or a trusted network.
-The APIs and buyer server publish nothing. `check` states
+The APIs and buyer preview server publish nothing. `check` states
 `NODE_ENV=development` because it uses the stack's compose postgres and the
 dashboard and buyer origins on loopback; every mode except `development` and `test` refuses the creator
 endpoint allowlist. `up` runs in production mode and sets no allowlist.
@@ -1539,7 +1615,7 @@ Creator API and the Usage API, runs `scripts/buyer-smoke.mjs` against them,
 and tears everything down. It exits non-zero on the first failure and prints
 the tail of each process log when it fails. The dashboard and buyer page
 builds are static files and no smoke step reads them, so the wrapper does not
-start the dashboard or buyer server.
+start the dashboard or buyer preview server.
 
 This is a test fixture on the host, not a deploy path. It runs the built
 binaries directly so the money path can be driven without a container build.

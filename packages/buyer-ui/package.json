@@ -6,6 +6,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./buyer.css": "./src/buyer.css",
+    "./BuyerOffer": "./src/BuyerOffer.tsx",
+    "./StorefrontPages": "./src/StorefrontPages.tsx",
+    "./StorefrontView": "./src/StorefrontView.tsx",
     "./storefront": {
       "types": "./dist/storefront.d.ts",
       "import": "./dist/storefront.js"

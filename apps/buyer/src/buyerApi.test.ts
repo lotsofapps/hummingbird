@@ -64,6 +64,83 @@ describe('buyer API client', () => {
     );
   });
 
+  it('reads a public project and the remaining public routes', async () => {
+    fetchMock.mockReturnValueOnce(json(200, { public_id: 'pub 1' }));
+    expect(await api.publicProject('pub 1')).toEqual({ public_id: 'pub 1' });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/public/projects/pub%201',
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    );
+
+    fetchMock.mockReturnValueOnce(
+      json(200, { valid: true, discount_minor: 100 }),
+    );
+    await api.quoteCoupon({ sellable_item_link_id: 'link-1', code: 'SAVE' });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/public/coupons/quote',
+      expect.objectContaining({ method: 'POST' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, { ticket: 'view' }));
+    await api.ticket('tok en');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/public/tickets/tok%20en',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, { entitlement: true }));
+    await api.redeemTicket('tok en');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/public/tickets/tok%20en/redeem',
+      expect.objectContaining({ method: 'POST' }),
+    );
+
+    fetchMock.mockReturnValueOnce(json(200, { claim_code: 'code-1' }));
+    await api.claimTicketCode('tok en');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/v1/public/tickets/tok%20en/claim-code',
+      expect.objectContaining({ method: 'POST' }),
+    );
+
+    fetchMock.mockReturnValueOnce(new Response(null, { status: 204 }));
+    expect(await api.publicItem('empty')).toBeUndefined();
+  });
+
+  it('reports API errors and request ids', async () => {
+    fetchMock.mockReturnValueOnce(
+      json(500, {
+        code: 'unavailable',
+        message: 'Try later',
+        request_id: 'req-1',
+      }),
+    );
+    await expect(api.publicItem('x')).rejects.toMatchObject({
+      status: 500,
+      code: 'unavailable',
+      message: 'Try later',
+      requestId: 'req-1',
+    });
+
+    fetchMock.mockReturnValueOnce(
+      Promise.resolve(new Response('not json', { status: 502 })),
+    );
+    await expect(api.publicItem('y')).rejects.toMatchObject({
+      status: 502,
+      code: 'unavailable',
+      message: 'Request failed',
+    });
+
+    fetchMock.mockReturnValueOnce(
+      Promise.resolve(
+        new Response(JSON.stringify({ message: 'Bad' }), { status: 400 }),
+      ),
+    );
+    await expect(api.publicItem('z')).rejects.toMatchObject({
+      status: 400,
+      message: 'Bad',
+    });
+  });
+
   it('omits the recovery email from checkout when the buyer leaves it blank', async () => {
     fetchMock.mockReturnValueOnce(
       json(200, {

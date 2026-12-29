@@ -1,5 +1,6 @@
 import { BuyerShell } from '@hummingbird/buyer-ui';
 import { BuyPage } from './pages/BuyPage';
+import { ProjectPage } from './pages/ProjectPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { PurchasesPage } from './pages/PurchasesPage';
 import { RecoverPage } from './pages/RecoverPage';
@@ -24,6 +25,16 @@ export function App() {
       // A malformed escape cannot name an item; the API will answer 404.
     }
     return <BuyPage linkId={linkId} />;
+  }
+  if (path.startsWith('/p/')) {
+    const raw = path.slice('/p/'.length);
+    let publicId = raw;
+    try {
+      publicId = decodeURIComponent(raw);
+    } catch {
+      // A malformed escape cannot name a project; the API will answer 404.
+    }
+    return <ProjectPage publicId={publicId} />;
   }
   if (path === '/purchase') return <PurchasePage />;
   if (path === '/purchases') return <PurchasesPage />;

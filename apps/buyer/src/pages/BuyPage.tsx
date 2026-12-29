@@ -1,23 +1,5 @@
-import { useCallback } from 'react';
-import {
-  api,
-  BuyerOffer,
-  BuyerShell,
-  ErrorBanner,
-  Loading,
-  useRemote,
-} from '@hummingbird/buyer-ui';
+import { BuyPageView } from '@hummingbird/buyer-ui/StorefrontPages';
 
 export function BuyPage({ linkId }: { linkId: string }) {
-  const load = useCallback(() => api.publicItem(linkId), [linkId]);
-  const item = useRemote(load);
-  const data = item.data;
-
-  return (
-    <BuyerShell>
-      {item.loading ? <Loading /> : null}
-      {item.error ? <ErrorBanner message={item.error} /> : null}
-      {data ? <BuyerOffer item={data} linkId={linkId} /> : null}
-    </BuyerShell>
-  );
+  return <BuyPageView linkId={linkId} />;
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// The buyer host's server: static buyer build plus same-origin proxy to the
-// Creator API. See server.ts for the route boundary.
+// The static buyer build preview server. Production serves the build from
+// Cloudflare Pages with the function in apps/buyer/functions owning the proxy.
 import { createBuyerServer } from './server.js';
 
 function integer(name: string, fallback: number): number {
@@ -20,20 +20,14 @@ function text(name: string): string | undefined {
 const port = integer('PORT', 3002);
 if (port < 0 || port > 65535) throw new Error('PORT must be a port number');
 const host = text('HOST') ?? '0.0.0.0';
-const upstream = text('CREATOR_API_UPSTREAM');
-
 const buyer = createBuyerServer({
-  ...(upstream ? { creatorApiUpstream: upstream } : {}),
   version: text('HB_VERSION') ?? null,
   commit: text('HB_COMMIT') ?? null,
-  log: (line) => process.stdout.write(`${JSON.stringify(line)}\n`),
 });
 
 try {
   const { url } = await buyer.listen(port, host);
-  process.stdout.write(
-    `buyer listening on ${url} (proxying to ${upstream ?? 'http://creator-api:3000'})\n`,
-  );
+  process.stdout.write(`buyer listening on ${url}\n`);
 } catch (error) {
   process.stderr.write(
     `buyer failed to start: ${

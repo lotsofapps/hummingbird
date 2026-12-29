@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { PublicItem } from '@hummingbird/contracts';
-import { BuyerOffer } from '@hummingbird/buyer-ui';
+import { BuyerOffer } from '@hummingbird/buyer-ui/BuyerOffer';
 
 function publicItem(overrides: Partial<PublicItem> = {}): PublicItem {
   return {
@@ -47,9 +47,10 @@ describe('buyer offer', () => {
   it('renders the offer content from the public item', () => {
     const html = renderToStaticMarkup(<BuyerOffer item={publicItem()} />);
     expect(html).toContain('data-buyer-page');
-    expect(html).toContain('buyer-offer t-slip acc-rust');
+    expect(html).toContain('t-slip acc-rust');
     expect(html).toContain('Starter');
     expect(html).toContain('Willow Labs');
+    expect(html).toContain('Buy now');
   });
 
   it('renders video and gallery media when links are set', () => {
@@ -59,18 +60,37 @@ describe('buyer offer', () => {
           cover_url: 'https://img.example/cover.png',
           video_url: 'https://img.example/demo.mp4',
           gallery_urls: ['https://img.example/one.png'],
+          project: {
+            ...publicItem().project,
+            theme: 'exhibit',
+          },
         })}
       />,
     );
     expect(html).toContain('src="https://img.example/cover.png"');
     expect(html).toContain('src="https://img.example/demo.mp4"');
-    expect(html).toContain('data-offer-gallery');
+    expect(html).toContain('class="gal"');
     expect(html).toContain('src="https://img.example/one.png"');
   });
 
-  it('falls back to the item image for the cover', () => {
+  it('renders the gallery on the default Slip theme without video', () => {
+    const html = renderToStaticMarkup(
+      <BuyerOffer
+        item={publicItem({
+          video_url: 'https://img.example/demo.mp4',
+          gallery_urls: ['https://img.example/one.png'],
+        })}
+      />,
+    );
+    expect(html).toContain('class="gallery"');
+    expect(html).toContain('src="https://img.example/one.png"');
+    expect(html).not.toContain('src="https://img.example/demo.mp4"');
+  });
+
+  it('falls back to bundled theme offer art when the cover is empty', () => {
     const html = renderToStaticMarkup(<BuyerOffer item={publicItem()} />);
-    expect(html).toContain('src="https://img.example/metadata.png"');
+    expect(html).toContain('/media/defaults/slip-offer-1.svg');
+    expect(html).not.toContain('img.example/metadata.png');
   });
 
   it('does not render the sample request block', () => {
@@ -91,15 +111,15 @@ describe('buyer offer', () => {
         linkId="link-1"
       />,
     );
-    expect(html).toContain('class="buyer-form"');
+    expect(html).toContain('class="buyform"');
     expect(html).toContain('data-buyer-retry-note');
     expect(html).toContain(
       'The seller’s service could not be reached. Try again.',
     );
     expect(html).toContain('>Try again</button>');
     expect(html).not.toContain('data-buyer-paused');
-    expect(html).not.toContain('BUYING IS PAUSED');
-    expect(html).not.toContain('Buy now');
+    expect(html).not.toContain('Not available right now');
+    expect(html).not.toContain('>Buy now</button>');
   });
 
   it('shows the paused state with the creator reason when unavailable', () => {
@@ -116,10 +136,10 @@ describe('buyer offer', () => {
     );
     expect(html).toContain('data-buyer-paused');
     expect(html).toContain('Down for maintenance');
-    expect(html).toContain('Buy now · paused');
+    expect(html).toContain('Not available right now');
+    expect(html).toContain('>Not available</button>');
     expect(html).not.toContain('Try again');
-    expect(html).toContain(
-      '<button type="submit" class="buyer-buy" disabled="">Buy now · paused</button>',
-    );
+    expect(html).not.toContain('class="buyform"');
+    expect(html).not.toContain('<input class="email"');
   });
 });

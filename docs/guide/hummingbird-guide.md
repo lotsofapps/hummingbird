@@ -92,7 +92,7 @@ Raw guide files:
 | Direct sale | `POST /v1/tickets`, `POST /v1/items/:id/claim-code`, `POST /v1/items/:id/integration-links`, `GET /v1/items/:id/integration-links?project_id=`, `DELETE /v1/integration-links/:id?project_id=` |
 | Paid notice | `POST /v1/orders/:id/paid-notice` |
 | Orders and creator reads | `GET /v1/orders?project_id=&limit=`, `GET /v1/orders/:id?project_id=`, `GET /v1/entitlements?project_id=&limit=`, `GET /v1/claims?project_id=&limit=`, `POST /v1/claims/:id/reveal?project_id=`, `GET /v1/entitlements/:id/balance?project_id=`, `GET /v1/audit?project_id=&limit=`, `GET /v1/alerts?project_id=&limit=` |
-| Public buyer | Buyer pages `GET /p/:publicId` and `GET /buy/:linkId`; API `GET /v1/public/config`, `GET /v1/public/projects/:publicId`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `GET /v1/public/purchases`, `POST /v1/public/claims/preview`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
+| Public buyer | Static buyer pages on Cloudflare Pages (`/p/:publicId`, `/buy/:linkId`, `/purchase`, `/purchases`, `/recover`, `/redeem`, `/ticket/:token`) reading live data through the same-origin Pages Function proxy; API `GET /v1/public/config`, `GET /v1/public/projects/:publicId`, `GET /v1/public/items/:linkId`, `POST /v1/public/coupons/quote`, `POST /v1/public/checkouts`, `GET /v1/public/purchase`, `GET /v1/public/purchases`, `POST /v1/public/claims/preview`, `POST /v1/public/claims/redeem`, `GET /v1/public/tickets/:token`, `POST /v1/public/tickets/:token/redeem`, `POST /v1/public/tickets/:token/claim-code`, `POST /v1/public/integrations/:token/claim-code` |
 | Purchase recovery | `POST /v1/public/purchase-recovery`, `POST /v1/public/purchase-recovery/verify`, `GET /v1/public/purchase-recovery/orders`, `POST /v1/public/purchase-recovery/handle` |
 | Usage API | `POST /v1/usage/hold`, `POST /v1/usage/settle`, `POST /v1/usage/release`, `GET /v1/entitlements/:id/balance` |
 | Operator | `/v1/operator/creators`, `/v1/operator/creators/:creatorId/verified-email`, `/v1/operator/creators/:creatorId/api-tokens`, `/v1/operator/creators/:creatorId/endpoint`, `/v1/operator/creators/:creatorId/api-tokens/:tokenId`, `/v1/operator/entitlements/:entitlementId/revoke`, `/v1/operator/requests`, `/v1/operator/orders/:orderId/support-handle` |
@@ -133,7 +133,7 @@ ledger.
 | Plan and plan version | A price, currency, quota, quota unit, validity, and operation-cost map. A plan can be renamed across all its versions; a version's terms are immutable. Adding a version or rolling back moves every offer on the plan to the new current version, while existing orders keep the version they bought. A plan with no offers or stored records referencing its versions can be deleted. |
 | Offer / item | A sellable item with its own stage (`draft` | `published` | `archived`) that names a plan version, product reference, linked project service (`service_id`), display metadata, and optional media links (`cover_url`, `video_url`, `gallery_urls` up to 6, and `gallery_layout` `grid` | `large`). Its `slug` is its console name and title and is unique per project; `display_metadata.name` is the optional buyer-facing name, and a blank name shows the slug to buyers. One definition, no per-mode copies; it inherits the project status, enabled payment paths, and marketplace theme. Each item has a public `link_id`. |
 | Buyer checkout | The public flow that checks availability each time the offer page loads; an unavailable offer shows the paused state, an unknown one keeps the form with `Try again`, and an available one creates an order with a 30-minute payment window and sends the buyer to the checkout page URL. The platform makes no reservation for public checkout. |
-| Buy link and purchase page | `/p/<public_id>` is the project's unlisted storefront page for a live project, and `/buy/<link_id>` is the offer's buy page in the project's theme (Slip, Exhibit, Index, Pillow, Prompt or Stamp). Both are server-rendered HTML and CSS. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
+| Buy link and purchase page | `/p/<public_id>` is the project's unlisted storefront page for a live project, and `/buy/<link_id>` is the offer's buy page in the project's theme (Slip, Exhibit, Index, Pillow, Prompt or Stamp). Both are static client-rendered React pages built for Cloudflare Pages; the browser fetches live public data through the same-origin Pages Function proxy, and `/buy/<link_id>` posts Buy now to `/v1/public/checkouts` and redirects to `checkout_url`. `/purchase` shows the buyer's order status and, after fulfillment, the claim code; `/purchase?order_id=<uuid>` selects one purchase from the remembered list. `/purchases` lists the purchases remembered on this browser and links each to its purchase page, with the use link while active. `/redeem` takes a claim code alone, shows the item it redeems, and shows the same receipt after claiming. |
 | Claim code | A one-time code that redeems into an entitlement. It can come from a card sale or a Direct sale. Redeem it on `/redeem`, on `/purchase`, or through `POST /v1/public/claims/redeem`. |
 | Claim link / ticket | A Direct sale that gives the buyer a one-time `/ticket/<token>` link instead of a code. The buyer spends it for an access key or a claim code. |
 | Entitlement | The redeemed access right: quota, validity window, budget ledger, and state. Redemption returns an `entitlement_id`, an `access_secret`, `expires_at`, and, when the order snapshot has an offer service URL, a `use_link`. |
@@ -441,10 +441,14 @@ use link, and revocation purges both the secret hash and the encrypted copy.
 
 Buyers do not have platform accounts. A buyer can buy a card sale from a public
 buy link, redeem a claim code on `/redeem` or `/purchase`, or spend a
-Direct sale ticket link. Buyer pages are served by the buyer host
-(`https://hummingbird-buyer-sg.onrender.com` on staging,
-`http://buyer.localhost:8080` in development), separate from the dashboard
-origin used for API calls below.
+Direct sale ticket link. Buyer pages are a static React + Vite build served by
+Cloudflare Pages (`https://<buyer-host>` in staging and production;
+`http://buyer.localhost:8080` is the local preview server), separate from the
+dashboard origin used for API calls below. The static bundle holds no secret;
+the browser fetches live data through the same-origin Pages Function proxy,
+which forwards cookies and `x-forwarded-*` headers so `hb_purchase` stays
+first-party, and availability remains a server-side check inside the public
+item read.
 
 ### Project page and themes
 
@@ -460,7 +464,7 @@ not-available page.
 
 Each project picks one of six themes and one accent. Slip (default) uses warm paper, serif titles and a quiet list; Exhibit uses a dark ground, bold uppercase titles, an optional intro video and offer video; Index uses a cool white catalogue; Pillow uses a blush ground, rounded cards and pill buttons; Prompt uses a dark terminal look, monospace type and square corners; Stamp uses poster type, hard shadows and accent blocks. Each theme offers three closed accent options: Slip `rust` (default), `pine`, `navy`; Exhibit `amber` (default), `sky`, `lime`; Index `cobalt` (default), `green`, `plum`; Pillow `bubblegum` (default), `grape`, `sea`; Prompt `phosphor` (default), `ice`, `ember`; Stamp `tomato` (default), `acid`, `bubblegum`. Switching theme resets the accent to the new theme's default.
 
-Three closed toggles adjust the theme without changing its fonts or layout: the project Offer list (`cards` | `rows`; defaults rows for Slip, Index and Prompt, cards for Exhibit, Pillow and Stamp), the project Cover style (`image` | `art` | `type`; default `image`), and each offer's Gallery layout (`grid` | `large`; default `grid`). A null toggle uses the theme default. The project mark, cover, intro video, offer cover, video and gallery slots appear in the themes listed in [Media slots](#media-slots). The buyer server renders the pages as HTML and CSS, so layout and states work without JavaScript; an inline script is used only as progressive enhancement to hide or swap media that fails to load and clear the email error while typing, without changing layout, content or appearance.
+Three closed toggles adjust the theme without changing its fonts or layout: the project Offer list (`cards` | `rows`; defaults rows for Slip, Index and Prompt, cards for Exhibit, Pillow and Stamp), the project Cover style (`image` | `art` | `type`; default `image`), and each offer's Gallery layout (`grid` | `large`; default `grid`). A null toggle uses the theme default. The project mark, cover, intro video, offer cover, video and gallery slots appear in the themes listed in [Media slots](#media-slots). The buyer site is a static React + Vite build on Cloudflare Pages. The browser fetches live public data through the same-origin Pages Function proxy, shows plain loading and error states, hides or swaps media that fails to load, re-checks availability on `Try again`, validates email on submit, and posts Buy now to `/v1/public/checkouts`.
 
 The platform serves 36 bundled theme SVGs under `/media/defaults/`: one `<theme>-cover.svg`, four `<theme>-offer-1..4.svg` and one optional `<theme>-mark.svg` for each theme. They count zero creator quota. There are no default marks or galleries. A valid saved creator cover always wins; an empty or failed project cover falls back to `<theme>-cover.svg` for `image` and `art`, or to the theme's typographic cover for `type`; an empty or failed offer cover falls back to `<theme>-offer-N.svg`, where N cycles by 1-based offer position as `((position - 1) mod 4) + 1`.
 
@@ -2018,7 +2022,7 @@ the idempotency key. Response:
 {
   "ticket_id": "<uuid>",
   "order_id": "<uuid>",
-  "link": "https://hummingbird-buyer-sg.onrender.com/ticket/<token>",
+  "link": "https://<buyer-host>/ticket/<token>",
   "state": "active",
   "amount_minor": 2000,
   "currency": "USD",
@@ -2697,7 +2701,7 @@ No auth unless noted.
 
 | Method and path | Request | Response | Errors and remedy |
 | --- | --- | --- | --- |
-| `GET /v1/public/config` | None | `{"buyer_url": string or null}` | `200`; buyer host for building ticket links. |
+| `GET /v1/public/config` | None | `{"buyer_url": string or null}` | `200`; buyer site host for building ticket links. |
 | `GET /v1/public/projects/:publicId` | Path random 12-character project public id | `PublicProject`: `{public_id, name, seller_name, theme, accent, list_layout, cover_style, mark_url, cover_url, intro_video_url, offers}` with published offers in console order, each carrying `link_id`, `slug`, `name`, `cover_url`, `offer_position`, price, quota, validity, `availability` (`available`, `unavailable` or `unknown`) and `purchasable` | `404` unknown, sandbox or archived project; `401` never required. |
 | `GET /v1/public/items/:linkId` | Path public link id | `PublicItem` with `cover_url`, `video_url`, `gallery_urls`, `gallery_layout`, `offer_position`, `availability` (`available`, `unavailable` or `unknown`), `available`, `unavailable_reason`, `on_sale` and derived reason when not on sale, `offer_state` (`published` or `removed`), `project` marketplace metadata (including `list_layout` and `cover_style`), and `purchasable` true only when availability is `available`, on sale and the live path is Provider checkout | `404` unknown item; `401` never required. `purchasable: false` means checkout will refuse with the derived reason; the buy page keeps the form with `Try again` when availability is `unknown`. |
 | `POST /v1/public/coupons/quote` | `{sellable_item_link_id, code}` | `{valid:true, discount_minor, final_price_minor}` or `{valid:false}` | `400` bad body; `404` unknown item; `409` unavailable coupon state. |

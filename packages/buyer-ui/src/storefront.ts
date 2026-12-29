@@ -19,8 +19,13 @@ export type BuyPageOptions = {
   emailError?: boolean;
   idempotencyKey: string;
   notice?: string | null;
-  /** Omit the client-side form behavior for the console's private preview. */
-  preview?: boolean;
+};
+
+export type StorefrontDocument = {
+  title: string;
+  theme: MarketplaceTheme;
+  accent: MarketplaceAccent;
+  content: string;
 };
 
 const recoveryLink = '/recover';
@@ -141,30 +146,28 @@ function endpointHost(url: string): string {
   }
 }
 
+export function themeFontHref(theme: MarketplaceTheme): string {
+  if (theme === 'exhibit')
+    return 'https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@500;600&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap';
+  if (theme === 'index')
+    return 'https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap';
+  if (theme === 'pillow')
+    return 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Sans:opsz,wght@9..40,400..700&display=swap';
+  if (theme === 'prompt')
+    return 'https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@400;500;600;700&display=swap';
+  if (theme === 'stamp')
+    return 'https://fonts.googleapis.com/css2?family=Anton&family=Space+Grotesk:wght@400;500;600;700&display=swap';
+  return 'https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap';
+}
+
 function fontLinks(theme: MarketplaceTheme): string {
   const preconnect =
     '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>';
-  if (theme === 'exhibit')
-    return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@500;600&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">`;
-  if (theme === 'index')
-    return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">`;
-  if (theme === 'pillow')
-    return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Sans:opsz,wght@9..40,400..700&display=swap" rel="stylesheet">`;
-  if (theme === 'prompt')
-    return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">`;
-  if (theme === 'stamp')
-    return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Anton&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">`;
-  return `${preconnect}<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">`;
+  return `${preconnect}<link href="${themeFontHref(theme)}" rel="stylesheet">`;
 }
 
-function documentHtml(input: {
-  title: string;
-  theme: MarketplaceTheme;
-  accent: MarketplaceAccent;
-  content: string;
-  script?: string;
-}): string {
-  const { title, theme, accent, content, script } = input;
+function documentHtml(input: StorefrontDocument): string {
+  const { title, theme, accent, content } = input;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -176,7 +179,6 @@ ${fontLinks(theme)}
 </head>
 <body class="t-${theme} acc-${accent}">
 ${content}
-${script ?? ''}
 </body>
 </html>`;
 }
@@ -586,7 +588,9 @@ function projectContentSoft(
 </div>`;
 }
 
-export function renderProjectPage(project: PublicProject): string {
+export function projectPageDocument(
+  project: PublicProject,
+): StorefrontDocument {
   const theme = themeOf(project.theme);
   const accent = accentOf(theme, project.accent);
   const count = offerCount(project.offers.length);
@@ -596,12 +600,16 @@ export function renderProjectPage(project: PublicProject): string {
   else if (theme === 'pillow' || theme === 'prompt' || theme === 'stamp')
     content = projectContentSoft(theme, project, count);
   else content = projectContentSlip(project, count);
-  return documentHtml({
+  return {
     title: `${project.name} — ${project.seller_name}`,
     theme,
     accent,
     content,
-  });
+  };
+}
+
+export function renderProjectPage(project: PublicProject): string {
+  return documentHtml(projectPageDocument(project));
 }
 
 function includedListClass(
@@ -627,7 +635,7 @@ function pausedNotice(item: PublicItem, buttonClass = 'btn'): string {
   const line = reason
     ? `This offer is unavailable: ${escapeHtml(reason)} Check back later or ask ${seller}.`
     : `This offer is paused by the seller. Check back later or ask ${seller}.`;
-  return `<div class="paused"><b>Not available right now</b>${line}</div>
+  return `<div class="paused" data-buyer-paused><b>Not available right now</b>${line}</div>
 <button class="${buttonClass}" type="button" disabled>Not available</button>
 <p class="fine">No account needed. By buying, you agree to the seller’s terms.</p>`;
 }
@@ -651,7 +659,7 @@ function emailForm(
     ? '\n    <input type="hidden" name="retry" value="1">'
     : '';
   const retryNote = unknown
-    ? '\n    <p class="fine retry-note">The seller’s service could not be reached. Try again.</p>'
+    ? '\n    <p class="fine retry-note" data-buyer-retry-note>The seller’s service could not be reached. Try again.</p>'
     : '';
   return `<form class="buyform" action="/buy/${encodeURIComponent(linkId)}" method="post" novalidate data-buy-form>
     <input type="hidden" name="idempotency_key" value="${escapeHtml(options.idempotencyKey)}">${retryInput}
@@ -852,12 +860,12 @@ function buyContentStandard(
 </div>`;
 }
 
-export function renderBuyPage(
+export function buyPageDocument(
   item: PublicItem,
   linkId: string,
   options: BuyPageOptions,
-): string {
-  if (item.offer_state !== 'published') return renderRemovedOfferPage(item);
+): StorefrontDocument {
+  if (item.offer_state !== 'published') return removedOfferDocument(item);
   const theme = themeOf(item.project.theme);
   const accent = accentOf(theme, item.project.accent);
   const project: PublicProject = {
@@ -874,7 +882,7 @@ export function renderBuyPage(
     offers: [],
   };
   const notice = options.notice
-    ? `<div class="paused"><b>Checkout did not start</b>${escapeHtml(options.notice)}</div>`
+    ? `<div class="paused" data-buyer-notice><b>Checkout did not start</b>${escapeHtml(options.notice)}</div>`
     : '';
   const input: BuyContentInput = {
     item,
@@ -888,26 +896,20 @@ export function renderBuyPage(
   if (theme === 'exhibit') content = buyContentExhibit(input);
   else if (theme === 'index') content = buyContentIndex(input);
   else content = buyContentStandard(input, theme);
-  return documentHtml({
+  return {
     title: `${item.name} — ${item.seller_name}`,
     theme,
     accent,
     content,
-    ...(options.preview ? {} : { script: `<script>${formScript()}</script>` }),
-  });
+  };
 }
 
-function formScript(): string {
-  return `(function(){
-var forms=document.querySelectorAll('form[data-buy-form]');
-for(var i=0;i<forms.length;i++){(function(form){
-var email=form.querySelector('input[name="email"]');
-if(!email)return;
-var error=form.querySelector('.errmsg');
-function clear(){if(error&&error.parentNode){error.parentNode.removeChild(error);}error=null;email.removeAttribute('aria-invalid');email.removeAttribute('aria-describedby');}
-email.addEventListener('input',clear);
-})(forms[i]);}
-})();`;
+export function renderBuyPage(
+  item: PublicItem,
+  linkId: string,
+  options: BuyPageOptions,
+): string {
+  return documentHtml(buyPageDocument(item, linkId, options));
 }
 
 function simpleHeader(theme: MarketplaceTheme, seller?: string | null): string {
@@ -922,11 +924,11 @@ function simpleHeader(theme: MarketplaceTheme, seller?: string | null): string {
   return `<header class="top"><div class="top-r">${inner}</div></header>`;
 }
 
-export function renderProjectNotAvailablePage(
+export function projectNotAvailableDocument(
   seller?: string | null,
   themeInput?: MarketplaceTheme,
   accentInput?: MarketplaceAccent,
-): string {
+): StorefrontDocument {
   const theme = marketplaceThemeView(themeInput);
   const accent = accentOf(theme, accentInput);
   const name = seller?.trim() ?? '';
@@ -945,15 +947,25 @@ export function renderProjectNotAvailablePage(
   } else {
     content = `<div class="wrap">${header}${main}${footer}</div>`;
   }
-  return documentHtml({
+  return {
     title: 'This page is not available',
     theme,
     accent,
     content,
-  });
+  };
 }
 
-export function renderRemovedOfferPage(item: PublicItem): string {
+export function renderProjectNotAvailablePage(
+  seller?: string | null,
+  themeInput?: MarketplaceTheme,
+  accentInput?: MarketplaceAccent,
+): string {
+  return documentHtml(
+    projectNotAvailableDocument(seller, themeInput, accentInput),
+  );
+}
+
+export function removedOfferDocument(item: PublicItem): StorefrontDocument {
   const theme = themeOf(item.project.theme);
   const accent = accentOf(theme, item.project.accent);
   const projectPath = `/p/${encodeURIComponent(item.project.public_id)}`;
@@ -973,16 +985,20 @@ export function renderRemovedOfferPage(item: PublicItem): string {
   } else {
     content = `<div class="wrap"><header class="buy-top"><a class="back" href="${projectPath}">← ${projectName}</a><a class="side" href="${recoveryLink}">Recover purchase</a></header>${body}</div>`;
   }
-  return documentHtml({
+  return {
     title: `This offer is no longer sold — ${item.project.name}`,
     theme,
     accent,
     content,
-  });
+  };
 }
 
-export function renderUnknownOfferPage(): string {
-  return documentHtml({
+export function renderRemovedOfferPage(item: PublicItem): string {
+  return documentHtml(removedOfferDocument(item));
+}
+
+export function unknownOfferDocument(): StorefrontDocument {
+  return {
     title: 'This offer is no longer sold',
     theme: 'slip',
     accent: 'rust',
@@ -993,7 +1009,11 @@ export function renderUnknownOfferPage(): string {
     <p>It was removed by the seller. Other offers are on the project page.</p>
   </main>
 </div>`,
-  });
+  };
+}
+
+export function renderUnknownOfferPage(): string {
+  return documentHtml(unknownOfferDocument());
 }
 
 export function isValidEmail(value: string): boolean {

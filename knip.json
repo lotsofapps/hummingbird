@@ -8,7 +8,7 @@
       "entry": ["scripts/*.mjs"]
     },
     "apps/buyer": {
-      "entry": ["src/server/index.ts"]
+      "entry": ["src/server/index.ts", "functions/[[path]].ts"]
     }
   },
   "ignore": ["design/marketplace/check-contrast.mjs"],
