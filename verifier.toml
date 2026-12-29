@@ -1,0 +1,1905 @@
+[[check]]
+claim_id = "AC-1"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'issues\\ one\\ claim\\ when\\ the\\ same\\ paid\\ notice\\ arrives\\ three\\ times'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-2"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'refuses\\ a\\ second\\ redemption\\ and\\ keeps\\ one\\ entitlement'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-3"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'creates\\ exactly\\ one\\ entitlement\\ under\\ concurrent\\ redemption'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-4"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/ledger.integration.test.ts -t 'does\\ not\\ overspend\\ under\\ 100\\ concurrent\\ two\\-unit\\ authorizations'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-5"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/ledger.integration.test.ts -t 'settles\\ partial\\ usage\\ and\\ replays\\ the\\ result'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-6"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/ledger.integration.test.ts -t 'releases\\ a\\ hold\\ and\\ returns\\ the\\ full\\ amount\\ once|sweeps\\ expired\\ holds\\ without\\ a\\ later\\ entitlement\\ request|expires\\ a\\ hold\\ on\\ a\\ late\\ release\\ attempt\\ and\\ keeps\\ the\\ expiry|expires\\ a\\ hold\\ on\\ a\\ late\\ settle\\ attempt\\ and\\ keeps\\ the\\ expiry'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-7"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/ledger.integration.test.ts -t 'replays\\ settle\\ five\\ times\\ without\\ deducting\\ twice'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-8"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/index.test.ts -t 'maps\\ a\\ refusal\\ reason\\ to\\ its\\ error\\ and\\ keeps\\ budget\\ denials\\ as\\ decisions|rejects\\ an\\ unknown\\ entitlement\\ before\\ the\\ ledger\\ reads\\ it|resolves\\ the\\ entitlement\\ from\\ the\\ access\\ secret\\ alone|refuses\\ an\\ unknown\\ access\\ secret\\ before\\ it\\ prices\\ the\\ operation'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-8"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/ledger.integration.test.ts apps/usage-api/src/server.test.ts -t 'denies\\ authorization\\ for\\ expired\\ and\\ revoked\\ entitlements|denies\\ an\\ authorize\\ whose\\ access\\ secret\\ does\\ not\\ match|refuses\\ a\\ mismatched\\ secret\\ before\\ it\\ reports\\ a\\ missing\\ plan|revokes\\ an\\ entitlement,\\ purges\\ the\\ secret\\ and\\ leaves\\ open\\ holds\\ settlable|rejects\\ a\\ hold\\ without\\ the\\ access\\ secret'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-9"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/index.test.ts -t 'passes\\ the\\ operation\\ check\\ and\\ holds\\ the\\ requested\\ units'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-9"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/ledger.integration.test.ts packages/db/src/operations.integration.test.ts -t 'holds\\ the\\ requested\\ units\\ rather\\ than\\ the\\ plan\\ cost|returns\\ the\\ operation\\ cost\\ of\\ the\\ purchased\\ plan\\ version'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-10"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/ledger.integration.test.ts -t 'allows\\ exactly\\ the\\ budget\\ boundary\\ and\\ denies\\ the\\ next\\ unit|allows\\ an\\ exact\\ one\\-unit\\ request\\ and\\ denies\\ a\\ two\\-unit\\ request'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-11"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/commerce.test.ts -t 'records\\ actor,\\ time,\\ before\\ and\\ after\\ for\\ each\\ state\\ change'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-12"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'updates\\ product_ref\\ after\\ the\\ first\\ order'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-13"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/commerce.test.ts -t 'serves\\ saved\\ display\\ metadata\\ and\\ checks\\ creator\\ availability\\ on\\ each\\ offer\\ load'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-13"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/creator-api/src/publish.integration.test.ts packages/db/src/commerce.integration.test.ts -t 'publishes\\ stored\\ display\\ metadata\\ without\\ calling\\ the\\ creator|asks\\ the\\ creator\\ for\\ availability\\ on\\ each\\ public\\ page\\ load|serves\\ the\\ saved\\ display\\ metadata\\ without\\ a\\ creator\\ fetch'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-14"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/commerce.test.ts -t 'serves\\ saved\\ display\\ metadata\\ and\\ checks\\ creator\\ availability\\ on\\ each\\ offer\\ load|shows\\ the\\ reason\\ the\\ creator\\ returned\\ when\\ availability\\ is\\ false|uses\\ the\\ not\\-answering\\ reason\\ when\\ availability\\ has\\ no\\ reason|treats\\ an\\ availability\\ transport\\ failure\\ as\\ unknown\\ and\\ still\\ allows\\ checkout'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-14"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/creator-api/src/publish.integration.test.ts -t 'marks\\ the\\ offer\\ unknown\\ and\\ warns\\ once\\ when\\ availability\\ returns\\ 500|marks\\ the\\ offer\\ unknown\\ and\\ warns\\ once\\ when\\ availability\\ times\\ out'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-14"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/buyer/src/BuyerOffer.test.tsx -t 'shows\\ the\\ paused\\ state\\ with\\ the\\ creator\\ reason\\ when\\ unavailable|keeps\\ the\\ form\\ and\\ offers\\ Try\\ again\\ when\\ availability\\ is\\ unknown'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-15"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/providers/src/creator-contract-check.test.ts -t 'passes\\ an\\ endpoint\\ that\\ answers\\ availability\\ and\\ its\\ probe|fails\\ an\\ endpoint\\ that\\ breaks\\ the\\ availability\\ contract'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-16"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/commerce.test.ts -t 'marks\\ an\\ order\\ paid\\ from\\ a\\ creator\\ notice\\ with\\ its\\ reported\\ amount,\\ currency\\ and\\ claim\\ code|answers\\ duplicate\\ when\\ the\\ paid\\ notice\\ was\\ already\\ recorded\\ and\\ sends\\ no\\ email'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-16"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'records\\ one\\ paid\\ notice\\ and\\ issues\\ one\\ claim\\ atomically|issues\\ one\\ claim\\ when\\ the\\ same\\ paid\\ notice\\ arrives\\ three\\ times|answers\\ duplicate\\ for\\ a\\ repeated\\ paid\\ notice\\ and\\ keeps\\ the\\ first\\ claim'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-17"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/commerce.test.ts -t 'maps a (?:key|late|state) refusal to (?:forbidden|conflict)|expires\\ due\\ unpaid\\ orders\\ through\\ the\\ store\\ in\\ bounded\\ batches'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-17"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'refuses\\ a\\ paid\\ notice\\ at\\ or\\ after\\ payment_due_at\\ without\\ changing\\ the\\ order|closes\\ due\\ unpaid\\ platform\\ orders\\ and\\ records\\ one\\ audit\\ row'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-18"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'keeps\\ the\\ order\\ snapshot\\ after\\ the\\ source\\ plan\\ and\\ metadata\\ change|reads\\ the\\ purchased\\ product\\ reference\\ after\\ the\\ item\\ changes'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-19"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/session.test.ts apps/creator-api/src/server.test.ts -t 'reports\\ a\\ verified\\ identity\\ without\\ a\\ provisioned\\ tenant|re\\-checks\\ the\\ mapping\\ on\\ every\\ session\\ read|refuses\\ a\\ sign\\-in\\ with\\ an\\ unverified\\ or\\ missing\\ email|records\\ the\\ issuer\\ and\\ subject\\ of\\ an\\ unprovisioned\\ sign\\-in|denies\\ a\\ user\\ without\\ a\\ provisioned\\ creator\\ tenant|returns\\ one\\ order\\ and\\ hides\\ another\\ tenant\\ order'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-20"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'stores\\ the\\ recovery\\ email\\ encrypted\\ and\\ finds\\ unpaid\\-free\\ orders\\ by\\ hash|consumes\\ a\\ recovery\\ code\\ once\\ and\\ limits\\ wrong\\ attempts|expires\\ a\\ recovery\\ code\\ after\\ fifteen\\ minutes|binds\\ a\\ recovery\\ session\\ to\\ the\\ captured\\ orders\\ and\\ issues\\ a\\ fresh\\ handle'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-21"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts packages/db/src/reads.integration.test.ts -t 'queues\\ one\\ confirmation\\ alert\\ and\\ marks\\ its\\ delivery|alerts\\ once\\ at\\ fifteen\\ minutes\\ after\\ payment\\ and\\ keeps\\ retrying\\ without\\ a\\ claim|lists\\ alerts\\ newest\\ first,\\ scoped\\ to\\ the\\ tenant,\\ with\\ delivery\\ state'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-22"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/buyer/src/pages/BuyPage.test.tsx apps/buyer/src/buyerApi.test.ts -t 'is\\ collapsed\\ by\\ default\\ and\\ shows\\ the\\ approved\\ recovery\\-only\\ text|omits\\ the\\ recovery\\ email\\ from\\ checkout\\ when\\ the\\ buyer\\ leaves\\ it\\ blank'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-23"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/notifications.test.ts apps/creator-api/src/server.test.ts -t 'masks\\ every\\ character\\ after\\ the\\ first\\ in\\ the\\ local\\ part|stores\\ the\\ address\\ encrypted\\ and\\ never\\ returns\\ it\\ in\\ full|reads\\ the\\ stored\\ address\\ masked\\ and\\ returns\\ null\\ when\\ unset|clears\\ the\\ address\\ when\\ the\\ creator\\ sets\\ null|trims\\ the\\ address\\ before\\ storing\\ it|binds\\ and\\ clears\\ the\\ notification\\ email\\ for\\ the\\ authenticated\\ creator|reads\\ the\\ masked\\ notification\\ email\\ for\\ the\\ authenticated\\ creator|requires\\ an\\ API\\ token\\ to\\ read\\ the\\ notification\\ email|rejects\\ a\\ malformed\\ notification\\ email\\ without\\ storing\\ it'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-24"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/reads.integration.test.ts -t 'lists\\ alerts\\ newest\\ first,\\ scoped\\ to\\ the\\ tenant,\\ with\\ delivery\\ state'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-25"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/providers/src/github.test.ts -t 'signs\\ a\\ provisioned\\ GitHub\\ identity\\ in\\ and\\ scopes\\ the\\ session\\ to\\ its\\ tenant|builds\\ an\\ authorization\\ URL\\ with\\ state\\ and\\ PKCE\\ S256|exchanges\\ a\\ code\\ and\\ uses\\ the\\ numeric\\ account\\ id\\ as\\ the\\ subject|reports\\ no\\ verified\\ email\\ when\\ the\\ primary\\ address\\ is\\ unverified\\ or\\ absent'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-26"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'starts\\ sign\\-in\\ and\\ sets\\ a\\ short\\-lived\\ pending\\ cookie|sets\\ a\\ session\\ cookie\\ and\\ redirects\\ to\\ the\\ dashboard|records\\ why\\ a\\ sign\\-in\\ was\\ refused,\\ and\\ never\\ the\\ code'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-27"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'offers\\ only\\ the\\ providers\\ whose\\ credentials\\ are\\ complete\\ and\\ refuses\\ the\\ rest'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-28"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'signs\\ in\\ the\\ same\\ creator\\ through\\ either\\ provider\\ when\\ the\\ verified\\ email\\ matches'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-29"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'every\\ place\\ and\\ Setup\\ page\\ renders\\ at\\ 390\\ and\\ 1280\\ px\\ without\\ console\\ error\\ or\\ 5xx'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-30"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'records\\ the\\ issuer\\ and\\ subject\\ of\\ an\\ unprovisioned\\ sign\\-in'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-31"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'attaches\\ a\\ creator\\ endpoint\\ without\\ SQL'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-32"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'refuses\\ an\\ unauthenticated\\ attach,\\ a\\ plaintext\\ endpoint\\ and\\ an\\ unknown\\ creator'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-33"
+scope = "E2E"
+oracle = "manual"
+tier = "e2e"
+gate = "observe"
+
+[[check]]
+claim_id = "AC-38"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/reads.test.ts -t 'lists\\ claims\\ with\\ state\\ and\\ budget,\\ never\\ the\\ code,\\ and\\ hides\\ another\\ tenant\\ claim|maps\\ claims\\ with\\ one\\ state\\ word\\ and\\ the\\ ledger\\ budget,\\ never\\ the\\ code'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-39"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/reads.test.ts -t 'reveals\\ the\\ code\\ once,\\ writes\\ one\\ audit\\ row,\\ and\\ the\\ list\\ never\\ contains\\ it|reveals\\ one\\ claim\\ and\\ records\\ exactly\\ one\\ audit\\ row'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-40"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'records\\ the\\ previous\\ values\\ of\\ exactly\\ the\\ columns\\ an\\ item\\ update\\ changed'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-41"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'repoints\\ an\\ item\\ across\\ the\\ project\\ and\\ refuses\\ a\\ version\\ outside\\ it'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-41"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'keeps\\ one\\ option\\ for\\ the\\ current\\ plan\\ using\\ the\\ offer\\ version|lists\\ another\\ plan\\ in\\ the\\ item\\ editor\\ and\\ saves\\ the\\ switch'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-42"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/providers/src/creator-http.test.ts -t 'rejects\\ malformed\\ availability'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-42"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/creator-api/src/publish.integration.test.ts packages/db/src/commerce.integration.test.ts -t 'marks\\ the\\ offer\\ unknown\\ and\\ warns\\ once\\ when\\ availability\\ returns\\ 500|marks\\ the\\ offer\\ unknown\\ and\\ warns\\ once\\ when\\ availability\\ times\\ out|checks\\ availability\\ through\\ the\\ real\\ client|serves\\ the\\ saved\\ display\\ metadata\\ without\\ a\\ creator\\ fetch'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-45"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/offers.test.ts apps/creator-api/src/server.test.ts -t 'adds\\ a\\ plan\\ version\\ for\\ the\\ creator|records\\ the\\ version\\ a\\ new\\ plan\\ version\\ superseded'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-45"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'makes\\ a\\ new\\ plan\\ version\\ current\\ and\\ supersedes\\ exactly\\ one|moves\\ every\\ offer\\ on\\ a\\ plan\\ to\\ a\\ new\\ version\\ and\\ records\\ the\\ moved\\ offers'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-45"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'adds\\ a\\ plan\\ version\\ after\\ a\\ confirm\\ naming\\ the\\ offers\\ that\\ move'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-46"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'rolls\\ a\\ plan\\ back\\ to\\ an\\ older\\ version\\ and\\ moves\\ the\\ plan\\ offers'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-46"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'shows\\ each\\ plan\\ once\\ and\\ rolls\\ back\\ to\\ an\\ older\\ version\\ after\\ a\\ confirm'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-48"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/offers.test.ts -t 'refuses\\ a\\ rollback\\ to\\ the\\ current\\ version\\ with\\ a\\ named\\ reason|refuses\\ a\\ missing,\\ unknown\\ or\\ already\\ current\\ plan\\ rollback'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-48"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'refuses\\ a\\ rollback\\ to\\ the\\ current,\\ an\\ unknown\\ or\\ another\\ creator'\"'\"'s\\ version'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-49"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/creator-api/src/publish.integration.test.ts -t 'issues\\ the\\ claim\\ at\\ once\\ and\\ joins\\ the\\ buyer\\ run'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-50"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/creator-api/src/publish.integration.test.ts -t 'keeps\\ secrets\\ and\\ buyer\\ email\\ out\\ of\\ the\\ run\\ log'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-51"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/fake-buyer/src/server.integration.test.ts -t 'drives\\ the\\ whole\\ money\\ path\\ against\\ the\\ fake\\ creator\\ and\\ reports\\ every\\ step'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-52"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/providers/src/creator-http.test.ts -t 'sends\\ the\\ run\\ id\\ to\\ the\\ creator\\ service\\ and\\ logs\\ it\\ with\\ the\\ answer'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-53"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/fake-buyer/src/server.integration.test.ts -t 'reports\\ a\\ failing\\ step\\ with\\ its\\ cause\\ and\\ leaves\\ the\\ stack\\ up'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-54"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/fake-creator/src/stack.test.ts -t 'starts\\ the\\ same\\ services\\ from\\ one\\ compose\\ file\\ for\\ every\\ environment|differing\\ only\\ in\\ the\\ env\\ file\\ starts\\ the\\ same\\ stack|implements\\ the\\ contract\\ where\\ traffic\\ and\\ TLS\\ are\\ the\\ platform'\"'\"'s\\ job'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-55"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/fake-creator/src/stack.test.ts -t 'keeps\\ the\\ creator\\-side\\ service\\ out\\ of\\ the\\ platform\\ compose\\ file'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-56"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/observability/src/index.test.ts -t 'refuses\\ a\\ line\\ that\\ is\\ missing\\ a\\ required\\ field\\ or\\ invents\\ an\\ event|drops\\ secret\\-shaped\\ fields\\ and\\ email\\-shaped\\ values|drops\\ and\\ refuses\\ a\\ use\\-link\\ code\\ in\\ a\\ field\\ or\\ value'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-57"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/run-events.integration.test.ts -t 'keeps\\ one\\ durable\\ row\\ per\\ checkout\\ step\\ under\\ the\\ run\\ id|purges\\ only\\ rows\\ past\\ the\\ retention\\ period'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-58"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'generates\\ a\\ service\\ secret\\ on\\ create\\ and\\ never\\ returns\\ it\\ again|replaces\\ the\\ endpoint\\ URL\\ and\\ keeps\\ the\\ stored\\ service\\ secret|regenerates\\ the\\ service\\ secret\\ in\\ place\\ without\\ a\\ probe|lists\\ the\\ creator\\ connections\\ without\\ credentials'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-58"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/connections.integration.test.ts -t 'creates\\ an\\ endpoint\\ only\\ with\\ a\\ generated\\ service\\ secret|regenerates\\ the\\ stored\\ service\\ secret\\ in\\ place\\ and\\ audits\\ it|records\\ the\\ creator\\ as\\ the\\ actor\\ of\\ a\\ creator\\-initiated\\ change'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-59"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/creator-endpoints.test.ts -t 'refuses\\ a\\ save\\ whose\\ endpoint\\ times\\ out\\ and\\ keeps\\ the\\ old\\ one|refuses\\ a\\ save\\ whose\\ endpoint\\ rejects\\ the\\ service\\ secret\\ and\\ keeps\\ the\\ old\\ one|stores\\ nothing\\ when\\ the\\ candidate\\ is\\ unreachable|refuses\\ a\\ save\\ whose\\ candidate\\ rejects\\ the\\ service\\ secret\\ and\\ writes\\ nothing'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-60"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/creator-endpoints.test.ts -t 'hides\\ another\\ tenant'\"'\"'s\\ endpoint\\ from\\ read,\\ save\\ and\\ remove|answers\\ not\\ found\\ when\\ regenerating\\ another\\ tenant\\ endpoint|answers\\ not\\ found\\ when\\ the\\ test\\ names\\ another\\ tenant\\ endpoint|answers\\ not\\ found\\ for\\ an\\ endpoint\\ another\\ tenant\\ owns'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-62"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/creator-endpoints.test.ts -t 'refuses\\ to\\ remove\\ an\\ endpoint\\ an\\ item\\ still\\ names|names\\ the\\ items\\ that\\ still\\ hold\\ an\\ endpoint\\ instead\\ of\\ removing\\ it'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-63"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'scopes\\ endpoints,\\ plans\\ and\\ items\\ to\\ one\\ project\\ and\\ hides\\ another'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-64"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'refuses\\ an\\ item\\ whose\\ plan\\ version\\ or\\ service\\ belongs\\ to\\ another\\ project'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-65"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'backfills\\ existing\\ resources\\ into\\ one\\ default\\ project\\ and\\ leaves\\ an\\ empty\\ creator\\ empty'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-66"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'refuses\\ checkout\\ for\\ an\\ archived\\ project'\"'\"'s\\ item\\ and\\ keeps\\ its\\ history\\ readable'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-68"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'hides\\ another\\ project'\"'\"'s\\ and\\ another\\ creator'\"'\"'s\\ rows\\ from\\ a\\ project\\-scoped\\ read'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-69"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'applies\\ an\\ item\\ coupon\\ once\\ and\\ snapshots\\ the\\ discount'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-70"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'lets\\ exactly\\ one\\ of\\ two\\ concurrent\\ checkouts\\ take\\ the\\ last\\ coupon\\ use'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-71"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'refuses\\ an\\ expired\\ coupon\\ before\\ creating\\ an\\ order'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-72"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'records\\ a\\ differing\\ paid\\ amount\\ and\\ currency\\ and\\ still\\ issues\\ one\\ claim'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-73"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'does\\ not\\ rewrite\\ an\\ order\\ when\\ its\\ coupon\\ changes'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-75"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'redeems\\ a\\ claim\\ into\\ one\\ entitlement\\ and\\ hides\\ the\\ code\\ afterwards'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-76"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'starts\\ checkout\\ and\\ refuses\\ a\\ stale\\ plan\\ version'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-77"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'derives\\ the\\ item\\ endpoint,\\ connection\\ and\\ product\\ reference\\ from\\ the\\ project|normalizes\\ the\\ derived\\ endpoint\\ and\\ refuses\\ an\\ item\\ without\\ a\\ project\\ endpoint'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-81"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'seeds\\ a\\ project\\ option\\ set\\ from\\ the\\ template\\ and\\ leaves\\ saved\\ plans\\ unchanged'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-81"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'edits\\ offer\\ options\\ as\\ structured\\ lists\\ with\\ validation\\ and\\ empty\\ states'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-83"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'serves\\ the\\ item\\ preview\\ to\\ the\\ creator\\ alone\\ and\\ writes\\ nothing'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-83"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'gives\\ the\\ item\\ editor\\ a\\ wide\\ sheet\\ and\\ drops\\ the\\ read\\-only\\ provider\\ row|adds\\ one\\ Back\\ control\\ that\\ returns\\ the\\ offer\\ at\\ its\\ old\\ scroll\\ position'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-85"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/commerce.test.ts -t 'marks\\ an\\ order\\ paid\\ from\\ a\\ creator\\ notice\\ with\\ the\\ matching\\ key|marks\\ an\\ order\\ paid\\ from\\ a\\ creator\\ notice\\ with\\ its\\ reported\\ amount,\\ currency\\ and\\ claim\\ code|answers\\ duplicate\\ when\\ the\\ paid\\ notice\\ was\\ already\\ recorded\\ and\\ sends\\ no\\ email|refuses\\ a\\ paid\\ notice\\ for\\ another\\ tenant\\ order|refuses\\ a\\ paid\\ notice\\ from\\ another\\ tenant\\ inside\\ the\\ store|maps a (?:key|late|state) refusal to (?:forbidden|conflict)'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-85"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'records\\ one\\ paid\\ notice\\ and\\ issues\\ one\\ claim\\ atomically|issues\\ one\\ claim\\ when\\ the\\ same\\ paid\\ notice\\ arrives\\ three\\ times|answers\\ duplicate\\ for\\ a\\ repeated\\ paid\\ notice\\ and\\ keeps\\ the\\ first\\ claim|refuses\\ a\\ paid\\ notice\\ at\\ or\\ after\\ payment_due_at\\ without\\ changing\\ the\\ order|refuses\\ a\\ forged,\\ other\\-tenant\\ or\\ expired\\ paid\\ notice\\ and\\ keeps\\ one\\ claim'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-86"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'mints\\ one\\ direct\\ sale\\ and\\ one\\ link\\ with\\ no\\ creator\\ call;\\ a\\ repeated\\ key\\ returns\\ the\\ same\\ ticket|serializes\\ a\\ concurrent\\ repeat\\ mint\\ to\\ one\\ ticket|mints\\ and\\ redeems\\ while\\ the\\ creator\\ is\\ unreachable\\ without\\ any\\ creator\\ call'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-87"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'races\\ direct\\ redeem\\ and\\ code\\ generation\\ to\\ one\\ winner\\ and\\ never\\ creates\\ both'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-88"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'spends\\ a\\ ticket\\ by\\ direct\\ redeem,\\ returns\\ the\\ secret\\ once,\\ and\\ leaves\\ no\\ code'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-89"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'spends\\ a\\ ticket\\ by\\ code\\ generation\\ and\\ creates\\ the\\ entitlement\\ only\\ when\\ the\\ code\\ is\\ redeemed'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-90"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'redeems\\ a\\ ticket\\ with\\ no\\ creator\\ call\\ and\\ keeps\\ an\\ unspent\\ ticket\\ active\\ after\\ a\\ bad\\ link'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-91"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/reads.test.ts -t 'marks\\ a\\ direct\\ sale\\ order\\ with\\ its\\ ticket\\ state\\ and\\ leaves\\ a\\ card\\ row\\ unchanged'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-91"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'maps\\ a\\ direct\\ sale\\ order\\ to\\ a\\ view\\ with\\ its\\ source'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-92"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/commerce.test.ts -t 'answers\\ every\\ ticket\\ route\\ with\\ one\\ generic\\ refusal\\ and\\ no\\ cached\\ copy|shows\\ one\\ active\\ ticket\\ without\\ its\\ link\\ and\\ never\\ returns\\ the\\ token|spends\\ a\\ ticket\\ once\\ by\\ direct\\ redeem\\ and\\ answers\\ no\\-store|derives\\ a\\ deterministic\\ ticket\\ token\\ from\\ a\\ nonce'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-92"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'mints\\ one\\ direct\\ sale\\ and\\ one\\ link\\ with\\ no\\ creator\\ call;\\ a\\ repeated\\ key\\ returns\\ the\\ same\\ ticket|serializes\\ a\\ concurrent\\ repeat\\ mint\\ to\\ one\\ ticket|spends\\ a\\ ticket\\ by\\ direct\\ redeem,\\ returns\\ the\\ secret\\ once,\\ and\\ leaves\\ no\\ code|redeems\\ a\\ ticket\\ with\\ no\\ creator\\ call\\ and\\ keeps\\ an\\ unspent\\ ticket\\ active\\ after\\ a\\ bad\\ link|expires\\ an\\ unopened\\ ticket\\ in\\ the\\ sweep\\ and\\ stops\\ showing\\ it\\ active'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-93"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'refuses\\ a\\ mint\\ without\\ an\\ API\\ token\\ and\\ writes\\ nothing|refuses\\ a\\ mint\\ naming\\ another\\ tenant'\"'\"'s\\ item\\ and\\ writes\\ nothing|answers\\ a\\ repeated\\ mint\\ for\\ a\\ spent\\ ticket\\ with\\ a\\ conflict,\\ not\\ a\\ server\\ error'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-93"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'refuses\\ another\\ tenant'\"'\"'s\\ or\\ project'\"'\"'s\\ item\\ and\\ an\\ archived\\ project,\\ and\\ writes\\ nothing|keeps\\ a\\ minted\\ ticket\\ spendable\\ after\\ its\\ project\\ is\\ archived'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-94"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'refuses\\ a\\ mint\\ with\\ no\\ known\\ display\\ metadata,\\ a\\ missing\\ current\\ plan\\ or\\ endpoint,\\ and\\ writes\\ nothing|mints\\ and\\ redeems\\ while\\ the\\ creator\\ is\\ unreachable\\ without\\ any\\ creator\\ call'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-95"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'refuses\\ the\\ link\\ at\\ exactly\\ 30\\ days,\\ creates\\ nothing,\\ and\\ allows\\ a\\ fresh\\ mint|expires\\ an\\ unopened\\ ticket\\ in\\ the\\ sweep\\ and\\ stops\\ showing\\ it\\ active'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-96"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/reads.test.ts -t 'issues\\ a\\ claim\\ code\\ for\\ an\\ item\\ and\\ returns\\ nothing\\ else|generates\\ a\\ claim\\ code\\ once\\ and\\ never\\ an\\ access\\ secret|records\\ an\\ external\\ payment\\ code\\ on\\ the\\ sale\\ and\\ returns\\ only\\ the\\ claim\\ code|shows\\ a\\ payment\\ code\\ only\\ on\\ a\\ direct\\ sale\\ claim'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-96"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'issues\\ a\\ claim\\ code,\\ returns\\ the\\ same\\ code\\ for\\ a\\ repeated\\ key,\\ and\\ redeems\\ it\\ once|serializes\\ a\\ concurrent\\ claim\\-code\\ repeat\\ to\\ one\\ code\\ and\\ one\\ spend|refuses\\ an\\ archived\\ item\\ and\\ writes\\ nothing|issues\\ a\\ claim\\ code\\ without\\ any\\ creator\\ call,\\ even\\ when\\ the\\ creator\\ throws'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-97"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/commerce.test.ts packages/application/src/offers.test.ts -t 'uses\\ the\\ live\\ mode\\ checkout\\ page\\ for\\ every\\ offer\\ and\\ refuses\\ when\\ no\\ path\\ is\\ chosen|allows\\ both\\ payment\\ paths\\ in\\ one\\ mode\\ and\\ refuses\\ on\\-site\\ checkout\\ for\\ direct\\ sale\\ alone|saves\\ sandbox\\ and\\ live\\ configs\\ independently\\ and\\ never\\ copies\\ a\\ payment\\ path\\ between\\ modes'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-97"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts packages/db/src/commerce.integration.test.ts -t 'stores\\ per\\-mode\\ config\\ with\\ payment\\ path\\ and\\ checkout\\ URL|stores\\ one\\ HTTPS\\ checkout\\ page\\ on\\ the\\ project|uses\\ the\\ project\\ checkout\\ page\\ for\\ every\\ offer\\ and\\ falls\\ back\\ to\\ none'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-97"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'saves\\ per\\-mode\\ payment\\ config\\ on\\ the\\ Project\\ Payment\\ topic\\ page'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-98"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'lets\\ two\\ creators\\ create\\ the\\ same\\ item\\ name|lets\\ one\\ creator\\ use\\ the\\ same\\ item\\ name\\ in\\ two\\ projects|refuses\\ a\\ second\\ item\\ with\\ the\\ same\\ name\\ in\\ one\\ project'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-99"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'resolves\\ a\\ public\\ item\\ by\\ its\\ link\\ id'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-100"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'never\\ resolves\\ a\\ public\\ item\\ by\\ its\\ slug'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-101"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'accepts\\ the\\ link\\ id\\ on\\ checkout\\ and\\ coupon\\ quote'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-102"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/offers.test.ts apps/creator-api/src/server.test.ts -t 'saves\\ the\\ project\\ marketplace\\ theme,\\ accent\\ and\\ media\\ links\\ with\\ audit|refuses\\ an\\ accent\\ from\\ another\\ theme\\ and\\ non\\-HTTPS\\ marketplace\\ links|saves\\ marketplace\\ settings\\ and\\ refuses\\ invalid\\ theme,\\ accent\\ and\\ media\\ links|defaults\\ omitted\\ marketplace\\ media\\ links\\ to\\ null'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-102"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'finds\\ a\\ live\\ public\\ project\\ with\\ its\\ theme,\\ media\\ and\\ published\\ offers'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-103"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/buyer-ui/src/storefront.test.ts -t 'renders\\ Slip\\ with\\ its\\ cover,\\ offers,\\ paused\\ row,\\ and\\ no\\ Exhibit\\ media|renders\\ Exhibit\\ hero,\\ intro\\ video,\\ cards\\ and\\ paused\\ card|renders\\ Index\\ banner,\\ thumbs\\ with\\ offer\\ art\\ fallback,\\ and\\ paused\\ row|filters\\ invalid\\ media\\ URLs\\ and\\ falls\\ back\\ on\\ unknown\\ theme\\ or\\ accent|hides\\ an\\ intro\\ video\\ link\\ that\\ is\\ not\\ a\\ direct\\ video\\ file'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-103"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/buyer/src/buyer.visual.test.ts -t 'every\\ buyer\\ page\\ renders\\ at\\ 390\\ and\\ 1280\\ px\\ without\\ console\\ error\\ or\\ 5xx|renders\\ the\\ six\\ buyer\\ themes\\ at\\ both\\ widths|renders\\ and\\ buys\\ with\\ JavaScript\\ disabled'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-104"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'a\\ gallery\\ over\\ six\\ or\\ a\\ non\\-https\\ URL\\ is\\ refused'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-104"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'stores\\ offer\\ media\\ links\\ and\\ returns\\ empty\\ defaults'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-105"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'another\\ creator'\"'\"'s\\ item\\ cannot\\ be\\ edited'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-105"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'another\\ creator'\"'\"'s\\ item\\ cannot\\ be\\ edited'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-106"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/migrations-on-data.integration.test.ts -t 'moves\\ old\\ offer\\ presentation\\ into\\ offer\\ and\\ project\\ marketplace\\ fields|accepts\\ six\\ themes,\\ accents\\ and\\ toggle\\ columns\\ in\\ migration\\ 0052'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-107"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/dashboard/src/console/MarketplacePage.test.tsx -t 'shows\\ the\\ project\\ link,\\ theme\\ cards,\\ accents\\ and\\ media\\ fields|offers\\ each\\ theme\\ its\\ own\\ three\\ accents\\ and\\ default\\ list\\ layout|builds\\ the\\ project\\ link,\\ validates\\ media\\ URLs\\ and\\ trims\\ empty\\ slots'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-108"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'accepts\\ a\\ service\\ id\\ on\\ an\\ item\\ and\\ refuses\\ a\\ missing\\ one|requires\\ a\\ service\\ id\\ to\\ create\\ an\\ item\\ or\\ an\\ offer'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-108"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts packages/db/src/commerce.integration.test.ts -t 'derives\\ the\\ item\\ endpoint,\\ connection\\ and\\ product\\ reference\\ from\\ the\\ project|normalizes\\ the\\ derived\\ endpoint\\ and\\ refuses\\ an\\ item\\ without\\ a\\ project\\ endpoint|returns\\ the\\ service\\ URL\\ and\\ encrypted\\ access\\ secret\\ with\\ an\\ active\\ purchase'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-108"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'blocks\\ an\\ offer\\ when\\ the\\ project\\ has\\ no\\ services\\ and\\ links\\ to\\ Your\\ service|prompts\\ for\\ a\\ service\\ on\\ an\\ offer\\ that\\ has\\ none\\ and\\ refuses\\ publish|requires\\ a\\ service\\ in\\ the\\ offer\\ edit\\ sheet\\ and\\ saves\\ the\\ picked\\ service'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-109"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/index.test.ts -t 'resolves\\ the\\ entitlement\\ from\\ the\\ access\\ secret\\ alone|refuses\\ an\\ unknown\\ access\\ secret\\ before\\ it\\ prices\\ the\\ operation|includes\\ the\\ access\\ secret,\\ units\\ and\\ ttl\\ in\\ the\\ idempotency\\ payload'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-109"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/usage-authorize.integration.test.ts -t 'resolves\\ the\\ entitlement\\ from\\ the\\ access\\ secret\\ alone|refuses\\ a\\ wrong\\ access\\ secret\\ as\\ a\\ credential\\ failure|refuses\\ a\\ secret\\ that\\ matches\\ no\\ entitlement\\ and\\ refuses\\ an\\ ambiguous\\ one|holds\\ the\\ requested\\ block\\ when\\ the\\ plan\\ prices\\ the\\ operation|holds\\ the\\ requested\\ units\\ for\\ the\\ requested\\ ttl'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-109"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/fake-creator/src/use.browser.test.ts apps/fake-creator/src/server.test.ts -t 'reads\\ the\\ hb_use\\ query,\\ verifies\\ it,\\ shows\\ quota\\ and\\ settles|shows\\ the\\ denial\\ and\\ keeps\\ the\\ actions\\ hidden\\ when\\ quota\\ is\\ exhausted|rejects\\ an\\ invalid\\ or\\ revoked\\ code\\ with\\ a\\ 403\\ page|rejects\\ a\\ missing\\ code\\ without\\ calling\\ the\\ Usage\\ API|serves\\ a\\ self\\-contained\\ page\\ for\\ the\\ hb_use\\ query\\ and\\ shows\\ quota|rejects\\ a\\ missing,\\ empty\\ or\\ oversized\\ hb_use\\ before\\ calling\\ the\\ Usage\\ API|verifies\\ the\\ hb_use\\ secret\\ with\\ the\\ Usage\\ API\\ and\\ logs\\ no\\ secret|reports\\ an\\ exhaustion\\ denial\\ without\\ calling\\ it\\ an\\ error|passes\\ a\\ refused\\ secret\\ through\\ without\\ echoing\\ it|settles\\ and\\ releases\\ an\\ open\\ hold\\ through\\ the\\ Usage\\ API'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-110"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/offers.test.ts -t 'refuses\\ every\\ selling\\ write\\ in\\ an\\ archived\\ project\\ and\\ writes\\ nothing|keeps\\ offer\\ reads\\ working\\ in\\ an\\ archived\\ project|unarchives\\ a\\ project\\ back\\ to\\ sandbox\\ and\\ records\\ the\\ transition'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-110"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'refuses\\ every\\ selling\\ write\\ in\\ an\\ archived\\ project\\ and\\ restores\\ writes\\ on\\ unarchive'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-110"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/dashboard/src/console/ArchivedProject.test.tsx -t 'marks\\ an\\ archived\\ project\\ in\\ the\\ Projects\\ list|shows\\ Archived\\ on\\ the\\ project\\ Setup\\ page\\ and\\ offers\\ Unarchive|shows\\ archived\\ instead\\ of\\ live\\ in\\ the\\ offer\\ list\\ and\\ disables\\ New\\ offer|shows\\ archived\\ on\\ an\\ item\\ detail\\ and\\ disables\\ edit,\\ duplicate\\ and\\ publish'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-111"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'archives\\ and\\ unarchives\\ a\\ project\\ for\\ the\\ API\\ token\\ owner|refuses\\ every\\ selling\\ write\\ in\\ an\\ archived\\ project\\ with\\ project_archived'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-111"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/creator-api/src/offers.integration.test.ts -t 'refuses\\ selling\\ writes\\ in\\ an\\ archived\\ project\\ and\\ restores\\ them\\ on\\ unarchive'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-111"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/dashboard/src/console/ArchivedProject.test.tsx -t 'shows\\ Archived\\ on\\ the\\ project\\ Setup\\ page\\ and\\ offers\\ Unarchive|shows\\ archived\\ instead\\ of\\ live\\ in\\ the\\ offer\\ list\\ and\\ disables\\ New\\ offer'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-112"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'records\\ an\\ external\\ payment\\ code\\ on\\ the\\ sale\\ and\\ returns\\ only\\ the\\ claim\\ code|refuses\\ a\\ payment\\ code\\ that\\ is\\ empty,\\ too\\ long\\ or\\ not\\ printable\\ ASCII|returns\\ the\\ payment\\ code\\ on\\ a\\ minted\\ ticket\\ link'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-112"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'shows\\ the\\ external\\ payment\\ code\\ on\\ a\\ direct\\ sale|issues\\ a\\ claim\\ code\\ from\\ the\\ item\\ detail\\ once,\\ then\\ forgets\\ it'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-113"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'requires\\ an\\ API\\ token\\ and\\ a\\ valid\\ body\\ to\\ manage\\ integration\\ links|creates\\ one\\ link\\ that\\ is\\ shown\\ once\\ and\\ stores\\ only\\ its\\ hash|lists\\ links\\ without\\ tokens\\ and\\ revokes\\ one|namespaces\\ an\\ integration\\ link\\ call\\ by\\ link,\\ uses\\ no\\ key,\\ and\\ returns\\ only\\ the\\ claim\\ code|refuses\\ unknown,\\ malformed\\ and\\ revoked\\ integration\\ links\\ with\\ one\\ generic\\ response'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-113"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'creates\\ a\\ revocable\\ integration\\ link\\ for\\ one\\ item,\\ stores\\ only\\ its\\ hash,\\ and\\ issues\\ one\\ bound\\ claim\\ code|scopes\\ integration\\ links\\ to\\ one\\ live,\\ ready\\ item\\ and\\ refuses\\ another\\ tenant'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-113"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'shows\\ per\\-item\\ API\\ use\\ and\\ manages\\ one\\ item\\-scoped\\ integration\\ link'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-114"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/offers.test.ts -t 'lists,\\ creates,\\ updates\\ and\\ removes\\ project\\ services\\ with\\ audit|refuses\\ invalid\\ service\\ paths\\ and\\ missing\\ services|refuses\\ service\\ writes\\ in\\ an\\ archived\\ project\\ but\\ still\\ lists\\ them'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-114"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'stores\\ project\\ services\\ per\\ project\\ with\\ unique\\ paths\\ and\\ audit|blocks\\ removing\\ a\\ service\\ while\\ a\\ non\\-archived\\ offer\\ uses\\ it|resolves\\ service\\ and\\ item\\ URLs\\ against\\ the\\ moved\\ Creator\\ endpoint'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-115"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'shows\\ endpoint\\ wording\\ and\\ manages\\ project\\ services\\ on\\ the\\ Your\\ service\\ topics|refuses\\ to\\ add\\ or\\ edit\\ a\\ project\\ service\\ without\\ a\\ Creator\\ endpoint|requires\\ a\\ service\\ in\\ the\\ offer\\ edit\\ sheet\\ and\\ saves\\ the\\ picked\\ service|picks\\ the\\ selected\\ project\\ service\\ for\\ the\\ offer|serves\\ the\\ public\\ guide\\ page\\ and\\ raw\\ files\\ without\\ sign\\-in\\ or\\ API\\ calls'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-116"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/domain/src/service-plan.test.ts packages/application/src/service-plan.test.ts apps/creator-api/src/service-plan.test.ts -t 'grants\\ tier\\ live\\ and\\ sandbox\\ limits\\ and\\ Studio\\ blocks|refuses\\ demotion\\ when\\ the\\ sandbox\\ project\\ limit\\ is\\ full|refuses\\ to\\ sell\\ a\\ sandbox\\ project\\ and\\ keeps\\ its\\ setup\\ reads\\ working|refuses\\ demotion\\ when\\ the\\ sandbox\\ project\\ limit\\ is\\ reached'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-116"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts -t 'enforces\\ the\\ sandbox\\ limit\\ when\\ unarchiving\\ a\\ sandbox\\ project|refuses\\ demotion\\ when\\ the\\ sandbox\\ project\\ limit\\ is\\ full'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-116"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/console/AccountPages.test.tsx apps/dashboard/src/dashboard.visual.test.ts -t 'shows\\ the\\ current\\ plan\\ facts\\ and\\ what\\ it\\ covers\\ without\\ plan\\ notices|changes\\ the\\ plan,\\ edits\\ Studio\\ extra\\ blocks\\ and\\ checks\\ block\\ counts'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-117"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/service-plan.test.ts packages/providers/src/waffo.test.ts -t 'starts\\ checkout\\ for\\ a\\ paid\\ plan\\ and\\ records\\ the\\ pending\\ choice|applies\\ a\\ signed\\ webhook\\ to\\ capacity\\ and\\ audits\\ service\\ restrictions|treats\\ duplicate\\ and\\ stale\\ Waffo\\ webhooks\\ as\\ idempotent\\ no\\-ops|rejects\\ a\\ bad\\ webhook\\ signature\\ or\\ payload|adds\\ one\\ Studio\\ extra\\ block\\ through\\ a\\ hosted\\ checkout|removes\\ one\\ Studio\\ extra\\ block\\ at\\ period\\ end\\ and\\ applies\\ the\\ canceling\\ webhook|gives\\ Studio\\ blocks\\ their\\ live\\-service\\ and\\ sandbox\\ capacity|accepts\\ a\\ matching\\ RSA\\ signature\\ within\\ tolerance|rejects\\ missing,\\ malformed,\\ stale\\ and\\ mismatched\\ signatures|maps\\ an\\ activation\\ to\\ creator,\\ tier,\\ period\\ and\\ order\\ ids|maps\\ every\\ subscription\\ event\\ kind\\ and\\ ignores\\ unrelated\\ events|verifies\\ webhook\\ signatures\\ and\\ parses\\ events\\ with\\ its\\ environment'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-117"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts -t 'stores\\ tier\\ and\\ add\\-on\\ blocks\\ on\\ the\\ creator\\ account\\ and\\ no\\ paid\\ flag\\ on\\ projects|stores\\ the\\ pending\\ checkout\\ choice\\ and\\ audits\\ checkout\\ start|deduplicates\\ webhook\\ event\\ pairs\\ and\\ ignores\\ stale\\ subscription\\ events|ignores\\ out\\-of\\-order\\ extra\\-block\\ webhook\\ events'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-118"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/service-plan.test.ts packages/application/src/service-plan.test.ts -t 'refuses\\ promotion\\ when\\ the\\ project\\ has\\ more\\ services\\ than\\ the\\ plan\\ covers|promotes\\ a\\ sandbox\\ project\\ with\\ no\\ services\\ without\\ a\\ paid\\ plan|refuses\\ new\\ checkout,\\ plan\\ change\\ and\\ promotion\\ on\\ a\\ restricted\\ account|promotes\\ a\\ sandbox\\ project\\ through\\ the\\ plan\\ store\\ with\\ audit'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-118"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts -t 'refuses\\ concurrent\\ promotions\\ beyond\\ live\\-service\\ capacity|demotes\\ a\\ live\\ project,\\ frees\\ live\\-service\\ capacity,\\ keeps\\ configs\\ and\\ audits\\ it'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-118"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/console/ServicePlan.test.tsx apps/dashboard/src/console/ProjectModeSwitch.test.tsx apps/dashboard/src/dashboard.visual.test.ts -t 'shows\\ Go\\ live\\ only\\ for\\ sandbox\\ projects\\ and\\ explains\\ missing\\ live\\-service\\ capacity|shows\\ the\\ sandbox\\ limit\\ refusal\\ with\\ the\\ plan\\ link\\ and\\ busy\\ state|shows\\ the\\ go\\-live\\ disabled\\ reason\\ and\\ plan\\ path\\ on\\ the\\ Setup\\ Project\\ mode\\ page'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-119"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/service-plan.test.ts -t 'builds\\ a\\ 7\\-day\\ grace\\ window\\ when\\ a\\ payment\\ fails|restricts\\ services\\ after\\ past\\-due\\ grace\\ and\\ reports\\ them|refuses\\ checkout\\ while\\ the\\ plan\\ is\\ restricted'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-119"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts -t 'persists\\ grace,\\ restriction\\ state\\ and\\ service\\ restriction\\ across\\ restart|derives\\ service\\-level\\ restriction\\ from\\ live\\ order\\ and\\ restores\\ in\\ reverse|preserves\\ grace\\ when\\ a\\ past\\-due\\ subscription\\ is\\ canceled\\ during\\ the\\ grace\\ window'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-120"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/service-plan.test.ts -t 'scopes\\ service\\-plan\\ reads,\\ checkout\\ and\\ plan\\ change\\ to\\ the\\ authenticated\\ creator|scopes\\ demotion\\ to\\ the\\ authenticated\\ creator|never\\ grants\\ capacity\\ from\\ a\\ browser\\ return\\ alone'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-121"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/service-plan.test.ts packages/application/src/service-plan.test.ts packages/domain/src/service-plan.test.ts -t 'exposes\\ the\\ launch\\ grace\\ notice\\ and\\ buys\\ a\\ tier\\ through\\ Waffo\\ checkout|keeps\\ launch\\-grace\\ live\\ services\\ serving\\ and\\ counts\\ them\\ in\\ the\\ notice|serves\\ all\\ live\\ services\\ during\\ launch\\ grace\\ but\\ reports\\ real\\ availability'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-122"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/service-plan.test.ts apps/creator-api/src/service-plan.test.ts packages/domain/src/service-plan.test.ts -t 'restricts\\ services\\ after\\ past\\-due\\ grace\\ and\\ reports\\ them|exposes\\ service\\-level\\ restriction\\ notices\\ and\\ refuses\\ sales\\ for\\ restricted\\ services|restricts\\ the\\ newest\\ services\\ beyond\\ capacity\\ and\\ restores\\ in\\ reverse'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-122"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts -t 'derives\\ service\\-level\\ restriction\\ from\\ live\\ order\\ and\\ restores\\ in\\ reverse'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-123"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts packages/application/src/offers.test.ts -t 'resolves\\ an\\ item\\ by\\ id\\ without\\ a\\ project\\ when\\ no\\ project\\ is\\ named|serves\\ an\\ item\\ and\\ a\\ plan\\ by\\ id,\\ scoped\\ to\\ the\\ project|resolves\\ an\\ item\\ by\\ id\\ without\\ a\\ project\\ inside\\ its\\ own\\ project'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-123"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'finds\\ an\\ item\\ by\\ id\\ without\\ a\\ project\\ inside\\ the\\ creator\\ only'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-123"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'resolves\\ an\\ old\\ slug\\ link\\ inside\\ the\\ selected\\ project\\ only|opens\\ an\\ item\\-id\\ offer\\ from\\ another\\ project\\ and\\ selects\\ its\\ project'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-124"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/commerce.test.ts -t 'previews\\ an\\ unredeemed\\ claim\\ by\\ hashed\\ code\\ without\\ redeeming\\ it|answers\\ one\\ generic\\ not_found\\ for\\ an\\ unknown\\ or\\ redeemed\\ claim\\ preview'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-124"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'previews\\ an\\ unredeemed\\ claim\\ from\\ its\\ order\\ snapshot\\ and\\ refuses\\ after\\ redemption'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-124"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/buyer/src/buyer.visual.test.ts -t 'previews\\ a\\ claim\\ code,\\ claims\\ it,\\ and\\ shows\\ the\\ live\\ use\\ link\\ receipt|keeps\\ a\\ buyer\\ on\\ the\\ claim\\ code\\ form\\ when\\ the\\ code\\ is\\ not\\ found'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-125"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/migrations-on-data.integration.test.ts -t 'backfills\\ each\\ project\\ from\\ its\\ newest\\ non\\-null\\ plan\\ checkout\\ URL'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-126"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/domain/src/sales.test.ts -t 'derives\\ one\\ on\\-sale\\ reason\\ for\\ every\\ blocking\\ condition'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-126"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/console/ConsoleMessages.test.tsx apps/dashboard/src/dashboard.visual.test.ts -t 'shows\\ the\\ project\\ status,\\ mode\\ switch,\\ on\\-sale\\ line\\ and\\ paused\\ notice|shows\\ On\\ sale\\ for\\ a\\ selling\\ project\\ and\\ no\\ paused\\ notice|shows\\ Go\\ live\\ for\\ a\\ sandbox\\ project|shows\\ one\\ project\\ status\\ badge,\\ the\\ status\\ switch\\ and\\ the\\ on\\-sale\\ line\\ on\\ the\\ Setup\\ Project\\ mode\\ page'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-127"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/offers.test.ts -t 'saves\\ sandbox\\ and\\ live\\ configs\\ independently\\ and\\ never\\ copies\\ a\\ payment\\ path\\ between\\ modes'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-127"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/creator-api/src/offers.integration.test.ts packages/db/src/offers.integration.test.ts -t 'stores\\ per\\-mode\\ config\\ on\\ the\\ project\\ and\\ returns\\ it\\ on\\ project\\ reads|stores\\ per\\-mode\\ config\\ with\\ payment\\ path\\ and\\ checkout\\ URL|stores\\ one\\ HTTPS\\ checkout\\ page\\ on\\ the\\ project'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-127"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'saves\\ per\\-mode\\ payment\\ config\\ on\\ the\\ Project\\ Payment\\ topic\\ page'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-128"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/commerce.test.ts -t 'passes\\ mode\\ and\\ offer\\ detail\\ in\\ the\\ handoff\\ and\\ refuses\\ a\\ mismatched\\ paid\\ notice\\ mode|puts\\ the\\ platform\\ origin\\ on\\ the\\ creator\\ checkout\\ handoff|uses\\ the\\ same\\ handoff\\ parameter\\ names\\ for\\ the\\ buyer\\ handoff\\ and\\ the\\ console\\ probe|hands\\ the\\ buyer\\ to\\ the\\ creator\\ checkout\\ with\\ a\\ 30\\-minute\\ payment\\ window\\ and\\ reuses\\ persisted\\ results\\ on\\ retry|uses\\ the\\ live\\ mode\\ checkout\\ page\\ for\\ every\\ offer\\ and\\ refuses\\ when\\ no\\ path\\ is\\ chosen'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-128"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'snapshots\\ mode\\ and\\ resolved\\ handoff\\ on\\ the\\ order\\ and\\ keeps\\ it\\ after\\ config\\ change|stores\\ mode\\ on\\ orders,\\ claims\\ and\\ tickets\\ at\\ creation'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-129"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/reads.test.ts -t 'lists\\ only\\ orders\\ in\\ the\\ project\\ current\\ mode'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-129"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/reads.integration.test.ts -t 'filters\\ the\\ sales\\ list\\ by\\ the\\ project\\ current\\ mode'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-130"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/migrations-on-data.integration.test.ts -t 'backfills\\ project\\ status,\\ live\\ config\\ paths,\\ offer\\ stages\\ and\\ order\\ modes'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-131"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/service-plan.test.ts packages/application/src/service-plan.test.ts -t 'demotes\\ a\\ live\\ project\\ to\\ sandbox,\\ audits\\ it\\ and\\ frees\\ its\\ live\\ services|refuses\\ demotion\\ when\\ the\\ sandbox\\ project\\ limit\\ is\\ reached|demotes\\ a\\ live\\ project\\ through\\ the\\ plan\\ store\\ with\\ audit|refuses\\ demotion\\ when\\ the\\ sandbox\\ project\\ limit\\ is\\ full'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-131"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts apps/creator-api/src/offers.integration.test.ts -t 'demotes\\ a\\ live\\ project,\\ frees\\ live\\-service\\ capacity,\\ keeps\\ configs\\ and\\ audits\\ it|refuses\\ demotion\\ when\\ the\\ sandbox\\ project\\ limit\\ is\\ full|treats\\ demoting\\ a\\ sandbox\\ project\\ as\\ a\\ no\\-op\\ without\\ an\\ audit\\ row|demotes\\ a\\ live\\ project\\ through\\ the\\ API,\\ stopping\\ sales\\ and\\ keeping\\ configs'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-132"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/console/ServicePlan.test.tsx apps/dashboard/src/dashboard.visual.test.ts -t 'explains\\ every\\ reason\\ the\\ Project\\ mode\\ Go\\ live\\ switch\\ is\\ blocked|shows\\ the\\ sandbox\\ limit\\ refusal\\ and\\ plan\\ path\\ in\\ the\\ switch\\ dialog|shows\\ the\\ go\\-live\\ disabled\\ reason\\ and\\ plan\\ path\\ on\\ the\\ Setup\\ Project\\ mode\\ page'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-133"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/dashboard/src/console/consoleView.test.tsx -t 'defaults\\ to\\ live\\ when\\ the\\ account\\ has\\ a\\ live\\ project\\ and\\ sandbox\\ otherwise|lists\\ only\\ active\\ projects\\ whose\\ status\\ matches\\ the\\ view|keeps\\ only\\ orders\\ whose\\ stored\\ mode\\ matches\\ the\\ view|shows\\ the\\ current\\ view\\ on\\ the\\ picker\\ button\\ with\\ a\\ matching\\ swatch|lists\\ both\\ rows\\ with\\ descriptions,\\ checked\\ state\\ and\\ a\\ Current\\ mark\\ on\\ the\\ active\\ view|lists\\ only\\ projects\\ in\\ the\\ current\\ console\\ view\\ and\\ explains\\ the\\ scope'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-133"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'switches\\ the\\ console\\ view\\ between\\ sandbox\\ and\\ live\\ projects\\ and\\ orders\\ without\\ writes'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-134"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'reconciles\\ the\\ selected\\ project\\ on\\ view\\ switch\\ and\\ shows\\ the\\ empty\\ view|switches\\ the\\ console\\ view\\ when\\ an\\ item\\-id\\ offer\\ belongs\\ to\\ a\\ sandbox\\ project'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-135"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/migrations-on-data.integration.test.ts -t 'collapses\\ project\\ environment\\ and\\ stage\\ into\\ one\\ status'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-136"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/offers.test.ts -t 'renames\\ a\\ plan\\ across\\ its\\ versions,\\ trims\\ the\\ name\\ and\\ writes\\ an\\ audit\\ row|refuses\\ an\\ empty,\\ over\\-long,\\ colliding\\ or\\ missing\\ plan\\ rename|deletes\\ an\\ unreferenced\\ plan\\ with\\ an\\ audit\\ row|refuses\\ to\\ delete\\ a\\ missing\\ or\\ still\\-used\\ plan'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-136"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts -t 'renames\\ every\\ version\\ and\\ the\\ current\\ pointer\\ while\\ keeping\\ version\\ terms\\ immutable|refuses\\ a\\ rename\\ collision,\\ missing\\ plan\\ or\\ another\\ project\\ or\\ creator|deletes\\ an\\ unreferenced\\ plan\\ with\\ every\\ version\\ and\\ its\\ current\\ pointer|refuses\\ to\\ delete\\ a\\ plan\\ an\\ offer\\ still\\ names\\ and\\ deletes\\ nothing|refuses\\ to\\ delete\\ a\\ plan\\ referenced\\ by\\ orders\\ or\\ entitlements'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-136"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'renames\\ a\\ plan\\ from\\ the\\ sheet\\ and\\ keeps\\ versions\\ and\\ rollback\\ working|shows\\ a\\ rename\\ collision\\ refusal\\ in\\ the\\ plan\\ sheet|deletes\\ an\\ unreferenced\\ plan\\ after\\ a\\ confirm\\ naming\\ the\\ plan\\ and\\ versions|shows\\ which\\ offers\\ block\\ a\\ plan\\ delete\\ and\\ keeps\\ the\\ plan'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-137"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/creator-endpoints.test.ts packages/providers/src/creator-http.test.ts -t 'tests\\ the\\ stored\\ endpoint\\ with\\ its\\ secret,\\ mode\\ context\\ and\\ checkout\\ URLs|keeps\\ the\\ seller\\ reason\\ and\\ names\\ common\\ status\\ failures|explains\\ an\\ invalid\\ availability\\ answer\\ with\\ the\\ service\\ words|fails\\ a\\ checkout\\ page\\ that\\ asks\\ for\\ the\\ order\\ details\\ or\\ handoff\\ parameters|passes\\ a\\ 404\\ that\\ says\\ the\\ test\\ order\\ does\\ not\\ exist|fails\\ a\\ login\\ wall\\ even\\ when\\ the\\ body\\ names\\ the\\ order|keeps\\ checkout\\ 404\\ and\\ 5xx\\ as\\ failures\\ with\\ a\\ diagnosis|names\\ checkout\\ not\\-answering\\ causes|tests\\ availability\\ with\\ the\\ stored\\ secret\\ and\\ mode\\ context,\\ then\\ checks\\ checkout\\ URLs\\ with\\ GET|reads\\ bounded,\\ cleaned\\ service\\ messages\\ and\\ hides\\ secrets\\ and\\ query\\ values|names\\ known\\ failure\\ causes\\ for\\ availability\\ and\\ checkout'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-137"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'tests\\ every\\ platform\\ call\\ and\\ shows\\ each\\ check\\ as\\ passed\\ or\\ failed|shows\\ diagnosis\\ and\\ the\\ service\\ words\\ for\\ endpoint\\ test\\ checks'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-138"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/application/src/offers.test.ts apps/creator-api/src/server.test.ts -t 'updates\\ the\\ slug\\ and\\ accepts\\ an\\ omitted\\ display\\ name|accepts\\ an\\ omitted\\ display\\ name\\ and\\ renames\\ an\\ item\\ slug'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "AC-138"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'edits\\ the\\ offer\\ name\\ slug\\ and\\ shows\\ the\\ slug\\ when\\ display\\ name\\ is\\ blank|lines\\ up\\ the\\ quiet\\ help\\ marks\\ on\\ the\\ offer\\ edit\\ sheet\\ and\\ shows\\ a\\ field\\ message\\ for\\ a\\ bad\\ Name'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-1"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/observability/src/index.test.ts packages/providers/src/creator-http.test.ts -t 'writes\\ one\\ structured\\ line\\ with\\ the\\ event\\ name\\ and\\ the\\ run\\ id|drops\\ secret\\-shaped\\ fields\\ and\\ email\\-shaped\\ values|drops\\ and\\ refuses\\ a\\ use\\-link\\ code\\ in\\ a\\ field\\ or\\ value|refuses\\ a\\ line\\ that\\ is\\ missing\\ a\\ required\\ field\\ or\\ invents\\ an\\ event|reads\\ bounded,\\ cleaned\\ service\\ messages\\ and\\ hides\\ secrets\\ and\\ query\\ values'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-1"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts apps/creator-api/src/publish.integration.test.ts packages/db/src/commerce.integration.test.ts -t 'keeps\\ secrets\\ and\\ buyer\\ email\\ out\\ of\\ the\\ run\\ log|stores\\ only\\ hashed\\ purchase\\ handles\\ and\\ encrypted\\ provider\\ URLs|stores\\ the\\ recovery\\ email\\ encrypted\\ and\\ finds\\ unpaid\\-free\\ orders\\ by\\ hash|returns\\ the\\ service\\ URL\\ and\\ encrypted\\ access\\ secret\\ with\\ an\\ active\\ purchase|purges\\ recovery\\ email\\ and\\ expired\\ recovery\\ state\\ at\\ the\\ deadline'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-2"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'redeems\\ a\\ claim\\ into\\ one\\ entitlement\\ and\\ hides\\ the\\ code\\ afterwards|refuses\\ a\\ second\\ redemption\\ and\\ keeps\\ one\\ entitlement|creates\\ exactly\\ one\\ entitlement\\ under\\ concurrent\\ redemption'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-3"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/offers.integration.test.ts packages/db/src/commerce.integration.test.ts packages/db/src/reads.integration.test.ts -t 'scopes\\ endpoints,\\ plans\\ and\\ items\\ to\\ one\\ project\\ and\\ hides\\ another|refuses\\ an\\ item\\ whose\\ plan\\ version\\ or\\ service\\ belongs\\ to\\ another\\ project|rejects\\ cross\\-creator\\ item\\ references\\ at\\ the\\ database\\ boundary|finds\\ one\\ order\\ only\\ inside\\ the\\ tenant|lists\\ entitlements\\ scoped\\ to\\ the\\ creator'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-6"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts packages/db/src/service-plan.integration.test.ts -t 'refuses\\ a\\ paid\\ notice\\ at\\ or\\ after\\ payment_due_at\\ without\\ changing\\ the\\ order|records\\ one\\ paid\\ notice\\ and\\ issues\\ one\\ claim\\ atomically|issues\\ one\\ claim\\ when\\ the\\ same\\ paid\\ notice\\ arrives\\ three\\ times|answers\\ duplicate\\ for\\ a\\ repeated\\ paid\\ notice\\ and\\ keeps\\ the\\ first\\ claim|refuses\\ a\\ forged,\\ other\\-tenant\\ or\\ expired\\ paid\\ notice\\ and\\ keeps\\ one\\ claim|queues\\ one\\ confirmation\\ alert\\ and\\ marks\\ its\\ delivery|alerts\\ once\\ at\\ fifteen\\ minutes\\ after\\ payment\\ and\\ keeps\\ retrying\\ without\\ a\\ claim|queues\\ one\\ alert\\ when\\ a\\ confirmation\\ requires\\ resolution|deduplicates\\ webhook\\ event\\ pairs\\ and\\ ignores\\ stale\\ subscription\\ events|ignores\\ out\\-of\\-order\\ extra\\-block\\ webhook\\ events'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-7"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/env.test.ts apps/creator-api/src/server.test.ts packages/observability/src/index.test.ts packages/application/src/notifications.test.ts -t 'the\\ promotion\\ matrix\\ lists\\ every\\ variable\\ the\\ code\\ reads|gives\\ every\\ matrix\\ row\\ a\\ staging\\ and\\ a\\ production\\ value|generates\\ a\\ service\\ secret\\ on\\ create\\ and\\ never\\ returns\\ it\\ again|replaces\\ the\\ endpoint\\ URL\\ and\\ keeps\\ the\\ stored\\ service\\ secret|regenerates\\ the\\ service\\ secret\\ in\\ place\\ without\\ a\\ probe|refuses\\ a\\ save\\ whose\\ endpoint\\ rejects\\ the\\ service\\ secret\\ and\\ keeps\\ the\\ old\\ one|drops\\ secret\\-shaped\\ fields\\ and\\ email\\-shaped\\ values|drops\\ and\\ refuses\\ a\\ use\\-link\\ code\\ in\\ a\\ field\\ or\\ value|stores\\ the\\ address\\ encrypted\\ and\\ never\\ returns\\ it\\ in\\ full'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-7"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts packages/db/src/connections.integration.test.ts packages/db/src/reads.integration.test.ts -t 'stores\\ only\\ hashed\\ purchase\\ handles\\ and\\ encrypted\\ provider\\ URLs|creates\\ an\\ endpoint\\ only\\ with\\ a\\ generated\\ service\\ secret|regenerates\\ the\\ stored\\ service\\ secret\\ in\\ place\\ and\\ audits\\ it|records\\ the\\ creator\\ as\\ the\\ actor\\ of\\ a\\ creator\\-initiated\\ change|stores\\ the\\ notification\\ email\\ encrypted\\ and\\ clears\\ it\\ with\\ an\\ audit\\ row'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-7"
+scope = "UI"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 120000 apps/dashboard/src/dashboard.visual.test.ts -t 'adds\\ an\\ endpoint,\\ generates\\ the\\ service\\ secret\\ once\\ and\\ never\\ shows\\ it\\ again|replaces\\ the\\ endpoint\\ URL,\\ keeps\\ the\\ stored\\ secret,\\ and\\ regenerates\\ it\\ once'"
+tier = "e2e"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-8"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts -t 'enforces\\ the\\ sandbox\\ limit\\ when\\ unarchiving\\ a\\ sandbox\\ project|refuses\\ demotion\\ when\\ the\\ sandbox\\ project\\ limit\\ is\\ full|refuses\\ concurrent\\ promotions\\ beyond\\ live\\-service\\ capacity'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-9"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts -t 'stores\\ tier\\ and\\ add\\-on\\ blocks\\ on\\ the\\ creator\\ account\\ and\\ no\\ paid\\ flag\\ on\\ projects|stores\\ the\\ pending\\ checkout\\ choice\\ and\\ audits\\ checkout\\ start|persists\\ grace,\\ restriction\\ state\\ and\\ service\\ restriction\\ across\\ restart|deduplicates\\ webhook\\ event\\ pairs\\ and\\ ignores\\ stale\\ subscription\\ events|ignores\\ out\\-of\\-order\\ extra\\-block\\ webhook\\ events|tracks\\ scheduled\\ plan\\ changes\\ without\\ granting\\ access\\ until\\ plan_changed|clears\\ a\\ pending\\ Studio\\ block\\ target\\ only\\ after\\ canceling\\ orders\\ leave|preserves\\ grace\\ when\\ a\\ past\\-due\\ subscription\\ is\\ canceled\\ during\\ the\\ grace\\ window'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-10"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts -t 'persists\\ grace,\\ restriction\\ state\\ and\\ service\\ restriction\\ across\\ restart|derives\\ service\\-level\\ restriction\\ from\\ live\\ order\\ and\\ restores\\ in\\ reverse|demotes\\ a\\ live\\ project,\\ frees\\ live\\-service\\ capacity,\\ keeps\\ configs\\ and\\ audits\\ it|preserves\\ grace\\ when\\ a\\ past\\-due\\ subscription\\ is\\ canceled\\ during\\ the\\ grace\\ window'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-11"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/service-plan.integration.test.ts -t 'persists\\ grace,\\ restriction\\ state\\ and\\ service\\ restriction\\ across\\ restart|derives\\ service\\-level\\ restriction\\ from\\ live\\ order\\ and\\ restores\\ in\\ reverse|demotes\\ a\\ live\\ project,\\ frees\\ live\\-service\\ capacity,\\ keeps\\ configs\\ and\\ audits\\ it|preserves\\ grace\\ when\\ a\\ past\\-due\\ subscription\\ is\\ canceled\\ during\\ the\\ grace\\ window'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-12"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'applies\\ an\\ item\\ coupon\\ once\\ and\\ snapshots\\ the\\ discount|lets\\ exactly\\ one\\ of\\ two\\ concurrent\\ checkouts\\ take\\ the\\ last\\ coupon\\ use|refuses\\ an\\ expired\\ coupon\\ before\\ creating\\ an\\ order|does\\ not\\ rewrite\\ an\\ order\\ when\\ its\\ coupon\\ changes'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-13"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'mints\\ one\\ direct\\ sale\\ and\\ one\\ link\\ with\\ no\\ creator\\ call;\\ a\\ repeated\\ key\\ returns\\ the\\ same\\ ticket|serializes\\ a\\ concurrent\\ repeat\\ mint\\ to\\ one\\ ticket|races\\ direct\\ redeem\\ and\\ code\\ generation\\ to\\ one\\ winner\\ and\\ never\\ creates\\ both|spends\\ a\\ ticket\\ by\\ direct\\ redeem,\\ returns\\ the\\ secret\\ once,\\ and\\ leaves\\ no\\ code|serializes\\ a\\ concurrent\\ claim\\-code\\ repeat\\ to\\ one\\ code\\ and\\ one\\ spend|issues\\ a\\ claim\\ code\\ without\\ any\\ creator\\ call,\\ even\\ when\\ the\\ creator\\ throws|redeems\\ a\\ ticket\\ with\\ no\\ creator\\ call\\ and\\ keeps\\ an\\ unspent\\ ticket\\ active\\ after\\ a\\ bad\\ link|creates\\ a\\ revocable\\ integration\\ link\\ for\\ one\\ item,\\ stores\\ only\\ its\\ hash,\\ and\\ issues\\ one\\ bound\\ claim\\ code'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-14"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/tickets.integration.test.ts -t 'mints\\ one\\ direct\\ sale\\ and\\ one\\ link\\ with\\ no\\ creator\\ call;\\ a\\ repeated\\ key\\ returns\\ the\\ same\\ ticket|mints\\ and\\ redeems\\ while\\ the\\ creator\\ is\\ unreachable\\ without\\ any\\ creator\\ call|issues\\ a\\ claim\\ code\\ without\\ any\\ creator\\ call,\\ even\\ when\\ the\\ creator\\ throws|redeems\\ a\\ ticket\\ with\\ no\\ creator\\ call\\ and\\ keeps\\ an\\ unspent\\ ticket\\ active\\ after\\ a\\ bad\\ link'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-16"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/commerce.integration.test.ts -t 'queues\\ one\\ confirmation\\ alert\\ and\\ marks\\ its\\ delivery|alerts\\ once\\ at\\ fifteen\\ minutes\\ after\\ payment\\ and\\ keeps\\ retrying\\ without\\ a\\ claim|queues\\ one\\ alert\\ when\\ a\\ confirmation\\ requires\\ resolution|refuses\\ fulfillment\\ after\\ the\\ order\\ requires\\ resolution'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-17"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/ledger.integration.test.ts packages/db/src/offers.integration.test.ts -t 'rolls\\ back\\ ledger\\ state\\ when\\ the\\ audit\\ insert\\ fails|rejects\\ deletes\\ from\\ the\\ append\\-only\\ audit\\ log|records\\ audit\\ actor\\ and\\ state\\ values\\ and\\ rejects\\ mutation|rejects\\ mutation\\ of\\ ledger\\ entries|appends\\ audit\\ rows\\ for\\ plan,\\ item\\ and\\ key\\ writes'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-18"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/ledger.integration.test.ts packages/db/src/commerce.integration.test.ts packages/db/src/run-events.integration.test.ts -t 'revokes\\ an\\ entitlement,\\ purges\\ the\\ secret\\ and\\ leaves\\ open\\ holds\\ settlable|purges\\ recovery\\ email\\ and\\ expired\\ recovery\\ state\\ at\\ the\\ deadline|purges\\ only\\ rows\\ past\\ the\\ retention\\ period'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-20"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/fake-creator/src/stack.test.ts apps/creator-api/src/server.test.ts -t 'implements\\ the\\ contract\\ where\\ traffic\\ and\\ TLS\\ are\\ the\\ platform'\"'\"'s\\ job|refuses\\ to\\ start\\ in\\ production\\ without\\ TRUST_PROXY|accepts\\ TRUST_PROXY=none\\ as\\ the\\ explicit\\ no\\-proxy\\ contract|refuses\\ TRUST_PROXY=true\\ in\\ every\\ environment'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-21"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'refuses\\ to\\ start\\ in\\ production\\ without\\ TRUST_PROXY|accepts\\ TRUST_PROXY=none\\ as\\ the\\ explicit\\ no\\-proxy\\ contract|refuses\\ TRUST_PROXY=true\\ in\\ every\\ environment|trusts\\ only\\ the\\ proxy\\ addresses\\ it\\ is\\ given'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-22"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'counts\\ and\\ warns\\ once\\ when\\ X\\-Forwarded\\-For\\ arrives\\ without\\ a\\ trusted\\ proxy|uses\\ the\\ socket\\ address\\ when\\ no\\ proxy\\ is\\ trusted,\\ not\\ the\\ forwarded\\ one|trusts\\ only\\ the\\ proxy\\ addresses\\ it\\ is\\ given'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-23"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 packages/observability/src/index.test.ts packages/application/src/run-events.test.ts packages/providers/src/creator-http.test.ts apps/usage-api/src/server.test.ts -t 'writes\\ one\\ structured\\ line\\ with\\ the\\ event\\ name\\ and\\ the\\ run\\ id|drops\\ secret\\-shaped\\ fields\\ and\\ email\\-shaped\\ values|refuses\\ a\\ line\\ that\\ is\\ missing\\ a\\ required\\ field\\ or\\ invents\\ an\\ event|does\\ not\\ call\\ the\\ port\\ when\\ the\\ line\\ is\\ refused\\ for\\ a\\ secret\\-shaped\\ field|does\\ not\\ fail\\ the\\ call\\ when\\ the\\ row\\ write\\ fails,\\ and\\ warns\\ with\\ the\\ run\\ id|sends\\ the\\ run\\ id\\ to\\ the\\ creator\\ service\\ and\\ logs\\ it\\ with\\ the\\ answer|logs\\ usage\\ steps\\ under\\ the\\ run\\ id\\ the\\ caller\\ sent'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-23"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/run-events.integration.test.ts apps/creator-api/src/publish.integration.test.ts -t 'keeps\\ one\\ durable\\ row\\ per\\ checkout\\ step\\ under\\ the\\ run\\ id|issues\\ the\\ claim\\ at\\ once\\ and\\ joins\\ the\\ buyer\\ run|keeps\\ secrets\\ and\\ buyer\\ email\\ out\\ of\\ the\\ run\\ log'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-24"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts apps/buyer/src/server/server.test.ts -t 'marks\\ the\\ purchase,\\ recovery,\\ auth\\ and\\ creator\\ responses\\ no\\-store|answers\\ every\\ ticket\\ route\\ with\\ one\\ generic\\ refusal\\ and\\ no\\ cached\\ copy|spends\\ a\\ ticket\\ once\\ by\\ direct\\ redeem\\ and\\ answers\\ no\\-store|serves\\ the\\ SPA\\ shell\\ and\\ cache\\ headers\\ for\\ hashed\\ assets|answers\\ health\\ and\\ version\\ without\\ caching'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-25"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts apps/usage-api/src/server.test.ts -t 'reports\\ liveness\\ and\\ readiness|fails\\ readiness\\ when\\ the\\ database\\ is\\ unreachable'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-26"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/creator-api/src/server.test.ts -t 'refuses\\ a\\ metrics\\ scrape\\ that\\ arrived\\ through\\ the\\ edge|renders\\ request\\ and\\ business\\ metrics'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-27"
+scope = "unit"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 apps/fake-creator/src/stack.test.ts apps/fake-creator/src/platform.test.ts apps/creator-api/src/env.test.ts -t 'starts\\ the\\ same\\ services\\ from\\ one\\ compose\\ file\\ for\\ every\\ environment|pulls\\ the\\ platform\\ images\\ from\\ the\\ registry\\ the\\ env\\ names|differing\\ only\\ in\\ the\\ env\\ file\\ starts\\ the\\ same\\ stack|implements\\ the\\ contract\\ where\\ traffic\\ and\\ TLS\\ are\\ the\\ platform'\"'\"'s\\ job|carries\\ the\\ whole\\ env\\ inventory,\\ and\\ gives\\ each\\ role\\ what\\ compose\\ gives\\ it|names\\ exactly\\ the\\ roles\\ the\\ contract\\ names|names\\ stg\\ and\\ prd,\\ and\\ says\\ which\\ adapter\\ implements\\ each|renders\\ the\\ env\\ file\\ a\\ host\\ runs,\\ from\\ three\\ sources|gates\\ up\\ on\\ /readyz\\ through\\ the\\ edge\\ port|tells\\ 200\\ from\\ everything\\ else,\\ and\\ a\\ closed\\ port\\ from\\ both|uses\\ the\\ development\\ origin\\ when\\ no\\ target\\ is\\ named\\ outside\\ production|requires\\ an\\ explicit\\ target\\ in\\ production|the\\ promotion\\ matrix\\ lists\\ every\\ variable\\ the\\ code\\ reads|gives\\ every\\ matrix\\ row\\ a\\ staging\\ and\\ a\\ production\\ value'"
+tier = "cheap"
+gate = "observe"
+environment = "nix"
+
+[[check]]
+claim_id = "NFR-28"
+scope = "integration"
+oracle = "assertion"
+command = "bash scripts/verify-check.sh bun test --timeout 60000 --preload ./scripts/require-database.ts packages/db/src/run-events.integration.test.ts -t 'keeps\\ one\\ durable\\ row\\ per\\ checkout\\ step\\ under\\ the\\ run\\ id|purges\\ only\\ rows\\ past\\ the\\ retention\\ period'"
+tier = "invariant"
+gate = "observe"
+environment = "nix"
