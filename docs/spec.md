@@ -1,4 +1,4 @@
-<!-- specs:locked:eaa1238 2026-12-29 type=spec -->
+<!-- specs:locked:STAMP 2026-12-29 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -298,7 +298,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — ac-11
 - **Status**: current
 
@@ -397,7 +397,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
 - **Verify**: UI | oracle: assertion | double allowed: n/a
-- **Points to**: design/marketplace/design-system.md#behaviour-and-interaction @ sha256:f702e0b5d3e906925c0635ac3a80d37689eceed31aacfe19a4ac37cc945c4f53; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: design/marketplace/design-system.md#behaviour-and-interaction @ sha256:3d9366a37c6aeb6629f46b60150f4370e80282855992ffe5f8b00515e927c371; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — ac-22
 - **Status**: current
 
@@ -469,7 +469,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-30
 - **Status**: current
 
@@ -496,7 +496,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
 - **Verify**: E2E | oracle: manual | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — ac-33
 - **Status**: current
 
@@ -550,7 +550,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
 - **Verify**: integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — ac-40
 - **Status**: current
 
@@ -631,7 +631,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-49
 - **Status**: current
 
@@ -640,7 +640,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — ac-50
 - **Status**: current
 
@@ -649,7 +649,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — ac-51
 - **Status**: current
 
@@ -658,7 +658,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — ac-52
 - **Status**: current
 
@@ -667,7 +667,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-53
 - **Status**: current
 
@@ -676,7 +676,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — ac-54
 - **Status**: current
 
@@ -685,7 +685,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-55
 - **Status**: current
 
@@ -694,7 +694,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-56
 - **Status**: current
 
@@ -703,7 +703,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
 - **Verify**: integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — ac-57
 - **Status**: current
 
@@ -973,7 +973,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-92
 - **Status**: current
 
@@ -1063,7 +1063,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-102
 - **Status**: current
 
@@ -1072,7 +1072,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, UI | oracle: assertion | double allowed: n/a
-- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-103
 - **Status**: current
 
@@ -1108,7 +1108,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: UI | oracle: assertion | double allowed: n/a
-- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — ac-107
 - **Status**: current
 
@@ -1126,7 +1126,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
-- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — ac-109
 - **Status**: current
 
@@ -1162,7 +1162,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
-- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-113
 - **Status**: current
 
@@ -1225,7 +1225,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-120
 - **Status**: current
 
@@ -1396,7 +1396,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit, integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75
 - **From**: V1 spec v1.55 — NFR Security
 - **Status**: current
 
@@ -1450,7 +1450,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — NFR Secrets
 - **Status**: current
 
@@ -1540,7 +1540,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: integration | oracle: assertion | double allowed: no
-- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75
 - **From**: V1 spec v1.55 — NFR Audit
 - **Status**: current
 
@@ -1549,7 +1549,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — NFR Retention
 - **Status**: current
 
@@ -1558,7 +1558,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The measured value is within the stated limit.
 - **Reject**: A measured value outside the stated limit fails.
 - **Verify**: E2E | oracle: metric | double allowed: n/a
-- **Points to**: system-design#scale-assumptions @ sha256:23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60; architecture#load-bearing-structure @ sha256:e0d2c4f13bd4f7db427aab7187e6174339e15ecc5284aaa59a6583d2cd04def4
+- **Points to**: system-design#scale-assumptions @ sha256:23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60; architecture#load-bearing-structure @ sha256:935a176777bcf7aa87bedf5b1d7bb9a160f7bf5e0a8540eec0b78438af131d93
 - **From**: V1 spec v1.55 — NFR Cost
 - **Status**: current
 
@@ -1567,7 +1567,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75
 - **From**: V1 spec v1.55 — NFR `nfr-edge-tls`
 - **Status**: current
 
@@ -1576,7 +1576,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75
 - **From**: V1 spec v1.55 — NFR `nfr-proxy-contract`
 - **Status**: current
 
@@ -1585,7 +1585,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — NFR `nfr-forwarded-header`
 - **Status**: current
 
@@ -1594,7 +1594,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit, integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — NFR `nfr-run-log`
 - **Status**: current
 
@@ -1603,7 +1603,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — NFR `nfr-cache-policy`
 - **Status**: current
 
@@ -1612,7 +1612,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — NFR `nfr-readyz`
 - **Status**: current
 
@@ -1621,7 +1621,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75
 - **From**: V1 spec v1.55 — NFR `nfr-metrics-private`
 - **Status**: current
 
@@ -1630,7 +1630,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#load-bearing-structure @ sha256:e0d2c4f13bd4f7db427aab7187e6174339e15ecc5284aaa59a6583d2cd04def4; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **Points to**: architecture#load-bearing-structure @ sha256:935a176777bcf7aa87bedf5b1d7bb9a160f7bf5e0a8540eec0b78438af131d93; architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75
 - **From**: V1 spec v1.55 — NFR `nfr-deploy-parity`
 - **Status**: current
 
@@ -1639,7 +1639,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: integration | oracle: assertion | double allowed: no
-- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — NFR `nfr-log-retention`
 - **Status**: current
 
@@ -2103,6 +2103,45 @@ Pointer hashes changed after merging origin/master fba30b3; target sections unde
 - claim_id: NFR-28; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
 - claim_id: NFR-28; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
 
+
+Pointer hashes changed after the static Cloudflare Pages buyer site (eaa1238); target sections under docs/architecture.md and design/marketplace/design-system.md changed. Rechecked against the new text; claim meanings are unchanged.
+
+- claim_id: AC-11; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-22; pointer_before: design/marketplace/design-system.md#behaviour-and-interaction @ sha256:f702e0b5d3e906925c0635ac3a80d37689eceed31aacfe19a4ac37cc945c4f53; pointer_after: design/marketplace/design-system.md#behaviour-and-interaction; new_sha256: 3d9366a37c6aeb6629f46b60150f4370e80282855992ffe5f8b00515e927c371; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-30; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-33; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-40; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-49; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-50; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-51; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-52; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-53; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-54; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-55; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-56; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-57; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-92; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-102; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-103; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-107; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-109; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-113; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: AC-120; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-1; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-7; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-17; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-18; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-19; pointer_before: architecture#load-bearing-structure @ sha256:e0d2c4f13bd4f7db427aab7187e6174339e15ecc5284aaa59a6583d2cd04def4; pointer_after: architecture#load-bearing-structure; new_sha256: 935a176777bcf7aa87bedf5b1d7bb9a160f7bf5e0a8540eec0b78438af131d93; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-20; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-21; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-22; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-23; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-24; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-25; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-26; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-27; pointer_before: architecture#load-bearing-structure @ sha256:e0d2c4f13bd4f7db427aab7187e6174339e15ecc5284aaa59a6583d2cd04def4; pointer_after: architecture#load-bearing-structure; new_sha256: 935a176777bcf7aa87bedf5b1d7bb9a160f7bf5e0a8540eec0b78438af131d93; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-27; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
+- claim_id: NFR-28; pointer_before: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; pointer_after: architecture#cross-cutting-concerns; new_sha256: ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; meaning_unchanged: yes; owner_approval: coordinator fix task_ada6680847b5 (2026-12-29)
 ## 12 · Link contract
 
 - Upstream: none. This is the root doc.
