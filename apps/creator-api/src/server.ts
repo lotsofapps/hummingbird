@@ -461,7 +461,7 @@ export function createServer({
     }),
   });
   app.addHook('preParsing', async (request, _reply, payload) => {
-    if (request.url.split('?')[0] !== '/v1/billing/paddle/webhook')
+    if (request.url.split('?')[0] !== '/v1/billing/waffo/webhook')
       return payload;
     const chunks: Buffer[] = [];
     for await (const chunk of payload) {
@@ -1187,7 +1187,7 @@ export function createServer({
     }
   });
 
-  app.post('/v1/billing/paddle/webhook', async (request, reply) => {
+  app.post('/v1/billing/waffo/webhook', async (request, reply) => {
     if (!servicePlan)
       return sendError(
         reply,
@@ -1199,7 +1199,7 @@ export function createServer({
         reply,
         new CommerceError('invalid_request', 'raw webhook body is required'),
       );
-    const signatureHeader = request.headers['paddle-signature'];
+    const signatureHeader = request.headers['x-waffo-signature'];
     const signature =
       typeof signatureHeader === 'string' ? signatureHeader : undefined;
     try {

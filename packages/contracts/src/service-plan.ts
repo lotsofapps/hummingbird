@@ -74,7 +74,7 @@ export type ServicePlanView = {
   restricted_services: ServicePlanRestrictedService[];
   pending_change: ServicePlanPendingChange | null;
   notices: ServicePlanNotice[];
-  paddle_subscription_id?: string | null;
+  waffo_order_id?: string | null;
   current_period_start?: string | null;
   current_period_end?: string | null;
   grace_ends_at?: string | null;
@@ -83,4 +83,8 @@ export type ServicePlanView = {
 
 export type ServicePlanCheckoutView = {
   checkout_url: string;
+};
+
+export type ServicePlanChangeView = {
+  checkout_url: string | null;
 };

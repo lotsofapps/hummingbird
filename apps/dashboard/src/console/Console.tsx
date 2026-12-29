@@ -885,7 +885,7 @@ export function Console({
       ? routeKey
       : `${routeKey}:${project?.id ?? 'no-project'}:${view}`;
   const planKey = servicePlan
-    ? `${servicePlan.paddle_subscription_id ?? 'free'}:${
+    ? `${servicePlan.waffo_order_id ?? 'free'}:${
         servicePlan.tier
       }:${servicePlan.studio_extra_blocks}:${
         servicePlan.pending_change?.tier ?? ''

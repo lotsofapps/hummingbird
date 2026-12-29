@@ -292,10 +292,13 @@ never listens on a public address.
   hash), and the ledger fails closed. An edge rate-limit rule is a bonus layer
   against floods, never the control that protects a budget.
 
-The platform accepts no provider webhook. Each creator's service receives its
-provider's event, verifies it there and calls
-`POST /v1/orders/<order-id>/paid-notice` with the API token. Do not route
-any provider webhook to this API.
+For creator sales, the platform accepts no provider webhook. Each creator's
+service receives its provider's event, verifies it there and calls
+`POST /v1/orders/<order-id>/paid-notice` with the API token. Do not route any
+creator-sale provider webhook to this API. The one platform-owned payment
+webhook is `POST /v1/billing/waffo/webhook` for Hummingbird's own service-plan
+billing; Waffo signs it with the platform webhook key and the route verifies
+`X-Waffo-Signature` over the raw body.
 
 ## Topology
 
@@ -445,12 +448,15 @@ read, and what it costs to get it wrong. Deployed processes
 | `ALERT_WEBHOOK_URL`             | unset                                                     | HTTPS operations webhook, or unset                                                   | Unset stores alerts but delivers none. A wrong or non-HTTPS URL drops deliveries with capped backoff.                                                                                                                                        |
 | `SMTP_URL`                      | unset                                                     | SMTP URL, or unset                                                                   | Recovery email is sent only when `SMTP_URL` and `SMTP_FROM` are both set. A wrong URL drops every recovery email.                                                                                                                            |
 | `SMTP_FROM`                     | unset                                                     | A verified sender address, or unset                                                  | A missing or unverified sender makes the SMTP server reject the message.                                                                                                                                                                     |
-| `PLATFORM_PADDLE_API_KEY`       | unset                                                     | Paddle API key for the platform billing account                                      | Empty: plan checkout, plan changes and webhooks stay closed, so creators cannot buy or change plans. Wrong: checkout fails.                                                                                                                 |
-| `PLATFORM_PADDLE_WEBHOOK_SECRET` | unset                                                    | Paddle webhook signing secret for the platform billing account                      | Empty: plan checkout, plan changes and webhooks stay closed. Wrong: every subscription webhook is refused and plan capacity is never granted.                                                                                                |
-| `PLATFORM_PADDLE_PRICE_STARTER` | unset                                                     | Paddle price ID for the Starter plan                                               | Empty: plan checkout, plan changes and webhooks stay closed. Wrong: checkout or webhooks use the wrong price.                                                                                                                               |
-| `PLATFORM_PADDLE_PRICE_BUILDER` | unset                                                     | Paddle price ID for the Builder plan                                               | Empty: plan checkout, plan changes and webhooks stay closed. Wrong: checkout or webhooks use the wrong price.                                                                                                                               |
-| `PLATFORM_PADDLE_PRICE_STUDIO`  | unset                                                     | Paddle price ID for the Studio plan                                                | Empty: plan checkout, plan changes and webhooks stay closed. Wrong: checkout or webhooks use the wrong price.                                                                                                                               |
-| `PLATFORM_PADDLE_PRICE_STUDIO_EXTRA_BLOCK` | unset                                           | Paddle price ID for one Studio extra block                                         | Empty: plan checkout, plan changes and webhooks stay closed. Wrong: checkout or webhooks use the wrong price.                                                                                                                               |
+| `PLATFORM_WAFFO_MERCHANT_ID` | Waffo test merchant ID, or unset | Waffo prod merchant ID | Empty: plan checkout, plan changes and webhooks stay closed, so creators cannot buy or change plans. Wrong: Waffo rejects signed requests. |
+| `PLATFORM_WAFFO_PRIVATE_KEY` | Waffo merchant RSA private key, secret | Waffo merchant RSA private key, secret | Empty: billing stays closed. Wrong: every Waffo API call has an invalid signature. |
+| `PLATFORM_WAFFO_WEBHOOK_PUBLIC_KEY` | Waffo platform webhook RSA public key | Waffo platform webhook RSA public key | Empty: billing stays closed. Wrong: every service-plan webhook is refused and plan capacity is never granted. |
+| `PLATFORM_WAFFO_STORE_SLUG` | Waffo store slug for staging | Waffo store slug for production | Empty: billing stays closed. Wrong: checkout URLs fail store validation and no checkout opens. |
+| `PLATFORM_WAFFO_PRODUCT_STARTER` | Waffo product ID for the Starter plan | Waffo product ID for the Starter plan | Empty: billing stays closed. Wrong: checkout or webhooks refer to the wrong product. |
+| `PLATFORM_WAFFO_PRODUCT_BUILDER` | Waffo product ID for the Builder plan | Waffo product ID for the Builder plan | Empty: billing stays closed. Wrong: checkout or webhooks refer to the wrong product. |
+| `PLATFORM_WAFFO_PRODUCT_STUDIO` | Waffo product ID for the Studio plan | Waffo product ID for the Studio plan | Empty: billing stays closed. Wrong: checkout or webhooks refer to the wrong product. |
+| `PLATFORM_WAFFO_PRODUCT_STUDIO_EXTRA_BLOCK` | Waffo product ID for one Studio extra block | Waffo product ID for one Studio extra block | Empty: billing stays closed. Wrong: an add-block checkout starts the wrong product or is not granted. |
+| `PLATFORM_WAFFO_ENVIRONMENT` | `test`, or unset for `prod` | `prod`, or unset for `prod` | Empty means `prod`. Any value other than `test` or `prod` makes billing unavailable. `test` appends `test=true` to checkout URLs and requires webhook events with mode `test`. |
 | `OIDC_ISSUER`                   | unset                                                     | OIDC issuer URL, for example `https://accounts.google.com`, set with the client pair | A partial set refuses at startup. All three unset removes the provider from `/auth/providers`; its login and callback paths answer 404. A wrong issuer rejects every sign-in.                                                                |
 | `OIDC_CLIENT_ID`                | unset                                                     | OIDC client ID, set with the issuer and secret                                       | A partial set refuses at startup. All three unset removes the provider from `/auth/providers`; its login and callback paths answer 404. A wrong ID fails the token exchange.                                                                 |
 | `OIDC_CLIENT_SECRET`            | unset                                                     | OIDC client secret, set with the issuer and ID                                       | A partial set refuses at startup. All three unset removes the provider from `/auth/providers`; its login and callback paths answer 404. A wrong secret fails the token exchange.                                                             |
@@ -1222,9 +1228,11 @@ the same source `scripts/render-env.sh` reads on a compose host. The buyer host
 is already fixed by its service name, so `BUYER_URL`, `BUYER_ORIGIN` and the
 fake creator's `FAKE_ALLOWED_PLATFORM_ORIGINS` are committed `value` entries.
 
-No provider credential is in this inventory: the platform stores none. The
-creator service holds its own provider notification secret and verifies its own
-webhook.
+No creator-sale provider credential is in this inventory: the platform stores
+none. The creator service holds its own provider notification secret and
+verifies its own webhook. The platform's Waffo service-plan credentials are the
+`PLATFORM_WAFFO_*` entries above and are entered in the dashboard with
+`sync: false`.
 
 What must exist before the first deploy, once per workspace:
 
@@ -1474,10 +1482,12 @@ money-path smoke is `scripts/smoke-local.sh` and `scripts/demo.sh`; see below.
    where an older release left a derived runtime env file; `down` removes such
    a file when it finds one.
 
-4. There is no Paddle notification destination to re-point. The platform
-   accepts no provider webhook. Configure Paddle's destination in each creator's
-   service, not here: that service verifies the event and posts the paid notice
-   with its API token.
+4. Configure the platform Waffo webhook destination at
+   `https://<creator-api-host>/v1/billing/waffo/webhook` and set the
+   `PLATFORM_WAFFO_*` values in the env file. There is no creator-sale provider
+   notification destination to re-point on the platform: configure creator-sale
+   provider destinations in each creator's service, not here. That service
+   verifies its own event and posts the paid notice with its API token.
 
 5. Prepare the staging fixture with `scripts/stg-fixtures.mjs`; see
    [Staging money-path fixture](#staging-money-path-fixture).
@@ -1749,7 +1759,7 @@ nix develop -c bun scripts/stg-fixture-seed.mjs --creator-id <creator uuid>
 and must be a PostgreSQL URL, and updates only that creator's
 `creator_service_plan` row. It sets status `active`, tier `starter` (default:
 one live service), `updated_at` now, and clears any pending tier change. It
-sets no Paddle identifiers. `--tier starter|builder|studio` raises the tier,
+sets no Waffo order identifiers. `--tier starter|builder|studio` raises the tier,
 and `--studio-extra-blocks N` adds Studio blocks and is refused unless the tier
 is `studio`. `--project-id <uuid>` resolves the creator from one of its
 projects instead of `--creator-id <uuid>`. It requires exactly one of those two

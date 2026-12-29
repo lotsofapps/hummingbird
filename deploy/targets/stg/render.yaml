@@ -103,20 +103,28 @@ services:
       # Blank leaves buyer email unsent together with SMTP_URL.
       - key: SMTP_FROM
         value: ''
-      # Platform Paddle billing for creator service plans. Enter all six to
-      # sell plans; leaving them blank keeps checkout, plan changes and
-      # webhooks closed.
-      - key: PLATFORM_PADDLE_API_KEY
+      # Platform Waffo billing for creator service plans. Enter the merchant
+      # id, merchant private key, webhook public key, store slug and four
+      # product ids to sell plans; leaving any blank keeps checkout, plan
+      # changes and webhooks closed. The private key value never enters this
+      # file. PLATFORM_WAFFO_ENVIRONMENT is `test` or `prod`; blank means prod.
+      - key: PLATFORM_WAFFO_MERCHANT_ID
         sync: false
-      - key: PLATFORM_PADDLE_WEBHOOK_SECRET
+      - key: PLATFORM_WAFFO_PRIVATE_KEY
         sync: false
-      - key: PLATFORM_PADDLE_PRICE_STARTER
+      - key: PLATFORM_WAFFO_WEBHOOK_PUBLIC_KEY
         sync: false
-      - key: PLATFORM_PADDLE_PRICE_BUILDER
+      - key: PLATFORM_WAFFO_STORE_SLUG
         sync: false
-      - key: PLATFORM_PADDLE_PRICE_STUDIO
+      - key: PLATFORM_WAFFO_PRODUCT_STARTER
         sync: false
-      - key: PLATFORM_PADDLE_PRICE_STUDIO_EXTRA_BLOCK
+      - key: PLATFORM_WAFFO_PRODUCT_BUILDER
+        sync: false
+      - key: PLATFORM_WAFFO_PRODUCT_STUDIO
+        sync: false
+      - key: PLATFORM_WAFFO_PRODUCT_STUDIO_EXTRA_BLOCK
+        sync: false
+      - key: PLATFORM_WAFFO_ENVIRONMENT
         sync: false
       # Where: issuer only, `https://accounts.google.com` for Google.
       - key: OIDC_ISSUER

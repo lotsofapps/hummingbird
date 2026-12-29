@@ -1,7 +1,8 @@
 export const servicePlanPriceCurrency = 'USD';
 export const servicePlanGraceMs = 7 * 24 * 60 * 60 * 1000;
 export const servicePlanLaunchGraceMs = 14 * 24 * 60 * 60 * 1000;
-export const paddleProrationMinimumMinor = 70;
+export const servicePlanProrationMinimumMinor = 70;
+export const servicePlanImmediateChangeLeadMs = 24 * 60 * 60 * 1000;
 
 export type ServicePlanStatus =
   'active' | 'past_due' | 'restricted' | 'canceled';
@@ -302,13 +303,18 @@ export function estimatedProrationMinor(input: {
   return Math.min(priceDiff, Math.max(0, estimate));
 }
 
-export type PaddleProrationBillingMode =
-  'prorated_immediately' | 'prorated_next_billing_period';
+export type ServicePlanChangeTiming = 'immediate' | 'next_period';
 
-export function upgradeProrationBillingMode(
-  estimatedMinor: number,
-): PaddleProrationBillingMode {
-  return estimatedMinor < paddleProrationMinimumMinor
-    ? 'prorated_next_billing_period'
-    : 'prorated_immediately';
+export function upgradeChangeTiming(input: {
+  estimatedMinor: number;
+  periodEnd: Date | null;
+  now: Date;
+}): ServicePlanChangeTiming {
+  if (input.estimatedMinor < servicePlanProrationMinimumMinor)
+    return 'next_period';
+  if (!input.periodEnd) return 'next_period';
+  return input.periodEnd.getTime() - input.now.getTime() >=
+    servicePlanImmediateChangeLeadMs
+    ? 'immediate'
+    : 'next_period';
 }

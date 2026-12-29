@@ -19,7 +19,7 @@ import {
   servicePlanTierLiveLimit,
   servicePlanTierPriceMinor,
   servicePlanTierSandboxLimit,
-  upgradeProrationBillingMode,
+  upgradeChangeTiming,
   type ServicePlanProject,
   type ServicePlanService,
   type ServicePlanState,
@@ -319,11 +319,35 @@ describe('domain upgrade proration', () => {
     ).toBe(0);
   });
 
-  it('chooses next-billing-period proration below the 70 minor minimum', () => {
-    expect(upgradeProrationBillingMode(69)).toBe(
-      'prorated_next_billing_period',
-    );
-    expect(upgradeProrationBillingMode(70)).toBe('prorated_immediately');
+  it('chooses an immediate change only above the minimum and 24 hours before renewal', () => {
+    expect(
+      upgradeChangeTiming({
+        estimatedMinor: 69,
+        periodEnd,
+        now: at('2026-01-16T00:00:00Z'),
+      }),
+    ).toBe('next_period');
+    expect(
+      upgradeChangeTiming({
+        estimatedMinor: 70,
+        periodEnd,
+        now: at('2026-01-16T00:00:00Z'),
+      }),
+    ).toBe('immediate');
+    expect(
+      upgradeChangeTiming({
+        estimatedMinor: 250,
+        periodEnd,
+        now: at('2026-01-30T01:00:00Z'),
+      }),
+    ).toBe('next_period');
+    expect(
+      upgradeChangeTiming({
+        estimatedMinor: 250,
+        periodEnd: null,
+        now: at('2026-01-16T00:00:00Z'),
+      }),
+    ).toBe('next_period');
   });
 });
 

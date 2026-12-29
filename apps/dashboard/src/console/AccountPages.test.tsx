@@ -41,7 +41,7 @@ const studio = plan({
   available_live_services: 14,
   sandbox_limit: 7,
   sandbox_projects: 0,
-  paddle_subscription_id: 'sub_1',
+  waffo_order_id: 'sub_1',
   current_period_end: '2027-01-01T00:00:00.000Z',
 });
 
@@ -227,7 +227,7 @@ describe('Account pages', () => {
     expect(html).toContain('$5.00/month');
     expect(html).toMatch(/<button[^>]*>Start Starter<\/button>/);
     expect(html).toContain(
-      'You will go to checkout to start the plan. Nothing is charged until you pay there.',
+      'You will go to a hosted payment page to start the plan. Nothing is charged until you pay there.',
     );
   });
 

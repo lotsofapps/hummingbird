@@ -267,7 +267,7 @@ const stubs: Record<string, unknown> = {
     status: 'active',
     tier: 'studio',
     studio_extra_blocks: 1,
-    paddle_subscription_id: 'sub_1',
+    waffo_order_id: 'sub_1',
     current_period_end: '2027-01-01T00:00:00.000Z',
     price_minor: 2500,
     currency: 'USD',
@@ -11065,7 +11065,7 @@ describe('dashboard visual', () => {
             replies: {
               '/v1/service-plan/change': {
                 status: 200,
-                body: stubs['/v1/service-plan'],
+                body: { checkout_url: null },
               },
             },
           },
@@ -11121,7 +11121,7 @@ describe('dashboard visual', () => {
             'selected studio · $20.00/month · $5.00 less per month',
           );
           expect(await text(page.locator('.pf-note'))).toBe(
-            'downgrades start 1 january 2027. you keep your current capacity until then.',
+            'extra blocks are removed 1 january 2027. you keep the block until then.',
           );
           expect(
             await page
@@ -11135,6 +11135,9 @@ describe('dashboard visual', () => {
           await page
             .getByRole('button', { name: 'Add one extra block' })
             .click();
+          expect(await sumText()).toBe(
+            'selected studio with 1 extra block · $25.00/month',
+          );
           await page
             .getByRole('button', { name: 'Add one extra block' })
             .click();
@@ -11145,7 +11148,7 @@ describe('dashboard visual', () => {
             'selected studio with 2 extra blocks · $30.00/month · $5.00 more per month',
           );
           expect(await text(page.locator('.pf-note'))).toBe(
-            'upgrades start now. you pay the prorated difference now; charges under $0.70 go on the next bill.',
+            'adding a studio extra block opens a hosted payment page. your current plan stays active until it is confirmed.',
           );
           expect(
             await page
@@ -11156,7 +11159,7 @@ describe('dashboard visual', () => {
           const blocks = page.getByLabel('Extra blocks', { exact: true });
           await blocks.fill('21');
           await visible(
-            page.getByText('Enter a whole number from 0 to 20.', {
+            page.getByText('Change one Studio extra block at a time.', {
               exact: true,
             }),
             `${width}px block error`,
@@ -11168,20 +11171,24 @@ describe('dashboard visual', () => {
           await blocks.fill('3');
           expect(
             await page
-              .getByText('Enter a whole number from 0 to 20.', {
+              .getByText('Change one Studio extra block at a time.', {
+                exact: true,
+              })
+              .isVisible(),
+          ).toBe(true);
+          expect(await blocks.inputValue()).toBe('2');
+          await blocks.fill('1');
+          expect(
+            await page
+              .getByText('Change one Studio extra block at a time.', {
                 exact: true,
               })
               .isVisible(),
           ).toBe(false);
-          expect(await blocks.inputValue()).toBe('3');
+          expect(await blocks.inputValue()).toBe('1');
           expect(await sumText()).toBe(
-            'selected studio with 3 extra blocks · $35.00/month · $10.00 more per month',
+            'selected studio with 1 extra block · $25.00/month',
           );
-          expect(
-            await page
-              .getByRole('button', { name: 'Add 2 extra blocks', exact: true })
-              .isDisabled(),
-          ).toBe(false);
 
           await page
             .locator('.planopt')
@@ -11191,20 +11198,54 @@ describe('dashboard visual', () => {
           expect(await sumText()).toBe(
             'selected starter · $5.00/month · $20.00 less per month',
           );
+          expect(await text(page.locator('.pf-note'))).toBe(
+            'remove studio extra blocks before changing to another plan.',
+          );
           expect(
             await page
               .getByRole('button', {
-                name: 'Downgrade to Starter',
+                name: 'Remove extra blocks first',
                 exact: true,
               })
               .isDisabled(),
-          ).toBe(false);
+          ).toBe(true);
+
           await page
-            .getByRole('button', { name: 'Downgrade to Starter', exact: true })
+            .locator('.planopt')
+            .filter({ has: page.locator('#plan-studio') })
+            .locator('label.ptext')
+            .click();
+          await page
+            .getByRole('button', { name: 'Remove one extra block' })
+            .click();
+          await page
+            .locator('.planopt')
+            .filter({ has: page.locator('#plan-starter') })
+            .locator('label.ptext')
+            .click();
+          expect(await text(page.locator('.pf-note'))).toBe(
+            'remove studio extra blocks before changing to another plan.',
+          );
+          await page
+            .locator('.planopt')
+            .filter({ has: page.locator('#plan-studio') })
+            .locator('label.ptext')
+            .click();
+          await page
+            .getByRole('button', { name: 'Add one extra block' })
+            .click();
+          await page
+            .getByRole('button', { name: 'Add one extra block' })
+            .click();
+          expect(await sumText()).toBe(
+            'selected studio with 2 extra blocks · $30.00/month · $5.00 more per month',
+          );
+          await page
+            .getByRole('button', { name: 'Add 1 extra block', exact: true })
             .click();
           await expect
             .poll(() => written.at(-1)?.body, { timeout: 15_000 })
-            .toEqual({ tier: 'starter', studio_extra_blocks: 0 });
+            .toEqual({ tier: 'studio', studio_extra_blocks: 2 });
           expect(written.at(-1)?.path).toBe('/v1/service-plan/change');
           expect(failures).toEqual([]);
         } finally {
@@ -11235,7 +11276,10 @@ describe('dashboard visual', () => {
         overrides: { '/v1/service-plan': starterPlan },
         written,
         replies: {
-          '/v1/service-plan/change': { status: 200, body: starterPlan },
+          '/v1/service-plan/change': {
+            status: 200,
+            body: { checkout_url: null },
+          },
         },
       });
       try {
@@ -11252,7 +11296,7 @@ describe('dashboard visual', () => {
             .toLowerCase(),
         ).toBe('selected builder · $10.00/month · $5.00 more per month');
         expect(await text(upgrade.page.locator('.pf-note'))).toContain(
-          'upgrades start now',
+          'changing plans opens a hosted payment page',
         );
         await upgrade.page
           .getByRole('button', { name: 'Upgrade to Builder', exact: true })
@@ -11380,7 +11424,7 @@ describe('dashboard visual', () => {
             tier: 'free',
             studio_extra_blocks: 0,
             price_minor: 0,
-            paddle_subscription_id: null,
+            waffo_order_id: null,
             current_period_end: null,
             live_service_limit: 0,
             live_services: 0,
@@ -11414,7 +11458,7 @@ describe('dashboard visual', () => {
             .isDisabled(),
         ).toBe(false);
         expect(await text(free.page.locator('.pf-note'))).toBe(
-          'you will go to checkout to start the plan. nothing is charged until you pay there.',
+          'you will go to a hosted payment page to start the plan. nothing is charged until you pay there.',
         );
         expect(free.failures).toEqual([]);
       } finally {

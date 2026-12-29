@@ -83,7 +83,7 @@ Raw guide files:
 | API tokens | `GET /v1/api-tokens`, `POST /v1/api-tokens`, `DELETE /v1/api-tokens/:tokenId` (session cookie only) |
 | Projects | `GET /v1/projects`, `POST /v1/projects`, `PATCH /v1/projects/:id`, `PUT /v1/projects/:id/config/:mode`, `PUT /v1/projects/:id/marketplace`, `POST /v1/projects/:id/archive`, `POST /v1/projects/:id/unarchive`, `GET /v1/projects/:id/offer-options`, `PUT /v1/projects/:id/offer-options` |
 | Project services | `GET /v1/services?project_id=`, `POST /v1/services`, `PUT /v1/services/:id`, `DELETE /v1/services/:id?project_id=` |
-| Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/service-plan/change`, `POST /v1/projects/:id/promote`, `POST /v1/projects/:id/demote`, `POST /v1/billing/paddle/webhook` |
+| Service plan | `GET /v1/service-plan`, `POST /v1/service-plan/checkout`, `POST /v1/service-plan/change`, `POST /v1/projects/:id/promote`, `POST /v1/projects/:id/demote`, `POST /v1/billing/waffo/webhook` |
 | Plans | `POST /v1/plans`, `GET /v1/plans?project_id=`, `GET /v1/plans/:id?project_id=`, `PATCH /v1/plans/:name`, `DELETE /v1/plans/:name?project_id=`, `POST /v1/plans/:name/versions`, `POST /v1/plans/:name/rollback` |
 | Offers and items | `POST /v1/offers`, `POST /v1/items`, `GET /v1/items?project_id=`, `GET /v1/items/:id`, `GET /v1/items/:id/preview?project_id=`, `PATCH /v1/items/:id`, `POST /v1/items/:id/publish?project_id=` |
 | Creator endpoint | `GET /v1/connections?project_id=`, `POST /v1/connections`, `PUT /v1/connections/:id`, `DELETE /v1/connections/:id?project_id=`, `POST /v1/connections/:id/test?project_id=`, `POST /v1/connections/:id/secret?project_id=` |
@@ -239,10 +239,11 @@ step needs; full request and response shapes are in the linked sections.
 7. **Choose a plan tier and Go live.** `GET /v1/service-plan` shows
    the account plan, tier, live services used and limit, sandbox limit and
    restricted services. `POST /v1/service-plan/checkout` with
-   `{"tier":"starter|builder|studio","studio_extra_blocks":0}` returns a
-   platform Paddle `checkout_url`. After Paddle sends a verified signed
-   subscription webhook, the account has that tier's live-service capacity.
-   `POST /v1/service-plan/change` changes an active subscribed plan. `POST
+   `{"tier":"starter|builder|studio"}` returns a platform Waffo `checkout_url`.
+   After Waffo sends a verified signed subscription webhook, the account has
+   that tier's live-service capacity. `POST /v1/service-plan/change` changes an
+   active subscribed plan and starts the hosted change checkout; Studio extra
+   blocks are added and removed one at a time after Studio is active. `POST
    /v1/projects/:id/promote` Goes live when the plan is
    active and enough live services are available for every service on the
    project; otherwise it refuses with `over_live_slots`, a reason and a plan
@@ -963,7 +964,7 @@ current status and shows only orders whose stored mode matches the console view,
 so past live sales do not show in Sales while the project is in sandbox.
 Switching to sandbox or Going live never changes the console view.
 
-Start a new subscription through platform Paddle checkout:
+Start a new subscription through platform Waffo checkout:
 
 ```bash
 curl -s "$PLATFORM/v1/service-plan" \
@@ -972,25 +973,36 @@ curl -s "$PLATFORM/v1/service-plan" \
 curl -s -X POST "$PLATFORM/v1/service-plan/checkout" \
   -H "authorization: Bearer $KEY" \
   -H 'content-type: application/json' \
-  -d '{"tier":"studio","studio_extra_blocks":2}'
+  -d '{"tier":"studio"}'
 ```
 
-The checkout stores the chosen tier and blocks as the account's pending choice,
-appends an audit row, and returns a Paddle `checkout_url`. A verified signed
-Paddle webhook grants the tier and blocks; a browser return alone grants
-nothing. To change an
-existing active subscription, use `POST /v1/service-plan/change` with the same
-body. An upgrade patches Paddle immediately and estimates the prorated charge
-from the stored billing period; below 70 minor units the charge moves to the
-next billing period. A downgrade schedules the new tier at the current period
-end with no immediate charge and stores a pending change while current capacity
-stays until a signed webhook moves to the target. The same target is refused
-without a Paddle call. All six platform Paddle variables are required:
-`PLATFORM_PADDLE_API_KEY`, `PLATFORM_PADDLE_WEBHOOK_SECRET`,
-`PLATFORM_PADDLE_PRICE_STARTER`, `PLATFORM_PADDLE_PRICE_BUILDER`,
-`PLATFORM_PADDLE_PRICE_STUDIO` and
-`PLATFORM_PADDLE_PRICE_STUDIO_EXTRA_BLOCK`; a missing value makes billing
-unavailable.
+The checkout stores the chosen tier as the account's pending choice, appends an
+audit row, and returns a Waffo hosted `checkout_url`. A verified signed Waffo
+webhook grants the tier; a browser return alone grants nothing. To change an
+existing active subscription, use `POST /v1/service-plan/change` with
+`{"tier":"starter|builder|studio","studio_extra_blocks":n}`. A tier change
+starts a hosted Waffo plan-change checkout (`checkout_url`): upgrades estimate
+the prorated charge from the stored period and use immediate timing when the
+estimate is at least 70 minor units and at least 24 hours remain before the
+period ends, otherwise next-period timing; downgrades use next-period timing.
+A next-period change must start at least one hour before the period ends and is
+recorded as pending only when its signed webhook arrives, keeping current
+capacity until then. A Studio extra block is its own Waffo subscription: adding
+one (one block per request) returns a checkout URL and grants it only from a
+signed webhook; removing one cancels that block order and records a pending
+removal for the period end, returning `{"checkout_url":null}`. Remove all
+Studio extra blocks before changing to another tier, and choose Studio before
+adding blocks. The same target is refused without a Waffo call. Waffo needs
+these eight required variables: `PLATFORM_WAFFO_MERCHANT_ID`,
+`PLATFORM_WAFFO_PRIVATE_KEY`, `PLATFORM_WAFFO_WEBHOOK_PUBLIC_KEY`,
+`PLATFORM_WAFFO_STORE_SLUG`, `PLATFORM_WAFFO_PRODUCT_STARTER`,
+`PLATFORM_WAFFO_PRODUCT_BUILDER`, `PLATFORM_WAFFO_PRODUCT_STUDIO` and
+`PLATFORM_WAFFO_PRODUCT_STUDIO_EXTRA_BLOCK`; optional
+`PLATFORM_WAFFO_ENVIRONMENT` is `test` or `prod` (blank means `prod`), and an
+invalid value makes billing unavailable. Waffo sends signed webhooks to
+`POST /v1/billing/waffo/webhook` with `X-Waffo-Signature` carrying
+`t=<unix ms>,v1=<base64 RSA-SHA256 signature over t.rawBody>`; a missing or
+invalid required value makes billing unavailable.
 
 Go live when the plan is active and enough live services are
 available for every service on the project:
@@ -1019,7 +1031,7 @@ sells.
 `price_minor`, `currency`, `live_service_limit`, `live_services`,
 `available_live_services`, `sandbox_limit`, `sandbox_projects`,
 `restricted_service_count`, `restricted_services`, `pending_change`, `notices`
-and, when present, `paddle_subscription_id`, `current_period_start`,
+and, when present, `waffo_order_id`, `current_period_start`,
 `current_period_end`, `grace_ends_at` and `launch_grace_ends_at`. A restricted
 live service pauses new sales on every offer that references it, while
 existing buyers keep access. If a renewal stays unpaid after 7 days past due,
@@ -2495,8 +2507,8 @@ creator. Unknown, foreign, or malformed project ids answer `404`.
 | `POST /v1/projects/:id/archive` | None | `200 ProjectView` with `status: "archived"` | `404` project. Selling writes answer `409 project_archived`; reads remain available. Archiving a live project frees its live services. |
 | `POST /v1/projects/:id/unarchive` | None | `200 ProjectView` with `status: "sandbox"` (`made_live_at` cleared) | `404` project; `409 sandbox_limit` when no sandbox project slot is free. Returns to sandbox only; Go live again to sell. |
 | `GET /v1/service-plan` | None | `ServicePlanView` | `401` auth. |
-| `POST /v1/service-plan/checkout` | `{"tier":"starter\|builder\|studio","studio_extra_blocks":0}` (`studio_extra_blocks` optional, Studio only) | `200 {"checkout_url": "..."}` | `400` schema or blocks on a non-Studio tier; `401` auth; `409 service_plan_restricted`; `503` Paddle unavailable. |
-| `POST /v1/service-plan/change` | `{"tier":"starter\|builder\|studio","studio_extra_blocks":0}` | `200 ServicePlanView` with any pending change | `400` schema, no current subscription, or unknown period; `401` auth; `409 service_plan_restricted` or same target; `503` Paddle unavailable. |
+| `POST /v1/service-plan/checkout` | `{"tier":"starter\|builder\|studio"}` (`studio_extra_blocks` optional; blocks must be 0 when starting) | `200 {"checkout_url": "..."}` | `400` schema, blocks on a non-Studio tier, or starting with blocks; `401` auth; `409 service_plan_restricted`; `503` Waffo unavailable. |
+| `POST /v1/service-plan/change` | `{"tier":"starter\|builder\|studio","studio_extra_blocks":0}` (one Studio block change per request) | `200 ServicePlanChangeView` with `checkout_url` (`string` or `null` for a block removal) | `400` schema, no current subscription, unknown period, blocks on a non-Studio tier, blocks before Studio, leaving Studio with blocks, more than one block change, or period ending within one hour; `401` auth; `409 service_plan_restricted`, same target, or no removable block; `503` Waffo unavailable. |
 | `GET /v1/projects/:id/offer-options` | None | `OfferOptionsView`: `{currencies, quota_units, validity_presets, operation_names, updated_at}` | `404` project. |
 | `PUT /v1/projects/:id/offer-options` | All four arrays: `currencies` 1-12, `quota_units` 1-20, `validity_presets` 1-20 positive ints, `operation_names` up to 50 | `200 OfferOptionsView` | `400` schema; `404` project; `503` options unavailable. |
 

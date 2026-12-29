@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Developer fixture command for staging. It gives one existing creator the
-// service plan the staging fixture needs, without Paddle and without a server
+// service plan the staging fixture needs, without Waffo and without a server
 // route or flag.
 //
 //   DATABASE_URL=<postgres URL> \
@@ -16,7 +16,7 @@
 // inserts one. It sets status active, tier (starter by default: one live
 // service), an optional studio block count (--studio-extra-blocks N, studio
 // tier only), and updated_at now(), and clears any pending tier change. It
-// sets no Paddle identifiers. Running it again gives the same row. It prints
+// sets no Waffo order identifiers. Running it again gives the same row. It prints
 // only the creator id and the before and after status, tier and extra blocks.
 //
 // Staging only, for a developer rehearsal. It is never part of a server.
