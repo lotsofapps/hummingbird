@@ -1,0 +1,18 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > returns the service URL and encrypted access secret with an active purchase [61.86ms]
+
+::endgroup::
+
+::group::packages/db/src/offers.integration.test.ts:
+(pass) Postgres offer store > derives the item endpoint, connection and product reference from the project [61.63ms]
+(pass) Postgres offer store > normalizes the derived endpoint and refuses an item without a project endpoint [63.71ms]
+
+::endgroup::
+
+ 3 pass
+ 86 filtered out
+ 0 fail
+ 10 expect() calls
+Ran 3 tests across 2 files. [599.00ms]

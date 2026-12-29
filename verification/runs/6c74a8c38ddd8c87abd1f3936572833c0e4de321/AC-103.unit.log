@@ -1,0 +1,16 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/buyer-ui/src/storefront.test.ts:
+(pass) marketplace project page > renders Slip with its cover, offers, paused row, and no Exhibit media [1.98ms]
+(pass) marketplace project page > renders Exhibit hero, intro video, cards and paused card [0.99ms]
+(pass) marketplace project page > hides an intro video link that is not a direct video file [0.37ms]
+(pass) marketplace project page > renders Index banner, thumbs with offer art fallback, and paused row [0.60ms]
+(pass) marketplace project page > filters invalid media URLs and falls back on unknown theme or accent [0.51ms]
+
+::endgroup::
+
+ 5 pass
+ 30 filtered out
+ 0 fail
+ 40 expect() calls
+Ran 5 tests across 1 file. [51.00ms]

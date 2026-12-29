@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/run-events.integration.test.ts:
+(pass) db run events integration > keeps one durable row per checkout step under the run id [66.85ms]
+(pass) db run events integration > purges only rows past the retention period [36.03ms]
+
+::endgroup::
+
+ 2 pass
+ 0 fail
+ 8 expect() calls
+Ran 2 tests across 1 file. [416.00ms]

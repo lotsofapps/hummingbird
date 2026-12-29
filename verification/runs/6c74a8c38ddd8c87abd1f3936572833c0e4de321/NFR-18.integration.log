@@ -1,0 +1,22 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/run-events.integration.test.ts:
+(pass) db run events integration > purges only rows past the retention period [38.96ms]
+
+::endgroup::
+
+::group::packages/db/src/ledger.integration.test.ts:
+(pass) Postgres ledger > revokes an entitlement, purges the secret and leaves open holds settlable [44.73ms]
+
+::endgroup::
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > purges recovery email and expired recovery state at the deadline [49.22ms]
+
+::endgroup::
+
+ 3 pass
+ 71 filtered out
+ 0 fail
+ 17 expect() calls
+Ran 3 tests across 3 files. [506.00ms]

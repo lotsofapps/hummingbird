@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > keeps the order snapshot after the source plan and metadata change [44.01ms]
+(pass) Postgres commerce store > reads the purchased product reference after the item changes [42.49ms]
+
+::endgroup::
+
+ 2 pass
+ 45 filtered out
+ 0 fail
+ 4 expect() calls
+Ran 2 tests across 1 file. [396.00ms]

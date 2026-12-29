@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > redeems a claim into one entitlement and hides the code afterwards [56.26ms]
+(pass) Postgres commerce store > refuses a second redemption and keeps one entitlement [44.93ms]
+(pass) Postgres commerce store > creates exactly one entitlement under concurrent redemption [114.04ms]
+
+::endgroup::
+
+ 3 pass
+ 44 filtered out
+ 0 fail
+ 12 expect() calls
+Ran 3 tests across 1 file. [525.00ms]

@@ -1,0 +1,20 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/publish.integration.test.ts:
+(pass) creator-api publish integration > keeps secrets and buyer email out of the run log [207.28ms]
+
+::endgroup::
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > stores only hashed purchase handles and encrypted provider URLs [47.22ms]
+(pass) Postgres commerce store > stores the recovery email encrypted and finds unpaid-free orders by hash [55.28ms]
+(pass) Postgres commerce store > returns the service URL and encrypted access secret with an active purchase [48.60ms]
+(pass) Postgres commerce store > purges recovery email and expired recovery state at the deadline [42.33ms]
+
+::endgroup::
+
+ 5 pass
+ 49 filtered out
+ 0 fail
+ 65 expect() calls
+Ran 5 tests across 2 files. [823.00ms]

@@ -1,0 +1,19 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/publish.integration.test.ts:
+(pass) publish against the fake creator > marks the offer unknown and warns once when availability returns 500 [164.77ms]
+(pass) publish against the fake creator > marks the offer unknown and warns once when availability times out [5078.76ms]
+(pass) publish against the fake creator > checks availability through the real client [68.60ms]
+
+::endgroup::
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > serves the saved display metadata without a creator fetch [45.49ms]
+
+::endgroup::
+
+ 4 pass
+ 50 filtered out
+ 0 fail
+ 14 expect() calls
+Ran 4 tests across 2 files. [5.77s]
