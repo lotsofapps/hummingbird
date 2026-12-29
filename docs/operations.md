@@ -1516,7 +1516,7 @@ beside a checkout.
 
 Compose gives every service the `json-file` driver with `max-size: 10m` and
 `max-file: 5`, so a container rotates its own output and holds at most five
-10 MB files. That bound is smaller than the 14 days `nfr-log-retention` states,
+10 MB files. That bound is smaller than the 14 days `NFR-28` states,
 so ship the lines to durable storage; a container removal also takes its own
 logs with it. Money-path events do not depend on the log: they are `run_event`
 rows in PostgreSQL, kept 400 days, alongside the 7-year financial records in

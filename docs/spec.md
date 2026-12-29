@@ -199,1075 +199,1449 @@ A creator who sells outside any checkout may ask for the code directly. The auth
 - `coupon-proof` The coupon changes price only. The final discounted price is passed to the checkout page in the handoff; the platform never lowers the expected amount from a browser redirect or a buyer message. A paid notice with a different charged amount or currency is accepted and records the actual paid amount and currency on the order; the snapshot stays unchanged.
 - `coupon-manage` The creator can create, list, edit and deactivate their own coupons from the dashboard. Existing orders keep their snapshot; edits apply to future checkouts. Code values are not secrets, but they are rate-limited at checkout and never logged with payment data.
 
-## Acceptance criteria
-
-- `ac-1` Given a pending order inside its payment window, when the same paid notice arrives three times, then exactly one order, one claim and one claim code exist and the order is `paid` and `fulfilled`.
-
-  ```check
-  ac-1-test: test Postgres commerce store > issues one claim when the same paid notice arrives three times passes
-  ```
-
-- `ac-2` Given a claim code, when redeemed twice, then the second attempt is refused and exactly one entitlement exists.
-
-  ```check
-  ac-2-test: test Postgres commerce store > refuses a second redemption and keeps one entitlement passes
-  ```
-
-- `ac-3` Given one code, when 50 redemptions run concurrently, then exactly one succeeds.
-
-  ```check
-  ac-3-test: test Postgres commerce store > creates exactly one entitlement under concurrent redemption passes
-  ```
-
-- `ac-4` Given a budget of 100, when 100 concurrent `hold` calls request 2 units each, then accepted holds total at most 100 and the rest are denied.
-
-  ```check
-  ac-4-test: test Postgres ledger > does not overspend under 100 concurrent two-unit authorizations passes
-  ```
-
-- `ac-5` Given a hold of 10, when `settle` reports 6, then 4 return to the budget and the ledger shows hold 10, settle 6, release 4.
-
-  ```check
-  ac-5-test: test Postgres ledger > settles partial usage and replays the result passes
-  ```
-
-- `ac-6` Given a hold, when `release` is called or the TTL expires, then the full amount returns exactly once.
-
-  ```check
-  ac-6-test: test Postgres ledger > releases a hold and returns the full amount once passes
-  ```
-
-- `ac-7` Given one idempotency key, when `settle` is retried five times, then the budget is deducted once.
-
-  ```check
-  ac-7-test: test Postgres ledger > replays settle five times without deducting twice passes
-  ```
-
-- `ac-8` Given an expired entitlement or a revoked access secret, when `hold` is called with a valid API token and the access secret, then it is denied. The entitlement may be named by `entitlement_id` or resolved from the secret hash alone; a missing, unknown or ambiguous secret is denied. The secret is verified against its stored hash on every call, with no cached decision, so revocation takes effect on the next call. Holds taken before revocation still settle or release.
-
-  ```check
-  ac-8-test: test Postgres ledger > denies authorization for expired and revoked entitlements passes
-  ac-8-test2: test ledger use cases > resolves the entitlement from the access secret alone passes
-  ac-8-test3: test usage authorize refusals > refuses a secret that matches no entitlement and refuses an ambiguous one passes
-  ```
-
-- `ac-9` Given a Plan operation with a configured cost of 3 units, when a hold requests 5 units, then 5 units are held, not the plan cost; an unknown operation is refused.
-
-  ```check
-  ac-9-test: test ledger use cases > passes the operation check and holds the requested units passes
-  ac-9-test2: test Postgres ledger > holds the requested units rather than the plan cost passes
-  ac-9-test3: test Postgres operation policies > returns the operation cost of the purchased plan version passes
-  ```
-
-- `ac-10` Given a budget of 1 unit, when a hold of 2 units is requested, then it is denied without a hold. A hold of 1 unit at exactly the remaining budget is accepted.
-
-  ```check
-  ac-10-test: test Postgres ledger > allows exactly the budget boundary and denies the next unit passes
-  ```
-
-- `ac-11` Given any state change, when support queries the audit log, then actor, time, before and after values are present.
-
-  ```check
-  ac-11-test: test commerce use cases > records actor, time, before and after for each state change passes
-  ```
-
-- `ac-12` Given a sellable item with one paid order, when the creator changes its product reference, then the update succeeds after the first order.
-
-  ```check
-  ac-12-test: test Postgres offer store > updates product_ref after the first order passes
-  ```
-
-- `ac-13` Given a published item with saved display metadata, when the buyer opens it, then the platform serves that stored metadata and asks the creator endpoint `POST /v1/availability` once with the item's `product_ref`; opening it again asks again with no cache. Availability is never taken from a stored cache.
-
-  ```check
-  ac-13-test: test commerce use cases > serves saved display metadata and checks creator availability on each offer load passes
-  ac-13-test2: test publish against the fake creator > publishes stored display metadata without calling the creator passes
-  ac-13-test3: test publish against the fake creator > asks the creator for availability on each public page load passes
-  ac-13-test4: test Postgres commerce store > serves the saved display metadata without a creator fetch passes
-  ```
-
-- `ac-14` Given the creator availability answer is `available: false`, when the buyer opens the offer, then the public item is `unavailable` with the trimmed creator reason or `the seller's service is not answering` when empty; given a timeout, transport error, non-2xx answer or invalid body, then it is `unknown` with `available: false`, `unavailable_reason: null` and one warning logged, keeps the buy form with `Try again` (which re-checks without starting checkout), and public checkout still creates the order with its 30-minute payment window and makes no creator call.
-
-  ```check
-  ac-14-test: test commerce use cases > shows the reason the creator returned when availability is false passes
-  ac-14-test2: test commerce use cases > uses the not-answering reason when availability has no reason passes
-  ac-14-test3: test commerce use cases > treats an availability transport failure as unknown and still allows checkout passes
-  ac-14-test4: test commerce use cases > starts checkout even when availability reports the service unavailable passes
-  ac-14-test5: test publish against the fake creator > marks the offer unknown and warns once when availability returns 500 passes
-  ac-14-test6: test publish against the fake creator > marks the offer unknown and warns once when availability times out passes
-  ac-14-test7: test buyer offer > keeps the form and offers Try again when availability is unknown passes
-  ac-14-test8: test buyer offer > shows the paused state with the creator reason when unavailable passes
-  ac-14-test9: test buyer server > re-checks availability on Try again without starting checkout passes
-  ac-14-test10: test marketplace project page > keeps an unknown offer as a normal link in every theme passes
-  ```
-
-- `ac-15` Given a creator endpoint and its probe, when the contract check runs, then an endpoint that answers `POST /v1/availability` and its `probe` call passes and an endpoint that breaks the availability contract fails; public checkout and Direct sale tickets create no reservation.
-
-  ```check
-  ac-15-test: test creator endpoint contract check (AC-15) > passes an endpoint that answers availability and its probe passes
-  ac-15-test2: test creator endpoint contract check (AC-15) > fails an endpoint that breaks the availability contract passes
-  ```
-
-- `ac-16` Given a pending order inside its payment window, when duplicate paid notices arrive, then the first marks the order paid and `fulfilled` and issues one claim code in one transaction, and repeated notices return `duplicate` with no second claim.
-
-  ```check
-  ac-16-test: test Postgres commerce store > records one paid notice and issues one claim atomically passes
-  ac-16-test2: test Postgres commerce store > answers duplicate for a repeated paid notice and keeps the first claim passes
-  ac-16-test3: test commerce use cases > answers duplicate when the paid notice was already recorded and sends no email passes
-  ```
-
-- `ac-17` Given the payment window closed, when a paid notice arrives at or after `payment_due_at` or for an `expired` order, then it answers `409 the payment window has closed`, the order stays unchanged, and no claim or entitlement is issued; the sweep marks due unpaid orders `expired` with one audit row.
-
-  ```check
-  ac-17-test: test Postgres commerce store > refuses a paid notice at or after payment_due_at without changing the order passes
-  ac-17-test2: test Postgres commerce store > closes due unpaid platform orders and records one audit row passes
-  ac-17-test3: test commerce use cases > maps a late refusal to conflict passes
-  ac-17-test4: test commerce use cases > expires due unpaid orders through the store in bounded batches passes
-  ```
-
-- `ac-18` Given a Plan or metadata edit after an order is created, when the order is read, then it retains the Plan version, price, quota, validity, and display metadata snapshot from purchase.
-
-  ```check
-  ac-18-test: test Postgres commerce store > keeps the order snapshot after the source plan and metadata change passes
-  ```
-
-- `ac-19` Given a newly registered but unprovisioned user, when they call a creator dashboard route, then access is denied and no tenant data is returned. Given a user whose provider-verified email identifies an operator-provisioned creator, when they sign in, then they can access only the linked creator tenant.
-
-  ```check
-  ac-19-test: test session use cases > reports a verified identity without a provisioned tenant passes
-  ```
-
-- `ac-20` Given a buyer supplies an email and loses the purchase link within 30 days of checkout, when they verify a valid recovery code, then they receive a short-lived recovery session, select one eligible order, and receive a new handle for that order to retrieve its unredeemed claim or, while its entitlement is active and unrevoked, to view the same use link on the purchase page. Unknown email/order, expired code, reused code, or a sixth attempt does not reveal order existence or grant access. A revoked or expired entitlement is not eligible, and after day 30 the recovery email is deleted and automated email recovery is unavailable.
-
-  ```check
-  ac-20-test: test Postgres commerce store > stores the recovery email encrypted and finds unpaid-free orders by hash passes
-  ac-20-test2: test Postgres commerce store > reissues a replacement handle while the redeemed entitlement is active passes
-  ac-20-test3: test Postgres commerce store > refuses a replacement handle after the entitlement is revoked or expired passes
-  ```
-
-- `ac-21` Given a legacy order already in `pending_confirmation` remains timed out for 15 minutes after payment, then the order remains pending, exactly one alert is recorded for the order, the platform operator is notified on the operator alert webhook, the alert is visible in the creator dashboard, retries continue, and no claim is issued.
-
-  ```check
-  ac-21-test: test Postgres commerce store > alerts once at fifteen minutes after payment and keeps retrying without a claim passes
-  ```
-
-- `ac-22` Given checkout is shown, then the optional email field has a collapsed “Why add an email?” explanation with the approved recovery-only text; when the buyer omits the email, checkout and claim display still work.
-
-  ```check
-  ac-22-test: test checkout email disclosure > is collapsed by default and shows the approved recovery-only text passes
-  ```
-
-- `ac-23` Given a creator binds a notification email, when it is stored, then it is encrypted at rest and used only for creator account notices; order alerts do not use it. When the creator clears it, or the creator tenant is removed, the stored value is deleted. Reads and writes return only a masked address or null, never the stored value.
-
-  ```check
-  ac-23-test: test notification email > stores the address encrypted and never returns it in full passes
-  ac-23-test2: test notification email > reads the stored address masked and returns null when unset passes
-  ac-23-test3: test creator alert and notification routes > binds and clears the notification email for the authenticated creator passes
-  ac-23-test4: test creator alert and notification routes > reads the masked notification email for the authenticated creator passes
-  ```
-
-- `ac-24` Given stored alerts for several creators, when a creator opens the dashboard alerts view, then they see only their own alerts, newest first, each with type, order, time and delivery state. No alert shows another tenant's data.
-
-  ```check
-  ac-24-test: test Postgres creator read store > lists alerts newest first, scoped to the tenant, with delivery state passes
-  ```
-
-- `ac-25` Given an operator provisions a creator keyed by a user's verified email, when that user signs in with GitHub, then the server requests the `user:email` scope, reads the primary verified address, resolves the identity to the creator keyed by that address, and the session reaches only that tenant.
-
-  ```check
-  ac-25-test: test creator-api server > signs a provisioned GitHub identity in and scopes the session to its tenant passes
-  ```
-
-- `ac-26` Given a sign-in whose provider-verified email matches no provisioned creator, then sign-in is refused with no session and no tenant data; and a sign-in with an unverified or missing email, or an identity already linked that presents a different verified email, is refused the same way.
-
-  ```check
-  ac-26-test: test creator-api server > signs a second provider in with the same verified email and denies a different email passes
-  ac-26-test: test creator-api server > refuses a sign-in whose provider did not verify an email and logs no email passes
-  ```
-
-- `ac-27` Given a provider whose credentials are complete, when the dashboard asks for sign-in options, then that provider is offered and can complete a sign-in; a provider with incomplete credentials is absent from the options and its sign-in and callback paths answer 404; and with zero complete providers sign-in is disabled and `/auth/me` answers 404.
-
-  ```check
-  ac-27-test: test creator-api server > offers only the providers whose credentials are complete and refuses the rest passes
-  ```
-
-- `ac-28` Given a platform that supports several providers, when a provider is added, then the change is configuration and the adapter list only, never the route code; and the same provider-verified email reached through any provider signs in to the one keyed by that email.
-
-  ```check
-  ac-28-test: test creator-api server > signs in the same creator through either provider when the verified email matches passes
-  ```
-
-- `ac-29` Given any dashboard page, when it is opened at phone width or desktop width, then its heading and API-backed content render, no uncaught console error is raised, and no request answers 5xx.
-
-  ```check
-  ac-29-test: test dashboard visual > every dashboard page renders at 390 and 1280 px without console error or 5xx passes
-  ```
-
-- `ac-30` Given a sign-in whose provider-verified email matches no operator-provisioned creator, when it is refused, then there is no session and no tenant data, and the operator can read the issuer, subject and provider id it carried from one structured warn line in the Creator API log.
-
-  ```check
-  ac-30-test: test creator-api server > records the issuer and subject of an unprovisioned sign-in passes
-  ```
-
-- `ac-31` Given an operator holding the operator token, when the operator attaches a creator endpoint to that creator, then the request answers 201 with the new connection id, no service secret appears in the response, and a reservation reaches the attached creator endpoint with its service secret.
-
-  ```check
-  ac-31-test: test creator-api server > attaches a creator endpoint without SQL passes
-  ```
-
-- `ac-32` Given the operator plane, when an attach request carries no operator token, a creator endpoint is plaintext HTTP outside the development allowlist, or the named creator does not exist, then the request is refused: 401 without the token, 400 for the plaintext endpoint and 404 for an unknown creator.
-
-  ```check
-  ac-32-test: test creator-api server > refuses an unauthenticated attach, a plaintext endpoint and an unknown creator passes
-  ```
-
-- `ac-33` Given a staging `up` and the environment file it names, when the stack starts, then `scripts/stg.sh` runs `scripts/stack.sh` with that file and prints the public edge; `down` stops the stack and clears a stale runtime environment file.
-
-- `ac-34` Given a creator whose plans, items and orders are all empty, when the cover renders, then it names three first-run steps in order — creator endpoint, first plan, first sellable item — each with its owner and one state word read from `GET /v1/connections` (`creator_connections`), `GET /v1/plans` or `GET /v1/items`; the endpoint step says the creator can add or replace the row and names the operator as a fallback in prose; no operator token or key appears, the dashboard sends no operator request on the creator's behalf, and the plan and item steps link to their tabs.
-
-  ```check
-  ac-34-test: test dashboard visual > names the three first-run steps, their owners and their live state passes
-  ```
-
-- `ac-35` Given the first-run cover, when the plan, item and order reads are all empty, then the block is shown and the endpoint step states what `GET /v1/connections` actually answered — `ready`, `open`, `reading` while the read is in flight, or `unknown` with one red line in words when it fails; when a plan, an order or an item exists, the block is absent, and an item retires it on the next read of the cover. The block carries no checklist chrome and no disabled form.
-
-  ```check
-  ac-35-test: test dashboard visual > shows the first-run block only while plans, items and orders are empty passes
-  ```
-
-- `ac-36` Given a creator with creator endpoints, when the Connections page renders, then each creator endpoint shows its id, endpoint-url host and creation time, all read from `GET /v1/connections`; each row shows the count and slugs of the sellable items that name it, computed from `GET /v1/items`, with one state word, `in use` or `unused`; the page offers replace and remove for a creator endpoint, and states that a saved endpoint is tested once for reachability; no token or secret is shown.
-
-  ```check
-  ac-36-test: test dashboard visual > every place and Setup page renders at 390 and 1280 px without console error or 5xx passes
-  ```
-
-- `ac-38` Given a creator with claim codes, when a sale is opened, then the sale pane reads the claim rows from `GET /v1/claims`, selects the row for that order, and shows a claim reference, the order short id, the offer slug, the issue time, the access window end once redeemed, the remaining and total budget from the entitlement, and exactly one state word — `issued`, `redeemed`, `expired` or `void`, where `void` means the order never completed; the response and the page never carry the code in any form, so the first column is a mask derived from the claim id; and another creator's claim is refused 404 on reveal.
-
-  ```check
-  ac-38-test: test creator-api server > lists claims with state and budget, never the code, and hides another tenant claim passes
-  ```
-
-- `ac-39` Given one of the creator's claims, when reveal is requested, then the decrypted code is returned once in that response with `Cache-Control: no-store`, exactly one append-only `audit_log` row names the claim and the consumer and never the code, the code is absent from every `GET /v1/claims` response, and closing the sale removes the code from the page.
-
-  ```check
-  ac-39-test: test creator-api server > reveals the code once, writes one audit row, and the list never contains it passes
-  ```
-
-- `ac-40` Given an item update, when the audit log is read, then its one row records as `before_state` only the previous values of the columns the update actually changed, including the old plan version when the item is repointed, and `after_state` remains the requested changes.
-
-  ```check
-  ac-40-test: test Postgres offer store > records the previous values of exactly the columns an item update changed passes
-  ```
-
-- `ac-41` Given an item in the editor, when the creator selects another plan version in the same project, then the editor lists one option per plan: the offer's own plan version for its current plan and the plan's current version for every other plan, each with that version's price and quota, asks for confirmation that spells the price and quota change, notes that open checkouts keep their price, and saves with exactly one `PATCH /v1/items/:id` that includes `plan_version_id` only when it changed and exactly one `item_updated` audit row; an unchanged plan omits `plan_version_id`; a version that belongs to another project is refused as belonging to another project, and a version that belongs to another creator is refused as not the creator's.
-
-  ```check
-  ac-41-test: test Postgres offer store > repoints an item across the project and refuses a version outside it passes
-  ac-41-test2: test dashboard visual > keeps one option for the current plan using the offer version passes
-  ac-41-test3: test dashboard visual > lists another plan in the item editor and saves the switch passes
-  ```
-
-- `ac-42` Given a published item, when the creator endpoint answers `POST /v1/availability` with an error, invalid body or misses the request deadline, then the public item is served with its saved display metadata and `availability: "unknown"`, `available: false`, `unavailable_reason: null` and `purchasable: false`, one warning is logged, and public checkout still starts an order with its 30-minute payment window without calling the creator; the display metadata is never fetched from the creator.
-
-  ```check
-  ac-42-test: test publish against the fake creator > marks the offer unknown and warns once when availability returns 500 passes
-  ac-42-test2: test publish against the fake creator > marks the offer unknown and warns once when availability times out passes
-  ac-42-test: test publish against the fake creator > publishes stored display metadata without calling the creator passes
-  ac-42-test: test providers creator http > rejects malformed availability passes
-  ac-42-test: test Postgres commerce store > serves the saved display metadata without a creator fetch passes
-  ```
-
-- `ac-43` Given a creator with entitlements, when the Entitlements page reads `GET /v1/entitlements`, then one response fills every row with the item slug, a masked buyer reference derived from the purchase handle, the used and remaining units and the held units from the budget ledger, and exactly one state word — `active`, `nearly spent`, `spent`, `issued`, `expired` or `revoked`, where nearly spent means at most 20 percent remains, spent means none remains, issued means nothing has been metered or held yet, and revoked wins over expiry; the page makes no further request per row, and loading, error and empty each read as themselves. The response and the page never carry a buyer email, because the system does not keep one in the clear; the drawn frame's email is replaced by the masked reference.
-
-  ```check
-  ac-43-test: test dashboard visual > fills every entitlement row from one list read and asks for no balance passes
-  ```
-
-- `ac-44` Given the entitlements table, when its rows render, then each row carries one filled green bar beside the words `used / quota · left` and its state word; an exhausted row turns its bar red and prints the word `spent` in red, carries no green, and red appears once in that row, never beside a green bar; the footer band reads `Across N entitlements · U / Q spent · P%` with `U` and `Q` equal to the sums of the rows and `P` rounded, and it is absent when the list is empty; at 390 the row stacks to key and value with no horizontal scroll.
-
-  ```check
-  ac-44-test: test dashboard visual > keeps spent rows red with the word and sums the footer from the rows passes
-  ```
-
-- `ac-45` Given a creator whose plan has a current version, when the creator creates a new version, then exactly one version of that plan is current — the new one — and the version it replaced stops being current without being edited or deleted; every version stays readable with the numbers it was created with; every sellable item on that plan moves to the new current version in the same transaction while items on other plans stay unchanged; one audit row names the new version, the version it superseded and the moved offers; and the plan list marks exactly one version per plan as current.
-
-  ```check
-  ac-45-test: test db offers integration > makes a new plan version current and supersedes exactly one passes
-  ac-45-test2: test creator-api server > records the version a new plan version superseded passes
-  ac-45-test3: test db offers integration > moves every offer on a plan to a new version and records the moved offers passes
-  ac-45-test4: test dashboard visual > adds a plan version after a confirm naming the offers that move passes
-  ```
-
-- `ac-46` Given a plan with several versions, when the creator rolls back to an older one, then that version becomes current, every sellable item on the plan moves to it in the same transaction while items on other plans keep their version, the audit row names both it and the version it replaced and records the moved offers, no `plan_version` row is updated or deleted, and a checkout already open or an existing order keeps the price and version it started with.
-
-  ```check
-  ac-46-test: test db offers integration > rolls a plan back to an older version and moves the plan offers passes
-  ac-46-test2: test dashboard visual > shows each plan once and rolls back to an older version after a confirm passes
-  ```
-
-- `ac-47` Given a creator with plans, when the Plans page renders, then each plan appears once, showing its current version with price, quota and the number of items using that version; that plan's other versions sit behind its own history, which marks which one is current and how many items use each; opening a plan shows its detail with every version, each version's operations and the items that use it, and one back control returns to the list; the editor takes currency, quota unit and validity from the project's offer options and explains an operation cost in one sentence; and a version of another plan is never a peer row of this plan.
-
-  ```check
-  ac-47-test: test dashboard visual > shows each plan once with its current version and its history behind it passes
-  ```
-
-- `ac-48` Given the rollback control, when the target is the current version, a version that does not exist, or a version of another creator, then the request is refused with a named reason and no audit row is written; the page shows the refusal as one message and leaves the current version unchanged.
-
-  ```check
-  ac-48-test: test db offers integration > refuses a rollback to the current, an unknown or another creator's version passes
-  ac-48-test2: test creator-api server > refuses a rollback to the current version with a named reason passes
-  ```
-
-- `ac-49` Given one buyer run carrying a run id, when the run completes, then each money-path step logs exactly one structured line with a stable event name and the run id, in the order the steps happened; a duplicate paid notice returns the same answer and adds no second `claim.issued` line; a deliberately refused step — a second redemption of the same claim — logs its own event with outcome `refused` and a cause, so a successful run contains no `run.failed` line at all; and filtering the combined log by the run id yields the whole story with no other run's lines.
-
-  ```check
-  ac-49-test: test creator-api publish integration > issues the claim at once and joins the buyer run passes
-  ```
-
-- `ac-50` Given a completed run, when every log line and every journal line for it is read, then none carries a claim code, an access secret, an API token, a payment secret or key, an OIDC secret or a buyer email; the run journal is still enough to tell what happened from the ids and the outcomes alone.
-
-  ```check
-  ac-50-test: test creator-api publish integration > keeps secrets and buyer email out of the run log passes
-  ac-50-test2: test fake-buyer server > serves a direct use link through the fake creator and recovers it passes
-  ```
-
-- `ac-51` Given the fake creator and a running stack, when the fake buyer runs one scenario, then it drives publish, buyer read, checkout, the creator's paid notice, claim redemption and usage hold, settle and release against the real APIs, prints one line per step with its outcome, writes one journal file for the run, and exits non-zero if any step fails; it refuses to run with `NODE_ENV=production`, and no production entrypoint imports it.
-
-  ```check
-  ac-51-test: test fake-buyer server > drives the whole money path against the fake creator and reports every step passes
-  ```
-
-- `ac-52` Given a run id on an inbound buyer request, when the Creator API asks the creator service for availability or a reservation, then the outbound request carries the run id and the creator's log line for it carries the run id too, so one id joins both processes.
-
-  ```check
-  ac-52-test: test providers creator http > sends the run id to the creator service and logs it with the answer passes
-  ```
-
-- `ac-53` Given a run that fails at a step, when it ends, then it prints the failing step with its cause and a non-zero exit, writes the same into its journal, and the stack stays up; a run is repeatable: a second run against the same creator reports its own run id and leaves the first journal intact.
-
-  ```check
-  ac-53-test: test fake-buyer server > reports a failing step with its cause and leaves the stack up passes
-  ```
-
-- `ac-54` Given a deployment target, when it runs the platform, then within it local and cloud run the same descriptor with the same command and differ only in the environment file they are given — host name, port, database URL, mode and secrets — and across targets every target runs the same images, the same role commands, the same health probes and the same environment inventory. A target may differ in how a role is scheduled and how traffic reaches the platform — a platform that terminates TLS itself needs no proxy, a platform with cron invokes the task rather than looping it — and in nothing else: no target adds a process the contract does not name, and none changes what a role does. The compose target's file contains no creator-side service, and the edge is its only published port.
-
-  ```check
-  ac-54-test: test stack contract > starts the same services from one compose file for every environment passes
-  ac-54-test2: test stack contract > names exactly the roles the contract names passes
-  ```
-
-- `ac-55` Given the creator-side service, when it is deployed, then it is a separate deployable with its own compose file, project name, image and port, outside the platform compose file and images, while sharing the repository and its test gate; it is reachable by the platform only over the network through the endpoint allowlist, and it can be started, marked unavailable, made slow or made to serve bad metadata on its own, while its log is read on its own.
-
-  ```check
-  ac-55-test: test stack contract > keeps the creator-side service out of the platform compose file passes
-  ac-55-test2: test fake-creator server > serves each fault face and logs it under one run id passes
-  ```
-
-- `ac-56` Given any service that writes a log line, when the line is written, then it is one JSON object on one line carrying `ts`, `level`, `service` and `event` from one shared catalogue, plus `req_id` inside a request and `run_id` for work that belongs to a buyer's run; the event name is checked against the catalogue so a misspelling cannot invent an event, and a line that carries a secret-shaped field, a claim code, an access secret or an email address is refused rather than written.
-
-  ```check
-  ac-56-test: test observability log standard > refuses a line that is missing a required field or invents an event passes
-  ```
-
-- `ac-57` Given a money-path step, when it happens, then it writes one `run_event` row carrying the run id, the event name, the ids it touched, the outcome and the instant, so the story of one purchase outlives the process that logged it; the row joins to `audit_log` and to `orders` on the same id, is readable months later, and is purged by a scheduled job only after the stated retention period.
-
-  ```check
-  ac-57-test: test db run events integration > keeps one durable row per checkout step under the run id passes
-  ```
-
-- `ac-58` Given a signed-in creator whose tenant is linked, when they save a creator endpoint with an HTTPS base URL and no service secret, then the platform generates a service secret and returns it once in the 201 response, the endpoint is stored for that tenant alone with the secret encrypted, the Connections page shows the new host on that row, `GET /v1/connections` returns the host and never the service secret, and one audit row names the change with the creator as actor. A replace keeps the stored service secret, and regenerating replaces it in place and returns the new secret once.
-
-  ```check
-  ac-58-test: test creator-api server > generates a service secret on create and never returns it again passes
-  ac-58-test2: test db connection store > records the creator as the actor of a creator-initiated change passes
-  ac-58-test3: test creator-api server > replaces the endpoint URL and keeps the stored service secret passes
-  ac-58-test4: test creator-api server > regenerates the service secret in place without a probe passes
-  ```
-
-- `ac-59` Given a candidate endpoint, when the creator saves it, then the platform sends one `POST /v1/availability` carrying a sentinel `product_ref` and refuses the save unless the candidate answers inside the creator client's deadline, naming the failure; no row is written and any previously active endpoint keeps serving the same items. A 401 or 403 answer refuses the save with `service secret rejected`; any other HTTP status is an answer. No answer is a timeout, a resolution or TLS failure, a destination the endpoint guard refuses, or a body over the size cap.
-
-  ```check
-  ac-59-test: test creator-api server > refuses a save whose endpoint times out and keeps the old one passes
-  ac-59-test2: test creator endpoint guard > stores nothing when the candidate is unreachable passes
-  ac-59-test3: test creator endpoint guard > treats a 404 answer as reachable and a refused address as unreachable passes
-  ac-59-test4: test creator endpoint guard > refuses 401 and 403 answers as a service secret rejection passes
-  ac-59-test5: test creator-api server > refuses a save whose endpoint rejects the service secret and keeps the old one passes
-  ```
-
-- `ac-60` Given two linked creator tenants, when creator A names creator B's endpoint id in a read, save or remove, then the answer is `404` and nothing changes for either tenant.
-
-  ```check
-  ac-60-test: test creator-api server > hides another tenant's endpoint from read, save and remove passes
-  ```
-
-- `ac-62` Given a sellable item that names a creator endpoint, when the creator tries to remove that endpoint, then the removal is refused, the response names the item slugs that hold it, and the endpoint still serves those items.
-
-  ```check
-  ac-62-test: test creator-api server > refuses to remove an endpoint an item still names passes
-  ```
-
-- `ac-63` Given a creator with two projects, when they create an endpoint, a Plan and an item in project A, then each row names A, project B's reads stay empty, and no project B response carries an A id; a project id owned by another creator answers 404.
-
-  ```check
-  ac-63-test: test db offers integration > scopes endpoints, plans and items to one project and hides another passes
-  ```
-
-- `ac-64` Given an item in project A, when the creator attaches an endpoint or Plan version that belongs to project B, then the write is refused, names the project mismatch, and changes nothing.
-
-  ```check
-  ac-64-test: test db offers integration > refuses an item whose endpoint or plan version belongs to another project passes
-  ```
-
-- `ac-65` Given a creator with existing endpoints, Plans or items before the project migration, when it runs, then exactly one project named "Default" holds every existing resource, no resource is left without a project, and a creator with none gets no project.
-
-  ```check
-  ac-65-test: test db offers integration > backfills existing resources into one default project and leaves an empty creator empty passes
-  ```
-
-- `ac-66` Given an archived project, when a buyer starts checkout for one of its items, then checkout is refused; its orders, claims and entitlements remain readable in the dashboard, and its endpoint rows stay stored.
-
-  ```check
-  ac-66-test: test Postgres offer store > refuses checkout for an archived project's item and keeps its history readable passes
-  ```
-
-- `ac-67` Given a creator with two projects, when the Projects view renders, then it lists each project with its name and one state word, offers create and rename, and choosing one scopes Plans, Items, Orders, Claims and Entitlements; Connections shows only that project's endpoints; at 390 and 1280 px the view has no horizontal scroll.
-
-  ```check
-  ac-67-test: test dashboard visual > lists projects and scopes every tab to the chosen one passes
-  ```
-
-- `ac-68` Given a creator with projects A and B, when a read for A names a B row id, then the answer is 404 and no B row appears; the same holds for another creator's project id.
-
-  ```check
-  ac-68-test: test creator-api server > hides another project's and another creator's rows from a project-scoped read passes
-  ```
-
-- `ac-69` Given an active 20% coupon on an item priced 100 minor units, when the buyer checks out with the code, then the order snapshot records original 100, discount 20 and final 80; one coupon use is reserved; the checkout handoff carries the final price 80; and no claim exists until a verified payment of 80 arrives after reservation consumption.
-
-  ```check
-  ac-69-test: test Postgres commerce store > applies an item coupon once and snapshots the discount passes
-  ```
-
-- `ac-70` Given a coupon with one remaining use, when two checkouts apply it concurrently, then exactly one reserves the use and starts checkout; the other is refused with the same generic invalid-coupon response, creates no order, and calls no payment service.
-
-  ```check
-  ac-70-test: test Postgres commerce store > lets exactly one of two concurrent checkouts take the last coupon use passes
-  ```
-
-- `ac-71` Given an expired, inactive, wrong-item or exhausted coupon, when the buyer enters its code, then checkout is refused with a generic message, no order or reservation is created, and no payment-service call is made.
-
-  ```check
-  ac-71-test: test Postgres commerce store > refuses an expired coupon before creating an order passes
-  ```
-
-- `ac-72` Given an order whose final price is 80 USD, when the paid notice reports an actual paid amount of 79 and currency EUR, then the order becomes paid with actual paid amount 79 and currency EUR, its snapshot stays 80 USD, and exactly one claim is issued.
-
-  ```check
-  ac-72-test: test Postgres commerce store > records a differing paid amount and currency and still issues one claim passes
-  ```
-
-- `ac-73` Given an order bought with a coupon, when the creator edits or deactivates that coupon, then the existing order's snapshot and payment verification are unchanged, and a new checkout uses the edited coupon rules.
-
-  ```check
-  ac-73-test: test Postgres commerce store > does not rewrite an order when its coupon changes passes
-  ```
-
-- `ac-75` Given a paid order with an issued claim, when the payment service is unavailable, when the buyer redeems the claim, then the code burns, exactly one entitlement is created with the purchased budget, and the redemption path makes no payment-service call.
-
-  ```check
-  ac-75-test: test Postgres commerce store > redeems a claim into one entitlement and hides the code afterwards passes
-  ```
-
-- `ac-76` Given an item, when checkout starts, then it creates an order; and when the item's Plan version changed before checkout, then checkout is refused with `item changed during checkout`.
-
-  ```check
-  ac-76-test: test Postgres commerce store > starts checkout and refuses a stale plan version passes
-  ```
-
-- `ac-77` Given a project with a Creator endpoint, when an offer is created or updated with `service_id` only, then the server derives `endpoint_url` and `creator_connection_id` from the project's latest Creator endpoint, a blank `product_ref` defaults to the slug and a blank update resets it to the slug; without an endpoint, create and update are refused with `Set the Creator endpoint URL first.`
-
-  ```check
-  ac-77-test: test Postgres offer store > derives the item endpoint, connection and product reference from the project passes
-  ac-77-test2: test Postgres offer store > normalizes the derived endpoint and refuses an item without a project endpoint passes
-  ```
-
-- `ac-81` Given a project, when the creator opens its offer options, then it starts from the platform template and saves currency, quota unit, validity presets and operation names as one suite of structured lists with add and remove controls, inline validation and a clear empty state; the plan editor offers those values; editing or archiving an option never rewrites a stored plan version or order.
-
-  ```check
-  ac-81-test: test db offers integration > seeds a project option set from the template and leaves saved plans unchanged passes
-  ac-81-test2: test dashboard visual > edits offer options as structured lists with validation and empty states passes
-  ```
-
-- `ac-82` Given a creator with a plan, when they open its detail, then every version, its operations and the items that use it are shown; the editor uses pick lists for currency, quota unit and validity and a stepper for quota; saving creates a new version as before.
-
-  ```check
-  ac-82-test: test dashboard visual > opens a plan detail and uses pick lists in the editor passes
-  ```
-
-- `ac-83` Given an item, when the creator opens its detail, then the plan reference opens its own detail, the detail lists no read-only provider row, and one back control returns to the previous page at its old scroll; the preview shows the buyer view from a dashboard-only route that writes nothing and is not a public link.
-
-  ```check
-  ac-83-test: test dashboard visual > adds one Back control that returns the offer at its old scroll position passes
-  ac-83-test2: test dashboard visual > gives the item editor a wide sheet and drops the read-only provider row passes
-  ac-83-test3: test creator-api server > serves the item preview to the creator alone and writes nothing passes
-  ```
-
-- `ac-84` Given a chosen project, when the rail renders, then Projects and Connections are shown as creator-wide, the project tabs are grouped and marked as needing a project, and they are disabled until a project is chosen; at 390 and 1280 px the rail has no horizontal scroll.
-
-  ```check
-  ac-84-test: test dashboard visual > groups the project tabs and disables them until a project is chosen passes
-  ```
-
-- `ac-85` Given a paid notice with a matching order key before `payment_due_at`, when it arrives, then the order becomes paid and `fulfilled` and one claim is issued at once; a wrong key, another order's key, an expired or late order, another tenant, or a public route changes nothing and answers 4xx (`the payment window has closed` for late or expired); a duplicate returns `duplicate` with no second claim.
-
-  ```check
-  ac-85-test: test creator-api server > marks an order paid from a creator notice with the matching key passes
-  ac-85-test2: test Postgres commerce store > refuses a forged, other-tenant or expired paid notice and keeps one claim passes
-  ac-85-test3: test Postgres commerce store > answers duplicate for a repeated paid notice and keeps the first claim passes
-  ac-85-test4: test Postgres commerce store > refuses a paid notice at or after payment_due_at without changing the order passes
-  ```
-
-- `ac-86` Given an authenticated creator and a sellable item in their project with a valid current Plan version and creator endpoint, when the creator mints one ticket, then exactly one direct sale order is recorded with the item's project, Plan version, price and currency snapshot, the creator as attestor and time, and source `direct_sale`; the mint makes no creator call and creates no reservation; one ticket link is returned; and a repeated mint with the same idempotency key returns the same ticket and creates no second order.
-
-  ```check
-  ac-86-test: test db tickets integration > mints one direct sale and one link with no creator call; a repeated key returns the same ticket passes
-  ```
-
-- `ac-87` Given a minted ticket, when two buyers open its link at the same time and one chooses direct redeem while the other generates a code, then exactly one spend succeeds, the other is refused, and the platform holds exactly one claim code or one entitlement for that ticket, never both.
-
-  ```check
-  ac-87-test: test db tickets integration > races direct redeem and code generation to one winner and never creates both passes
-  ```
-
-- `ac-88` Given a minted ticket, when the buyer chooses direct redeem, then the ticket is spent, its link dies, no claim code exists, exactly one entitlement is created with the purchased Plan budget, the access secret is returned once, and a second open of the link is refused. The creator's sales list shows the order as sold as a direct sale.
-
-  ```check
-  ac-88-test: test db tickets integration > spends a ticket by direct redeem, returns the secret once, and leaves no code passes
-  ```
-
-- `ac-89` Given a minted ticket, when the buyer chooses to generate a claim code, then the ticket is spent, its link dies, exactly one claim code is returned once, no entitlement exists until that code is redeemed, and the existing claim path creates the entitlement. A second open of the link is refused.
-
-  ```check
-  ac-89-test: test db tickets integration > spends a ticket by code generation and creates the entitlement only when the code is redeemed passes
-  ```
-
-- `ac-90` Given a minted ticket, when a buyer opens a bad link and then the real link, then the bad link is refused without spending the ticket, the unspent ticket stays active and retains its token, and the real link redeems with no creator call, no reservation confirmation and no entitlement created before the spend.
-
-  ```check
-  ac-90-test: test db tickets integration > redeems a ticket with no creator call and keeps an unspent ticket active after a bad link passes
-  ```
-
-- `ac-91` Given a minted ticket for an item in a project, when the creator reads the order or sales list, then the row carries source `direct_sale`, the optional channel label, the same Plan, price, currency, project and entitlement columns as a card sale, and a card sale's row is unchanged. Once spent, the sale shows the entitlement and usage like any other sale.
-
-  ```check
-  ac-91-test: test db tickets integration > maps a direct sale order to a view with its source passes
-  ac-91-test2: test creator read use cases > marks a direct sale order with its ticket state and leaves a card row unchanged passes
-  ```
-
-- `ac-92` Given any ticket link, when it is served, logged, cached or retried, then the ticket token is unguessable and single-use, the response is `no-store`, the token never appears in a log line, and a guessed, spent or expired token is refused without revealing whether a ticket exists.
-
-  ```check
-  ac-92-test: test db tickets integration > mints one direct sale and one link with no creator call; a repeated key returns the same ticket passes
-  ac-92-test2: test creator-api server > answers every ticket route with one generic refusal and no cached copy passes
-  ac-92-test3: test creator-api server > refuses a malformed token without looking it up passes
-  ac-92-test4: test creator-api server > shows one active ticket without its link and never returns the token passes
-  ```
-
-- `ac-93` Given a caller without a creator session or API token, or a caller naming another creator's item or project, when they try to mint a ticket, then the request is refused with no order or ticket, and the refusal reveals no other tenant's data. A mint for an archived project's item is refused; an already-minted ticket still spends after the project is archived.
-
-  ```check
-  ac-93-test: test db tickets integration > refuses another tenant's or project's item and an archived project, and writes nothing passes
-  ac-93-test2: test db tickets integration > keeps a minted ticket spendable after its project is archived passes
-  ac-93-test3: test creator-api server > refuses a mint without an API token and writes nothing passes
-  ac-93-test4: test creator-api server > refuses a mint naming another tenant's item and writes nothing passes
-  ```
-
-- `ac-94` Given an authenticated creator minting a ticket, when the item has no known display metadata or lacks its current Plan version or creator endpoint, then the mint is refused, no order or ticket is written, and a retry with the same idempotency key creates nothing; when the creator service is unreachable, the mint and redeem succeed for a valid ticket with zero creator reserve, confirm, availability or probe calls.
-
-  ```check
-  ac-94-test: test db tickets integration > refuses a mint with no known display metadata, a missing current plan or endpoint, and writes nothing passes
-  ac-94-test2: test db tickets integration > mints and redeems while the creator is unreachable without any creator call passes
-  ```
-
-- `ac-95` Given a minted ticket, when the buyer opens its link at exactly 30 days after mint or later, then the link is refused as expired without revealing whether a ticket exists and no claim or entitlement is created; before the 30 days the same unspent link is still spendable, and after expiry a fresh mint for the item succeeds.
-
-  ```check
-  ac-95-test: test db tickets integration > refuses the link at exactly 30 days, creates nothing, and allows a fresh mint passes
-  ```
-
-- `ac-96` Given an authenticated creator and a sellable item in their project, when the creator asks for a claim code, then exactly one direct sale order is recorded with the item's project, Plan version, price and currency snapshot, attestor and source `direct_sale`; the issue makes no creator call, and the ticket is marked spent with no link or token in the response; one code is returned and redeems once through the existing claim route to the same capped entitlement, while the second use is refused; a repeated idempotency key returns the same code and creates no second order or spend; an archived item is refused with nothing written; and a claim code is issued with zero creator calls even when the creator service throws.
-
-  ```check
-  ac-96-test: test db tickets integration > issues a claim code, returns the same code for a repeated key, and redeems it once passes
-  ac-96-test2: test db tickets integration > serializes a concurrent claim-code repeat to one code and one spend passes
-  ac-96-test3: test db tickets integration > refuses an archived item and writes nothing passes
-  ac-96-test4: test db tickets integration > issues a claim code without any creator call, even when the creator throws passes
-  ac-96-test5: test creator-api server > issues a claim code for an item and returns nothing else passes
-  ac-96-test6: test db tickets integration > accepts a non-UUID transaction number as the idempotency key passes
-  ac-96-test7: test creator-api server > accepts a non-UUID transaction number as the claim-code idempotency key passes
-  ac-96-test8: test creator-api server > keeps the ticket route on the UUID idempotency key passes
-  ac-96-test9: test creator-api server > refuses a claim-code idempotency key shorter than 8, longer than 128, or not printable ASCII passes
-  ac-96-test10: test creator-api server > accepts claim-code idempotency keys of exactly 8 and 128 printable ASCII characters passes
-  ```
-
-- `ac-97` Given a project mode config that names an HTTPS checkout page, when the creator reads or saves it, then every project read returns the per-mode config, the project Settings page shows each mode config and saves one or both payment paths, with a separate Checkout URL field shown when Provider checkout is enabled and no Service URL or editable params inputs, a supplied URL that is not HTTPS or carries credentials is refused with a named reason and writes nothing, and an archived project refuses the write; and when checkout starts for any offer in that project, the buyer is sent to the live config's page with the mode and offer detail; when only Direct sale is enabled on-site checkout is refused, when both paths are enabled both checkout and Direct sale work, enabling Provider checkout without a URL or clearing all paths refuses checkout with `payment_path_missing`, never falling back to the platform purchase page.
-
-  ```check
-  ac-97-test: test Postgres commerce store > uses the live mode checkout page for every offer and refuses when no path is chosen passes
-  ac-97-test2: test Postgres offer store > stores per-mode config with payment path and checkout URL passes
-  ac-97-test3: test offer use cases > saves per-mode config and refuses an invalid checkout URL passes
-  ac-97-test4: test creator API routes > saves per-mode config and refuses an invalid checkout URL passes
-  ac-97-test5: test dashboard visual > saves per-mode payment config on the project in Settings passes
-  ac-97-test6: test creator API routes > refuses every selling write in an archived project with project_archived passes
-  ```
-
-- `ac-98` Given two creators in separate tenants, when each creates a sellable item with the same slug, then both items keep that slug and each gets its own distinct 12-character buy link id; within one creator, two items in different projects may share that slug, and a second item with the same slug in the same project is refused with a message that the name is used in this project.
-
-  ```check
-  ac-98-test: test Postgres offer store > lets two creators create the same item name passes
-  ac-98-test2: test Postgres offer store > lets one creator use the same item name in two projects passes
-  ac-98-test3: test Postgres offer store > refuses a second item with the same name in one project passes
-  ac-98-test4: test dashboard visual > opens an offer from the list by its item id passes
-  ac-98-test5: test dashboard visual > resolves an old slug link inside the selected project only passes
-  ```
-
-- `ac-99` Given a published sellable item, when the public item route is asked for the item's buy link id, then it returns that item's buyer view.
-
-  ```check
-  ac-99-test: test Postgres commerce store > resolves a public item by its link id passes
-  ```
-
-- `ac-100` Given a published sellable item, when the public item route is asked for the item's slug instead of its buy link id, then it answers not found and reveals no item.
-
-  ```check
-  ac-100-test: test Postgres commerce store > never resolves a public item by its slug passes
-  ```
-
-- `ac-101` Given a published sellable item, when checkout or a coupon quote names it, then both requests accept `sellable_item_link_id` carrying the item's buy link id; a request that sends the old `sellable_item_slug` field is refused.
-
-  ```check
-  ac-101-test: test creator-api server > accepts the link id on checkout and coupon quote passes
-  ```
-
-- `ac-102` Given a live project, when the creator saves its marketplace settings through `PUT /v1/projects/:id/marketplace`, then the project stores a `theme` (`slip` default, `exhibit`, `index`, `pillow`, `prompt` or `stamp`), an `accent` from that theme's three options (defaulting to the theme default and resetting on a theme switch), optional `list_layout` (`cards`, `rows` or null; null is the theme default) and `cover_style` (`image`, `art`, `type` or null; null is `image`), and optional HTTPS `mark_url`, `cover_url` and `intro_video_url` links of at most 2000 characters; an accent from another theme, an unknown toggle value, a non-HTTPS URL, an unknown theme or a URL over 2000 characters is refused with no write; the save trims blank links to null and writes one `project_marketplace_saved` audit row; and a live project's public page at `/p/<random-id>` lists its published offers in console order, keeps a paused offer listed as unavailable, treats an unavailable or direct-sale offer as not purchasable, shows the empty state when none are live, and returns one neutral not-available page for a sandbox, archived or missing project.
-
-  ```check
-  ac-102-test: test offer use cases > saves the project marketplace theme, accent and media links with audit passes
-  ac-102-test2: test offer use cases > refuses an accent from another theme and non-HTTPS marketplace links passes
-  ac-102-test3: test commerce use cases > serves a live project page with its theme and only published offers passes
-  ac-102-test4: test commerce use cases > treats an unavailable or direct-sale offer on a project page as not purchasable passes
-  ac-102-test5: test commerce use cases > hides a project page that is not live or missing passes
-  ac-102-test6: test creator-api server > saves marketplace settings and refuses invalid theme, accent and media links passes
-  ac-102-test7: test creator-api server > serves a live public project page and hides a missing or non-live one passes
-  ac-102-test8: test Postgres commerce store > finds a live public project with its theme, media and published offers passes
-  ```
-
-- `ac-103` Given a live project and its offers, when a buyer opens `/p/<random-id>` or `/buy/<link-id>`, then the buyer server renders HTML and CSS that render and work without JavaScript: each theme (Slip, Exhibit, Index, Pillow, Prompt and Stamp) renders its own composition and accent class, the closed toggles select the project Offer list (`cards` | `rows`) and Cover style (`image` | `art` | `type`) and each offer's Gallery layout (`grid` | `large`), the media display matrix shows only each theme's slots (project mark, cover, Exhibit-only intro video from a direct `.mp4`/`.webm` URL, offer cover, Exhibit-only offer video, and gallery of up to 4 for Slip, Index, Pillow, Prompt and Stamp or 6 for Exhibit in array order; gallery `large` is one column of wider tiles); bundled theme art fills an empty or failed project cover and an empty or failed offer cover by 1-based position cycling 1–4, while a valid creator cover wins; `art` always shows the theme cover art and keeps a saved link, and `type` renders the theme's typographic cover with no image (Exhibit's hero is the type cover with no decorative duplicate); there are no default marks or galleries; other invalid and empty media is omitted with no placeholder, and media that fails to load is hidden or swapped to theme art with no placeholder by the inline JavaScript enhancement; paused offers stay listed as unavailable and show the paused buy state; removed, unknown and non-live project cases show the neutral state pages; titles, names, descriptions and checkout notices are escaped; email is validated on submit only, keeping the value and error accessibility attributes (the server blocks an invalid value when JavaScript is off); and the pages carry focus-visible rings, reduced-motion rules, tap targets, landmarks and `alt=""` media. Inline JavaScript is allowed only as progressive enhancement — hiding media that fails to load, swapping a failed cover to theme art, and clearing the email error while typing — and must not change layout, content or appearance.
-
-  ```check
-  ac-103-test: test marketplace project page > renders Slip with its cover, offers, paused row, and no Exhibit media passes
-  ac-103-test2: test marketplace project page > renders an empty Slip project in the empty state passes
-  ac-103-test3: test marketplace project page > renders Exhibit hero, intro video, cards and paused card passes
-  ac-103-test4: test marketplace project page > renders Index banner, thumbs with offer art fallback, and paused row passes
-  ac-103-test5: test marketplace buy page > renders Slip cover, gallery of four, buy form and price passes
-  ac-103-test6: test marketplace buy page > renders Exhibit hero, video with cover poster, gallery of six, and no form when paused passes
-  ac-103-test7: test marketplace buy page > renders Index buy page gallery of four without video passes
-  ac-103-test8: test marketplace buy page > shows the email error with the saved value and error accessibility attributes passes
-  ac-103-test9: test marketplace state pages and helpers > renders removed offer states in each theme and the unknown offer passes
-  ac-103-test10: test buyer server > server-renders the project page, HEAD, method refusal and not-available states passes
-  ac-103-test11: test buyer server > server-renders the buy page, re-renders email errors and refuses paused or removed offers passes
-  ac-103-test12: test buyer visual > renders and buys with JavaScript disabled passes
-  ac-103-test13: test buyer visual > falls back to theme art and clears the email error with JavaScript on passes
-  ac-103-test14: test marketplace buy page > keeps the inline media handlers and form script as progressive enhancement passes
-  ac-103-test15: test buyer server > serves bundled theme art under /media/defaults passes
-  ac-103-test16: test marketplace project page > renders Pillow, Prompt and Stamp pages with their own markup and fonts passes
-  ac-103-test17: test marketplace project page > applies the Offer list toggle for all six themes passes
-  ac-103-test18: test marketplace project page > shows Cover style image, theme art and type covers with the saved URL kept passes
-  ac-103-test19: test marketplace project page > cycles offer cover art by 1-based position and lets a valid cover win passes
-  ac-103-test20: test marketplace buy page > renders gallery large for all themes passes
-  ac-103-test21: test marketplace state pages and helpers > renders state pages for all six themes passes
-  ```
-
-- `ac-104` Given an item update carrying media links, when it has more than six gallery URLs, a URL that is not HTTPS, or a URL over 2000 characters, then the request is refused and no item is written; optional `gallery_layout` is `grid`, `large` or null (default `grid`), and any other value is refused; and given an item, when it is saved or read with cover, video and gallery links and gallery layout, then the store stores them and returns null or empty defaults when absent.
-
-  ```check
-  ac-104-test: test creator-api server > a gallery over six or a non-https URL is refused passes
-  ac-104-test2: test Postgres offer store > stores offer media links and returns empty defaults passes
-  ```
-
-- `ac-105` Given an authenticated creator, when the creator tries to edit another creator's item, then the request answers not found and the item keeps its stored media.
-
-  ```check
-  ac-105-test: test creator-api server > another creator's item cannot be edited passes
-  ac-105-test2: test Postgres offer store > another creator's item cannot be edited passes
-  ```
-
-- `ac-106` Given rows written before migration `0051_marketplace_storefront`, when it runs, then an item's `hero_url` becomes its `cover_url`; an `icon_url` becomes the item's `cover_url` when the hero is empty, otherwise the project's `cover_url` when the project has none; gallery URLs up to five are kept on the item in order; the old presentation columns including `layout` are dropped; each project gets theme `slip`, accent `rust` and a distinct random public id; and the schema refuses an unknown theme, an accent outside the theme's options or a URL over 2000 characters. Migration `0052_marketplace_six_themes` then adds the Pillow, Prompt and Stamp themes and their three accents, the nullable `list_layout` and `cover_style` project columns and the nullable `gallery_layout` item column, keeping existing rows null for the theme defaults and refusing values outside each closed list.
-
-  ```check
-  ac-106-test: test migrations against rows > moves old offer presentation into offer and project marketplace fields passes
-  ac-106-test2: test migrations against rows > accepts six themes, accents and toggle columns in migration 0052 passes
-  ```
-
-- `ac-107` Given a signed-in creator, when the creator opens Setup → Project → Marketplace, then the page shows the project link `/p/<random-id>` with Copy and Open, six theme radio cards (Slip, Exhibit, Index, Pillow, Prompt and Stamp) with preview, description and shown-slot line, the chosen theme's three accent options, closed Offer list (Cards | Rows; default labelled `Default for <theme>`) and Cover style (Image (Default) | Theme art | Type cover) toggles, project mark, cover and intro video URL fields (intro video marked Exhibit-only and `Not shown in this theme` off Exhibit) with `Use theme mark`, `Use theme art`, `Use a type cover` and `Remove image` buttons, a missing-media checklist that clears lines without blocking saving, Saved or Unsaved changes state, Save and Cancel only when a value changed, HTTPS validation and a save-time link load check that reports `This link did not load. Use a direct HTTPS image link or use theme art.`, and no free colour, font or layout controls; when the creator opens an offer's Edit sheet, then it shows `Page theme: <theme> · Set in Setup → Project → Marketplace`, the cover link with `Use theme art` and `Remove image`, Exhibit-only video link marked when hidden, up to six gallery rows with add and remove controls, the Gallery layout toggle (Grid (Default) | Large), keeps hidden slots and closed options across theme switches, saves all-or-nothing, and Cancel restores the last saved values; and the private buyer-page preview keeps its draft notice and renders the item's current media with its project's theme and accent.
-
-  ```check
-  ac-107-test: test marketplace page > shows the project link, theme cards, accents and media fields passes
-  ac-107-test2: test marketplace helpers > builds the project link, validates media URLs and trims empty slots passes
-  ac-107-test3: test offer preview > the preview renders a draft's media and project theme passes
-  ac-107-test4: test marketplace page > marks the intro video as hidden when the theme is not Exhibit passes
-  ac-107-test5: test marketplace page > offers each theme its own three accents and default list layout passes
-  ac-107-test6: test offer preview > renders a different page for each theme and accent passes
-  ac-107-test7: test offer preview > renders offer cover art fallback and gallery layout passes
-  ac-107-test8: test dashboard visual > renders the six draft buyer themes at both widths passes
-  ```
-
-- `ac-108` Given a sellable item, when the creator creates it or changes its linked `service_id`, then the service must belong to the item's project and resolve to an HTTPS URL without credentials or a fragment; creating an item or offer without `service_id`, clearing it with null, or publishing an item without a linked service is refused with no item change, and a missing or foreign service is refused with no item change. Item reads return `service_id`, the service name and the resolved current `service_url`. Given a paid claim redeemed for an order whose snapshot carries an offer service URL, when the buyer redeems the claim or opens the purchase page with a valid handle, then the purchase page says the order is paid and returns one copyable use link `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query string; a recovered handle for the same order while its entitlement is active returns the same link; editing or removing the service does not change that snapshot; after expiry or revocation the status returns no link, recovery no longer lists the order, and revocation purges both the secret hash and the encrypted copy. A legacy item stored without a `service_id` before this rule keeps its existing buyer page until the creator sets one.
-
-  ```check
-  ac-108-test: test creator-api server > accepts a service id on an item and refuses a missing one passes
-  ac-108-test2: test commerce use cases > builds a use link on redemption only when the item names a service URL passes
-  ac-108-test3: test commerce use cases > shows an active use link on the purchase page and hides it after revocation or expiry passes
-  ac-108-test4: test Postgres commerce store > returns the service URL and encrypted access secret with an active purchase passes
-  ac-108-test5: test purchase handle cookie transport > returns the use link while active and omits it after revocation or expiry passes
-  ac-108-test6: test Postgres commerce store > reissues a replacement handle while the redeemed entitlement is active passes
-  ac-108-test7: test Postgres commerce store > refuses a replacement handle after the entitlement is revoked or expired passes
-  ac-108-test8: test fake-buyer server > serves a direct use link through the fake creator and recovers it passes
-  ac-108-test9: test buyer visual > shows the paid use link on the purchase page while access is active passes
-  ac-108-test10: test creator-api server > requires a service id to create an item or an offer passes
-  ac-108-test11: test creator-api server > accepts a service id on an item and refuses a missing one passes
-  ac-108-test12: test offer use cases > refuses to publish or restore an item without a linked service passes
-  ac-108-test13: test creator-api server > refuses to publish an item with no service passes
-  ac-108-test14: test commerce use cases > appends hb_use to a service URL that already has a query passes
-  ```
-
-- `ac-109` Given a creator's service holds a buyer's use-link secret, when `hold` presents a valid API token and the secret alone, then the entitlement is resolved from the secret hash and quota is held, settled or released atomically; a missing, unknown or ambiguous secret is denied with no quota change. The fake creator's `/use` page reads `hb_use` from the buyer request query on the server, rejects a missing, empty or oversized code without calling the Usage API, keeps the code out of page HTML, later requests and logs, shows remaining quota, settles or releases the hold, denies when quota is exhausted, and refuses an invalid or revoked code with 403 after the secret is purged.
-
-  ```check
-  ac-109-test: test ledger use cases > resolves the entitlement from the access secret alone passes
-  ac-109-test2: test ledger use cases > refuses an unknown access secret before it prices the operation passes
-  ac-109-test3: test usage authorize refusals > resolves the entitlement from the access secret alone passes
-  ac-109-test4: test usage authorize refusals > refuses a secret that matches no entitlement and refuses an ambiguous one passes
-  ac-109-test7: test fake-creator use face > serves a self-contained page for the hb_use query and shows quota passes
-  ac-109-test8: test fake-creator use face > rejects a missing, empty or oversized hb_use before calling the Usage API passes
-  ac-109-test9: test fake-creator use face > verifies the hb_use secret with the Usage API and logs no secret passes
-  ac-109-test10: test fake-creator use face > passes a refused secret through without echoing it passes
-  ac-109-test11: test fake-creator use face > settles and releases an open hold through the Usage API passes
-  ac-109-test12: test fake-creator use page in a real browser > reads the hb_use query, verifies it, shows quota and settles passes
-  ac-109-test13: test fake-creator use page in a real browser > shows the denial and keeps the actions hidden when quota is exhausted passes
-  ac-109-test14: test fake-creator use page in a real browser > rejects an invalid or revoked code with a 403 page passes
-  ac-109-test15: test fake-creator use page in a real browser > rejects a missing code without calling the Usage API passes
-  ac-109-test16: test fake-buyer server > serves a direct use link through the fake creator and recovers it passes
-  ```
-
-- `ac-110` Given an archived project, when the creator tries to save its offer options, mode config, create, edit or remove a project service, create or edit a Plan, add a version, roll back a Plan, create or edit an item, create an offer or publish an item, then each selling write is refused with `project_archived` and writes nothing; its reads still work; and the console shows Archived on the Projects list, project Setup page, offer list and item detail, disables every selling action with the reason beside it, and keeps the claim-code refusal. The console shows one on-sale line reading Not selling with the derived reason, and plan or live-service problems appear as a paused notice, never as a project status.
-
-  ```check
-  ac-110-test: test offer use cases > refuses every selling write in an archived project and writes nothing passes
-  ac-110-test2: test creator API routes > refuses every selling write in an archived project with project_archived passes
-  ac-110-test3: test db offers integration > refuses every selling write in an archived project and restores writes on unarchive passes
-  ac-110-test4: test creator-api combined offer integration > refuses selling writes in an archived project and restores them on unarchive passes
-  ac-110-test5: test creator API routes > keeps reads working for an archived project passes
-  ac-110-test6: test offer use cases > keeps offer reads working in an archived project passes
-  ac-110-test7: test archived project console > marks an archived project in the Projects list passes
-  ac-110-test8: test archived project console > shows Archived on the project Setup page and offers Unarchive passes
-  ac-110-test9: test archived project console > shows archived instead of live in the offer list and disables New offer passes
-  ac-110-test10: test archived project console > shows archived on an item detail and disables edit, duplicate and publish passes
-  ac-110-test11: test archived project console > renders an API project_archived refusal in the console error style passes
-  ```
-
-- `ac-111` Given an archived project, when its creator unarchives it, then the project status returns to `sandbox`, `made_live_at` is cleared, one `project_unarchived` audit row records the change, create, edit and publish work again, and none of its offers sells until the creator goes live again; unarchiving always checks the sandbox project limit (the same limit used by project creation and demotion) and is refused with `sandbox_limit` when full, regardless of the project's earlier status; it needs no active plan or live-service capacity until Go live; unarchiving a project that is not archived is idempotent and appends no audit row; the route has the same authentication, authorisation and 404 rules as archive.
-
-  ```check
-  ac-111-test: test creator API routes > archives and unarchives a project for the API token owner passes
-  ac-111-test2: test db offers integration > creates, renames and archives a project and audits each change passes
-  ac-111-test3: test offer use cases > unarchives a project back to sandbox and records the transition passes
-  ac-111-test4: test creator-api combined offer integration > refuses selling writes in an archived project and restores them on unarchive passes
-  ac-111-test5: test archived project console > shows Archived on the project Setup page and offers Unarchive passes
-  ```
-
-- `ac-112` Given a direct sale ticket or direct claim code, when the creator supplies an optional `payment_code`, then it is trimmed, persisted on the order and ticket, returned in the ticket mint response and on direct sale order and claim reads, and repeated with the same idempotency key returns the same sale without a second order; an empty, overlong or non-printable payment code is refused with no write; a card order or claim omits `payment_code`; and `payment_code` is separate from `idempotency_key`, so it is never used as the retry key. The console claim-code sheet accepts the payment code, shows the issued code bound to it, and the sale pane shows it on the direct sale.
-
-  ```check
-  ac-112-test: test creator-api server > records an external payment code on the sale and returns only the claim code passes
-  ac-112-test2: test creator-api server > refuses a payment code that is empty, too long or not printable ASCII passes
-  ac-112-test3: test creator-api server > returns the payment code on a minted ticket link passes
-  ac-112-test4: test creator read use cases > marks a direct sale order with its ticket state and leaves a card row unchanged passes
-  ac-112-test5: test creator read use cases > shows a payment code only on a direct sale claim passes
-  ac-112-test7: test dashboard visual > shows the external payment code on a direct sale passes
-  ```
-
-- `ac-113` Given a live, ready item in the creator's selected project, when the creator creates an integration link, then the response returns one id, one callable item-scoped endpoint carrying a random token and its creation time, the database stores only the token's SHA-256 hash, and no list, audit row or log returns the token or link; the public call takes the strict claim-code body without a project or item id, derives the item from the token alone, requires no API token, scopes retries per link, and issues one bound claim code; a repeat returns the same code with no second order or spend; unknown, malformed and revoked tokens answer one generic `404 integration link not found`; the route sends no-store and no-referrer and is limited to 60 requests per minute per IP; revoking a link makes further calls and a second revoke refuse with 404; another creator's, archived or not-ready item is refused with no writes; and the console offer page shows the item's API facts and creates, shows once, lists and revokes links.
-
-  ```check
-  ac-113-test: test creator-api server > requires an API token and a valid body to manage integration links passes
-  ac-113-test2: test creator-api server > creates one link that is shown once and stores only its hash passes
-  ac-113-test3: test creator-api server > lists links without tokens and revokes one passes
-  ac-113-test4: test creator-api server > namespaces an integration link call by link, uses no key, and returns only the claim code passes
-  ac-113-test5: test creator-api server > refuses unknown, malformed and revoked integration links with one generic response passes
-  ac-113-test6: test creator-api server > rate limits the public integration route after 60 requests a minute passes
-  ac-113-test7: test db tickets integration > creates a revocable integration link for one item, stores only its hash, and issues one bound claim code passes
-  ac-113-test8: test db tickets integration > scopes integration links to one live, ready item and refuses another tenant passes
-  ac-113-test9: test dashboard visual > shows per-item API use and manages one item-scoped integration link passes
-  ```
-
-- `ac-114` Given a live project, when its creator lists, adds, edits or removes a project service, then each service needs a trimmed unique name within the project and a path only on the project's Creator endpoint URL origin; the path starts with `/`, resolves against that origin to the same origin, has no scheme, host, credentials, `#` fragment or whitespace, and may include an optional query string; the platform stores the entered `path` and a shared-normalized `normalized_path` (dot segments collapsed, trailing slashes except root stripped, query kept), resolves `service_url` against the project's current Creator endpoint origin when read or sold (null when no endpoint exists), refuses adding or editing with a clear message to set the Creator endpoint URL first when the project has none, and the API enforces the same path rule server-side; a duplicate normalized path in the project gets 409; creating a live service checks the plan is active and an available live service exists (`service_plan_restricted` or `over_live_slots` with reason and plan fix link), while a sandbox project has no live-capacity check; the service is stored and audited with its creator and project scope, another tenant or project gets 404, and an archived project refuses every service write with `project_archived` and writes nothing; the view returns `path`, `normalized_path`, resolved `service_url` and `linked_offers` (non-archived offers on the service); changing the Creator endpoint URL later changes resolved URLs without rewriting stored rows; removing a service is refused with 409 while any non-archived offer references it, with a message that shows the actual number of offers: `1 offer uses this service. Archive that offer first.` for one offer, and `N offers use this service. Archive those offers first.` with the real count (for example `2 offers use this service. Archive those offers first.`) for more than one; archived offers may keep or lose the link, and unarchiving or publishing an offer requires a linked service.
-
-  ```check
-  ac-114-test: test offer use cases > lists, creates, updates and removes project services with audit passes
-  ac-114-test2: test creator-api server > lists, creates, updates and removes project services passes
-  ac-114-test3: test db offers integration > stores project services per project with unique paths and audit passes
-  ac-114-test4: test offer use cases > resolves service paths against the current Creator endpoint origin passes
-  ac-114-test5: test offer use cases > refuses invalid service paths and missing services passes
-  ac-114-test6: test creator-api server > refuses service writes when the project has no Creator endpoint passes
-  ac-114-test7: test db offers integration > resolves service and item URLs against the moved Creator endpoint passes
-  ```
-
-- `ac-115` Given a project with services, when the creator opens Setup, then the Your service section names the creator service endpoint URL the platform calls, explains how offers use it, manages the service list with each service's path, resolved URL and linked-offer count (for example `3 offers`), and links to the public guide section instead of carrying the long integration guide; the add and edit service form takes a Path with the fixed Creator endpoint origin shown beside it and a preview of the resolved URL, validates the path inline, and refuses add or edit with a clear message when the project has no Creator endpoint URL; a blocked delete shows the linked-offer refusal message; the public guide carries the Creator API base URL, API token auth, endpoint contract and paid-notice integration; the offer wizard and item editor pick a service from the project list and show its resolved URL, and a legacy item with no service can pick one.
-
-  ```check
-  ac-115-test: test dashboard visual > shows endpoint wording and manages project services on Your service passes
-  ac-115-test2: test dashboard visual > serves the public guide page and raw files without sign-in or API calls passes
-  ac-115-test3: test public Hummingbird guide > keeps the canonical guide complete across every user-facing area passes
-  ac-115-test4: test dashboard visual > refuses to add or edit a project service without a Creator endpoint passes
-  ```
-
-- `ac-116` Given a creator account on the Free plan, when the creator creates projects, then one sandbox project is allowed and a second creation is refused with `sandbox_limit` and writes nothing; Starter allows 2, Builder 4, Studio 6 plus one per Studio extra block; a new project starts in `sandbox` status; a sandbox project can be set up and tested, its public item view answers unavailable with the `project_sandbox` reason, its checkout and ticket mint are refused, and it is never advertised for sale; the same sandbox limit refuses demotion of a live project to sandbox with `sandbox_limit` (AC-131).
-
-  ```check
-  ac-116-test: test creator API routes > refuses to sell a sandbox project and keeps its setup reads working passes
-  ac-116-test2: test service plan use cases > gives Studio blocks their live-service and sandbox capacity passes
-  ac-116-test3: test db service plan integration > enforces the sandbox limit when unarchiving a sandbox project passes
-  ac-116-test4: test service plan console > shows tier limits, service counts, restricted services and tier choices passes
-  ```
-
-- `ac-117` Given a creator starts the platform Waffo hosted checkout for Studio, when Waffo sends a correctly signed activation webhook, then the creator account stores the Waffo order id, status, tier `studio`, zero extra blocks, period and grace data, gaining a live-service limit of 10 and a sandbox limit of 6, with no project id or per-project paid flag stored; when the creator adds two Studio extra blocks one at a time through separate hosted checkouts and Waffo sends their signed webhooks, the account stores both block order rows and two extra blocks, raising the live-service limit to 20 and the sandbox limit to 8; a duplicate or stale webhook changes nothing; a browser return without a verified signed webhook grants no capacity; an unsigned or wrongly signed webhook is refused and writes nothing; a webhook with missing or invalid metadata, blocks combined with a plan order, block quantity other than 1, or blocks on a non-Studio tier is refused and writes nothing.
-
-  ```check
-  ac-117-test: test service plan use cases > starts checkout for a paid plan and records the pending choice passes
-  ac-117-test2: test service plan use cases > applies a signed webhook to capacity and audits service restrictions passes
-  ac-117-test3: test service plan use cases > treats duplicate and stale Waffo webhooks as idempotent no-ops passes
-  ac-117-test4: test creator API routes > refuses unsigned or wrongly signed Waffo webhooks and accepts a signed event passes
-  ac-117-test5: test creator API routes > never grants capacity from a browser return alone passes
-  ac-117-test6: test db service plan integration > stores tier and add-on blocks on the creator account and no paid flag on projects passes
-  ac-117-test7: test service plan use cases > adds one Studio extra block through a hosted checkout passes
-  ```
-
-- `ac-118` Given a creator account on Starter (one live service) with a sandbox project holding two services, when the creator promotes the project to live, then promotion is refused with `over_live_slots`, a clear reason and plan fix link, leaves it sandbox and writes nothing; with one service it promotes by checking available live-service capacity and lists its mode as live, and sandbox config values are never copied to the live config; a project with no services promotes using 0 capacity; creating a live service when no live service is available is refused with `over_live_slots`, and when the plan is not active with `service_plan_restricted`; archiving a live project frees its live services and the project then promotes; demoting a live project to sandbox frees its live services and stops its offers selling with `project_sandbox` (AC-131); when two promotions or service creates race for the last available live service, exactly one succeeds and the other is refused; no project carries a per-project paid flag.
-
-  ```check
-  ac-118-test: test creator API routes > refuses promotion when the project has more services than the plan covers passes
-  ac-118-test2: test creator API routes > promotes a sandbox project with no services without a paid plan passes
-  ac-118-test3: test db service plan integration > refuses concurrent promotions beyond live-service capacity passes
-  ac-118-test4: test service plan use cases > promotes a sandbox project through the plan store with audit passes
-  ac-118-test5: test project console > shows Go live only for sandbox projects and explains missing live-service capacity passes
-  ```
-
-- `ac-119` Given an active creator account with live services, when a renewal payment fails, then the account is `past_due` for 7 days and live services keep serving; when it is still unpaid after day 7, the account is restricted, capacity falls back to Free (0 live services, 1 sandbox project), live services stop new sales, extra sandbox projects are locked read-only, no new live service is available, existing paid buyers keep access until their entitlement expires, and no project, order, claim, entitlement or usage data is deleted; a later verified signed Waffo payment restores active status, tier capacity and sandbox capacity without an operator override; an unsigned or wrongly signed webhook never changes status.
-
-  ```check
-  ac-119-test: test service plan use cases > restricts services after past-due grace and reports them passes
-  ac-119-test2: test db service plan integration > persists grace, restriction state and service restriction across restart passes
-  ac-119-test3: test creator API routes > refuses new checkout, plan change and promotion on a restricted account passes
-  ac-119-test4: test creator API routes > exposes service-level restriction notices and refuses sales for restricted services passes
-  ```
-
-- `ac-120` Given a signed-in creator or API token, when it reads its service plan or starts the platform Waffo checkout, then the creator comes from the session or API token and never from a caller-supplied creator id, and another creator's plan or promotion answers 404; the platform stores no card data and writes no Waffo merchant key, webhook key or card data to a log; every service-plan read, checkout, signed webhook change, promotion, restriction and restore appends an audit row with actor and time.
-
-  ```check
-  ac-120-test: test creator API routes > scopes service-plan reads, checkout and plan change to the authenticated creator passes
-  ac-120-test2: test service plan use cases > applies a signed webhook to capacity and audits service restrictions passes
-  ac-120-test3: test creator API routes > refuses unsigned or wrongly signed Waffo webhooks and accepts a signed event passes
-  ac-120-test4: test service plan use cases > starts checkout for a paid plan and records the pending choice passes
-  ```
-
-- `ac-121` Given projects that exist live at launch, when the service plan launches, then they stay live under a 14-day launch grace period (an owner-tunable platform constant), all live services serve during grace while available live services reflects active capacity, the dashboard shows a launch grace notice and the creator receives an email notice when a notification email is stored; the creator can buy enough live capacity or promote during grace, and after grace each excess live service is restricted newest first with no project paid flag and no data deleted.
-
-  ```check
-  ac-121-test: test service plan use cases > keeps launch-grace live services serving and counts them in the notice passes
-  ac-121-test2: test creator API routes > exposes the launch grace notice and buys a tier through Waffo checkout passes
-  ```
-
-- `ac-122` Given a creator account with three live services and capacity for three, when a verified signed Waffo webhook lowers the allowed count to one, then the platform shows a dashboard notice and sends an email notice when a notification email is stored, restricts the two newest live services by live order, keeps the oldest live service serving, pauses new sales on offers referencing restricted services, refuses checkout and ticket mint for those offers, and keeps existing buyers' access with no data deleted; when a later verified payment raises capacity to three, the two restricted services are restored in reverse restriction order (most recently restricted first), appends service-level audit rows for restriction and restore, and unsigned or wrongly signed webhooks change nothing.
-
-  ```check
-  ac-122-test: test service plan use cases > restricts services after past-due grace and reports them passes
-  ac-122-test2: test creator API routes > exposes service-level restriction notices and refuses sales for restricted services passes
-  ac-122-test3: test db service plan integration > derives service-level restriction from live order and restores in reverse passes
-  ac-122-test4: test domain live service counting and ordering > restricts the newest services beyond capacity and restores in reverse passes
-  ```
-
-- `ac-123` Given a creator with an item in one project and a different project selected, when the dashboard opens the offer link by that item id, then it resolves the item within the creator's tenant, switches the selected project to the item's project and shows the offer from that project; `GET /v1/items/{id}` without `project_id` resolves the item within the creator's tenant and answers 404 for a missing or foreign item; and an old slug link still resolves only inside the selected project.
-
-  ```check
-  ac-123-test: test offer use cases > resolves an item by id without a project inside its own project passes
-  ac-123-test2: test creator-api server > resolves an item by id without a project when no project is named passes
-  ac-123-test3: test db offers integration > finds an item by id without a project inside the creator only passes
-  ac-123-test4: test dashboard visual > opens an item-id offer from another project and selects its project passes
-  ```
-
-- `ac-124` Given an unredeemed claim code, when the buyer opens `/redeem` and enters the code, then `POST /v1/public/claims/preview` hashes the code, reads the item facts from the paid order snapshot rather than live item visibility, and returns the preview without redeeming or writing anything; the page shows the item, seller, price, quota, validity and endpoint host and asks the buyer to confirm before claiming; after confirmation the claim redeems once and the page shows the same receipt and access controls as `/purchase`; an unknown or redeemed code answers one generic `404 not_found`, and a malformed body answers `400` without a lookup; no preview response contains the code, its hash, order, item or creator id, payment reference or secret; the preview route sends no-store and no-referrer and shares the 60-per-minute-per-IP limit; and the buyer host serves `/redeem` without putting the code in the URL.
-
-  ```check
-  ac-124-test: test commerce use cases > previews an unredeemed claim by hashed code without redeeming it passes
-  ac-124-test2: test commerce use cases > answers one generic not_found for an unknown or redeemed claim preview passes
-  ac-124-test3: test creator-api server > shows an unredeemed claim code's item and hidden facts without the code passes
-  ac-124-test4: test creator-api server > answers unknown and already redeemed claim previews with one generic refusal passes
-  ac-124-test5: test creator-api server > refuses a malformed claim preview body without a lookup passes
-  ac-124-test6: test creator-api server > limits claim preview requests to 60 a minute per client passes
-  ac-124-test7: test Postgres commerce store > previews an unredeemed claim from its order snapshot and refuses after redemption passes
-  ac-124-test8: test buyer API client > checks a claim code preview without redeeming it passes
-  ac-124-test9: test buyer server > serves the SPA shell and cache headers for hashed assets passes
-  ac-124-test10: test buyer visual > previews a claim code, claims it, and shows the live use link receipt passes
-  ac-124-test11: test buyer visual > shows the access key once when a redeemed claim has no service URL passes
-  ac-124-test12: test buyer visual > keeps a buyer on the claim code form when the code is not found passes
-  ```
-
-- `ac-125` Given existing Plan versions that carry checkout URLs, when migration `0042_project_checkout_url` runs, then each project is backfilled with the URL from its newest non-null Plan version by latest `created_at`, then highest `version`, then `id`; a project with no non-null legacy URL stays null; legacy `plan_version.checkout_url` rows keep their stored values unchanged and the plan-version column is no longer read or written; and the project checkout URL check refuses non-HTTPS and credentialed values.
-
-  ```check
-  ac-125-test: test migrations against rows > backfills each project from its newest non-null plan checkout URL passes
-  ac-125-test2: test Postgres offer store > stores one HTTPS checkout page on the project passes
-  ```
-
-- `ac-126` Given a project in any status, active config `payment_paths` list, plan state, service restriction or offer stage, when the platform derives whether an offer is on sale, then one server-side function used by the console, buyer pages and checkout API checks in order and returns either on sale or exactly one reason code with a plain sentence and fix link: `project_archived`, `project_sandbox`, `payment_path_missing`, `plan_unpaid`, `over_live_slots`, `offer_draft`, `offer_archived`; a restricted live service makes offers that reference it report `over_live_slots` naming live-service capacity with a plan fix link, and an inactive plan reports `plan_unpaid`; a project's on-sale view is within live services when the project is not live or at least one of its live services is unrestricted (zero services counts as within), while each offer row uses its own service; plan and service-limit problems show as paused, never as a project status; and checkout, ticket mint, integration claim-code issue and the public buyer view all use the same derivation.
-
-  ```check
-  ac-126-test: test domain sales > derives one on-sale reason for every blocking condition passes
-  ac-126-test2: test commerce use cases > refuses checkout with the derived on-sale reason and never falls back to purchase passes
-  ac-126-test3: test dashboard visual > shows one project status badge, the status switch and the on-sale line on the Setup Project mode page passes
-  ```
-
-- `ac-127` Given a project, its mode config holds `sandbox` and `live` side by side, each with its own `payment_paths` list (Provider checkout, Direct sale, or both; legacy single `payment_path` values read as a one-item list) plus compatibility `service_url` and mode-specific params; saving one mode never copies or changes the other; Provider checkout requires an HTTPS checkout URL without credentials and checkout URL validation applies only when Provider checkout is enabled, Direct sale needs no URL and is always available alongside Provider checkout; the console edits only payment paths and the Checkout URL, with no Service URL or Params inputs, and the platform sends the active mode and its stored params automatically; an offer has one `stage` (`draft` | `published` | `archived`) promoted with the project and no per-mode copies; and archived projects and offers refuse writes.
-
-  ```check
-  ac-127-test: test offer use cases > saves sandbox and live configs independently and never copies a payment path between modes passes
-  ac-127-test2: test Postgres offer store > stores per-mode config with payment path and checkout URL passes
-  ac-127-test3: test offer use cases > publishes and archives an offer stage independently of its project passes
-  ac-127-test4: test dashboard visual > saves per-mode payment config on the project in Settings passes
-  ```
-
-- `ac-128` Given at least one payment path enabled for the active mode, when the buyer starts checkout, then the handoff carries the mode, offer and plan detail, order id and checkout key to the creator service and the live config checkout URL when Provider checkout is enabled, while Direct sale records its claim code; every request the platform sends to the creator service carries the active mode and its stored params automatically (signed header and body field, not only the URL); the order snapshot stores the mode, resolved handoff URL and result, so a later config change never rewrites an open order; and a paid notice or callback carries the same mode and is refused when it names another mode.
-
-  ```check
-  ac-128-test: test Postgres commerce store > snapshots mode and resolved handoff on the order and keeps it after config change passes
-  ac-128-test2: test creator HTTP client > sends mode and active mode params on every request passes
-  ac-128-test3: test commerce use cases > passes mode and offer detail in the handoff and refuses a mismatched paid notice mode passes
-  ```
-
-- `ac-129` Given orders, claims and tickets, when each is created, then it stores the mode at creation; for an active project the server filters the sales list and claim reads by the project's current status, returning only sandbox rows when it is sandbox and only live rows when it is live, while an archived project's reads include all stored modes, and the console further shows only orders whose stored mode matches its view; and a sandbox preview checkout can be recorded before any sandbox sale exists.
-
-  ```check
-  ac-129-test: test Postgres reads integration > filters the sales list by the project current mode passes
-  ac-129-test2: test Postgres commerce store > stores mode on orders, claims and tickets at creation passes
-  ac-129-test3: test commerce use cases > lists only orders in the project current mode passes
-  ```
-
-- `ac-130` Given existing rows before migration `0044_project_stage_and_modes`, when it runs, then each project `state` live becomes stage `published` and archived stays `archived`; `environment` is unchanged; a set `checkout_url` becomes Provider checkout in the live config as a legacy single `payment_path` (read as a one-item `payment_paths` list) and a null one leaves no payment path chosen with Direct sale never auto-picked; each offer gets stage `published` when its `published_at` is set and `draft` otherwise; existing orders, claims and tickets get mode `live`; and stored order source `off_platform` becomes `direct_sale`.
-
-  ```check
-  ac-130-test: test migrations against rows > backfills project stages, live config paths, offer stages and order modes passes
-  ```
-
-- `ac-131` Given a live project with services and offers and a creator account, when the creator calls `POST /v1/projects/:id/demote`, then the project status becomes `sandbox`, both mode configs stay untouched, its offers stop selling through the derived on-sale check (`project_sandbox` in public item and item read views, checkout refused with `project_sandbox`), its services stop counting as live services and available live-service capacity rises, and one `project_demoted` audit row records before and after status. Demotion is refused with `sandbox_limit` when no sandbox project slot is free, writes nothing and leaves the project live, using the same sandbox limit as project creation and sandbox unarchive; demoting an archived project answers `project_archived`; demoting an already sandbox project is an idempotent no-op with no audit row; another creator's or unknown project answers 404 and the creator comes from the authenticated credential. Past live orders keep their stored mode and stay stored and valid for buyers and claims redeem; for an active project the sales list filters by the project's current status and shows only orders whose stored mode matches the current console view, so past live sales do not show in Sales while the project is in sandbox or the console view is Sandbox; an archived project's reads include all stored modes.
-
-  ```check
-  ac-131-test: test creator API routes > demotes a live project to sandbox, audits it and frees its live services passes
-  ac-131-test2: test creator API routes > refuses demotion when the sandbox project limit is reached passes
-  ac-131-test3: test creator API routes > treats demoting a sandbox project as a no-op without an audit row passes
-  ac-131-test4: test creator API routes > scopes demotion to the authenticated creator passes
-  ac-131-test5: test service plan use cases > demotes a live project through the plan store with audit passes
-  ac-131-test6: test service plan use cases > refuses demotion when the sandbox project limit is full passes
-  ac-131-test7: test db service plan integration > demotes a live project, frees live-service capacity, keeps configs and audits it passes
-  ac-131-test8: test db service plan integration > refuses demotion when the sandbox project limit is full passes
-  ac-131-test9: test db service plan integration > treats demoting a sandbox project as a no-op without an audit row passes
-  ac-131-test10: test creator-api combined offer integration > demotes a live project through the API, stopping sales and keeping configs passes
-  ac-131-test11: test Postgres reads integration > filters the sales list by the project current mode passes
-  ```
-
-- `ac-132` Given the Setup / Project mode page, then one status badge shows the project's status (Sandbox, Live or Archived), with no separate mode chip or `Project mode` label, separate from the console view; a sandbox project shows a `Go live` switch that promotes directly without a warning dialog and is disabled with the reason beside it and a plan link when the plan is not active or no live service is available; a live project shows a `Switch to sandbox` switch that opens a confirmation dialog with the prominent warning alarm "Warning: live sales stop now" stating that live sales stop now, that the change applies to the project status only and not the console view, and that other projects keep their own statuses, and listing every offer selling now with its name, price, slug or buy link and a count, stating that those offers stop selling immediately, the project's live service slots are freed, and past live sales will not show in Sales while the project is in sandbox. The final `Switch to sandbox` button stays disabled until the acknowledgement checkbox is checked, no demote request is sent before then, and the final button stays disabled while offers load or fail to load; confirming sends the demote request, closes the dialog on success, updates the page to the sandbox status and `Go live`, and leaves the console view unchanged; a `sandbox_limit` refusal keeps the dialog open, shows the reason and a plan fix link, and leaves the project live; an empty selling list shows a clear empty state; an archived project shows no status switch.
-
-  ```check
-  ac-132-test: test project console > explains every reason the Project mode Go live switch is blocked passes
-  ac-132-test2: test sandbox switch dialog > lists selling offers and keeps the final switch disabled until acknowledged passes
-  ac-132-test3: test sandbox switch dialog > shows an empty state when no offers are selling passes
-  ac-132-test4: test sandbox switch dialog > keeps the final switch disabled while offers load or fail to load passes
-  ac-132-test5: test sandbox switch dialog > shows the sandbox limit refusal with the plan link and busy state passes
-  ac-132-test6: test dashboard visual > shows one project status badge, the status switch and the on-sale line on the Setup Project mode page passes
-  ac-132-test7: test dashboard visual > lists selling offers and requires two confirmations before switching to sandbox from the Setup Project mode page passes
-  ac-132-test8: test dashboard visual > shows the sandbox limit refusal and plan path in the switch dialog passes
-  ac-132-test9: test dashboard visual > shows the go-live disabled reason and plan path on the Setup Project mode page passes
-  ac-132-test10: test dashboard visual > switches a sandbox project to live from the Setup Project mode page without a warning dialog passes
-  ac-132-test11: test sandbox switch dialog > shows the demote alarm and says it changes the project, not the console view passes
-  ```
-
-- `ac-133` Given an account with sandbox projects and live projects and orders of both modes, when the creator uses the console view switch, then the env picker sits directly beside the brand in the console header on every console page with a button showing the current view and a matching swatch, and its menu lists both Sandbox and Live rows with descriptions and marks the current row, the default view is Live when the account has any live project and Sandbox otherwise, and choosing the other row switches the view. Switching view sends no write request and changes no project, config, offer, order or live slot; each project keeps its own status. The Projects list and project sheet show only active projects whose status matches the current view, with archived projects kept folded and dimmed, and explain the scope. Sales shows only orders whose stored mode matches the current view, independently of the project, including hiding past live orders in Sandbox view and stale sandbox orders in Live view. Account-level pages (Account index and its Plan, Notifications and Identity topic pages, Settings, Plans, Connections) stay available and are not filtered by view mode.
-
-  ```check
-  ac-133-test: test console view rules > defaults to live when the account has a live project and sandbox otherwise passes
-  ac-133-test2: test console view rules > lists only active projects whose status matches the view passes
-  ac-133-test3: test console view rules > keeps only orders whose stored mode matches the view passes
-  ac-133-test4: test console env picker > shows the current view on the picker button with a matching swatch passes
-  ac-133-test5: test project sheet view filter > lists only projects in the current console view and explains the scope passes
-  ac-133-test6: test dashboard visual > every place and Setup page renders at 390 and 1280 px without console error or 5xx passes
-  ac-133-test7: test dashboard visual > switches the console view between sandbox and live projects and orders without writes passes
-  ac-133-test8: test console env picker > lists both rows with descriptions, checked state and a Current mark on the active view passes
-  ac-133-test9: test dashboard visual > draws the header bird-and-word lockup with the Creator console subline at 390 and 1280 px passes
-  ```
-
-- `ac-134` Given a selected project and the console view switch, then the selected project is always an active project whose status matches the current view: switching view selects a project in the new view when the previous selection is not there (an active project first, then an archived one), and shows an empty state with a one-click return when the new view has no projects; project-scoped tabs (Sales, Offers, Plans, offer setup and Setup pages) never show a project of the other mode while the console view is the current mode. Project-scoped pages require a project in the current view; account-level pages do not. Switching away from an item-id offer route leaves that route for the new view's project; an item-id offer link to a project in the other mode switches the view to that project's mode and selects it. The view choice persists in local storage.
-
-  ```check
-  ac-134-test: test console view rules > picks the selected project in view, then the first active project, then an archived one passes
-  ac-134-test2: test dashboard visual > reconciles the selected project on view switch and shows the empty view passes
-  ac-134-test3: test dashboard visual > switches the console view when an item-id offer belongs to a sandbox project passes
-  ```
-
-- `ac-135` Given existing project rows before migration `0048_project_status`, when it runs, then each project gets one `status`: an archived stage becomes `archived`, a live environment with a published stage becomes `live`, and every other combination becomes `sandbox`; `made_live_at` is preserved, including on archived rows; the `environment` and `stage` columns are dropped; the new column defaults to `sandbox`; the live-order index is rebuilt on `(creator_id, made_live_at, id) WHERE status = 'live'`; and a new project starts in `sandbox`.
-
-  ```check
-  ac-135-test: test migrations against rows > collapses project environment and stage into one status passes
-  ```
-
-- `ac-136` Given a plan with versions, when the creator renames it through `PATCH /v1/plans/:name`, then the trimmed new name applies to every version and the current pointer, offers keep the same version ids and rollback keeps working, one `plan_renamed` audit row is written, and an empty, over-200-character or colliding name is refused with a named reason and no write; when the creator deletes a plan through `DELETE /v1/plans/:name`, then an unreferenced plan's versions and current pointer are removed with one `plan_deleted` audit row, a plan named by an offer is refused `409` listing the offer slugs, a plan referenced by orders, entitlements or other stored rows is refused `409` in plain words, nothing is deleted, and an archived project refuses both writes with `project_archived`.
-
-  ```check
-  ac-136-test: test offer use cases > renames a plan across its versions, trims the name and writes an audit row passes
-  ac-136-test2: test offer use cases > refuses an empty, over-long, colliding or missing plan rename passes
-  ac-136-test3: test offer use cases > deletes an unreferenced plan with an audit row passes
-  ac-136-test4: test offer use cases > refuses to delete a missing or still-used plan passes
-  ac-136-test5: test db offers integration > renames every version and the current pointer while keeping version terms immutable passes
-  ac-136-test6: test db offers integration > refuses a rename collision, missing plan or another project or creator passes
-  ac-136-test7: test db offers integration > deletes an unreferenced plan with every version and its current pointer passes
-  ac-136-test8: test db offers integration > refuses to delete a plan an offer still names and deletes nothing passes
-  ac-136-test9: test db offers integration > refuses to delete a plan referenced by orders or entitlements passes
-  ac-136-test10: test creator-api server > renames a plan with a trimmed name, scope and audit record passes
-  ac-136-test11: test creator-api server > refuses an invalid, colliding, missing or foreign plan rename passes
-  ac-136-test12: test creator-api server > deletes an unreferenced plan and reports its versions passes
-  ac-136-test13: test creator-api server > refuses to delete a plan that offers or stored records still reference passes
-  ac-136-test14: test creator-api offers integration > renames a plan across its versions and keeps items and rollback working passes
-  ac-136-test15: test creator-api offers integration > refuses invalid, colliding, missing or foreign renames passes
-  ac-136-test16: test creator-api offers integration > deletes an unreferenced plan and refuses a plan an offer still names passes
-  ac-136-test17: test creator-api offers integration > refuses to delete a plan referenced by stored orders or entitlements passes
-  ac-136-test18: test dashboard visual > renames a plan from the sheet and keeps versions and rollback working passes
-  ac-136-test19: test dashboard visual > shows a rename collision refusal in the plan sheet passes
-  ac-136-test20: test dashboard visual > deletes an unreferenced plan after a confirm naming the plan and versions passes
-  ac-136-test21: test dashboard visual > shows which offers block a plan delete and keeps the plan passes
-  ac-136-test22: test dashboard api > renames and deletes a plan by encoded name and project passes
-  ```
-
-- `ac-137` Given a stored creator endpoint, when the creator runs the endpoint test, then the platform writes nothing and returns `200 {checks}` with one plain check per platform call: availability is sent as `POST <endpoint>/v1/availability` with `product_ref: "probe"`, the stored service secret as `Authorization: Bearer` and the active mode context within the 5-second deadline, and each checkout URL where Provider checkout is enabled gets a GET built by the same helper as the buyer handoff with the same query parameter names and shape (`order_id`, `creator_id`, `checkout_key`, `amount_minor`, `currency`, `custom_data[order_id]`, `custom_data[checkout_nonce]`, `custom_data[creator_id]`, `mode`, `offer_id`, `offer_slug`, `offer_name`, `plan_version_id`, `quota`, `quota_unit`, `validity_seconds`, `params` as the JSON of that mode's stored params, and `platform_base_url` when set) and fixed fake probe values, the real creator id and that mode's stored params, within the deadline. Availability passes only for a 2xx JSON body `{available: true}`; `{available: false, reason}` reports unavailable with the seller's reason; no answer reports not answering with a known cause; 401 or 403 reports service secret rejected; other non-2xx reports wrong status with the code; a 2xx invalid body reports invalid response. Checkout passes for 200-399 because the page accepted the handoff and opened checkout for a test order; a 4xx about missing order details or missing, invalid or unknown parameters fails with a diagnosis that the page did not receive or does not read the handoff parameters and to check how it reads query parameters; a 4xx clearly rejecting only the fake test order passes with a message that the page read the handoff and rejected only the fake test order; 401/403 fails as a login wall; a 404 not about the test order fails as no checkout page; 5xx fails as a server error; no answer reports not answering. Every failed check carries a plain diagnosis saying what the answer means and what to do. A readable service message is read from at most 16 KiB, cleaned of HTML, query values, Authorization headers and secret-looking values, and returned as optional `serviceMessage`. The console Setup → Your service Test area shows each check as passed or failed with its diagnosis and service words, labels every passed checkout check `Passed`, and never shows a hard-coded `Answered · 200`. A missing or foreign endpoint answers `404`.
-
-  ```check
-  ac-137-test: test creator endpoint guard > tests the stored endpoint with its secret, mode context and checkout URLs passes
-  ac-137-test2: test endpoint test classifier > classifies availability: available passes
-  ac-137-test3: test endpoint test classifier > classifies availability: secret rejected 401 passes
-  ac-137-test4: test endpoint test classifier > keeps the seller reason and names common status failures passes
-  ac-137-test5: test creator HTTP client > tests availability with the stored secret and mode context, then checks checkout URLs with GET passes
-  ac-137-test6: test creator-api server > tests a stored creator endpoint with its stored secret and reports every check passes
-  ac-137-test7: test creator-api server > reports a not-answering endpoint as a failed check, not a route error passes
-  ac-137-test8: test dashboard visual > tests every platform call and shows each check as passed or failed passes
-  ```
+## Claims
+
+Claim blocks replace the former acceptance criteria and verification plan. Each Rule keeps the locked criterion or requirement text; Pass, Reject and Verify restate it without adding a new requirement. NFR targets are provisional: no volume figure was given, and they are revisited after 30 days of real traffic.
+
+### AC-1: Issues one claim when the same paid notice arrives three times
+- **Rule**: Given a pending order inside its payment window, when the same paid notice arrives three times, then exactly one order, one claim and one claim code exist and the order is `paid` and `fulfilled`.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-1
+- **Status**: current
+
+### AC-2: Refuses a second redemption and keeps one entitlement
+- **Rule**: Given a claim code, when redeemed twice, then the second attempt is refused and exactly one entitlement exists.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-2
+- **Status**: current
+
+### AC-3: Creates exactly one entitlement under concurrent redemption
+- **Rule**: Given one code, when 50 redemptions run concurrently, then exactly one succeeds.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d
+- **From**: V1 spec v1.55 — ac-3
+- **Status**: current
+
+### AC-4: Does not overspend under 100 concurrent two-unit authorizations
+- **Rule**: Given a budget of 100, when 100 concurrent `hold` calls request 2 units each, then accepted holds total at most 100 and the rest are denied.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-4
+- **Status**: current
+
+### AC-5: Settles partial usage and replays the result
+- **Rule**: Given a hold of 10, when `settle` reports 6, then 4 return to the budget and the ledger shows hold 10, settle 6, release 4.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d
+- **From**: V1 spec v1.55 — ac-5
+- **Status**: current
+
+### AC-6: Releases a hold and returns the full amount once
+- **Rule**: Given a hold, when `release` is called or the TTL expires, then the full amount returns exactly once.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-6
+- **Status**: current
+
+### AC-7: Replays settle five times without deducting twice
+- **Rule**: Given one idempotency key, when `settle` is retried five times, then the budget is deducted once.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d
+- **From**: V1 spec v1.55 — ac-7
+- **Status**: current
+
+### AC-8: Denies authorization for expired and revoked entitlements
+- **Rule**: Given an expired entitlement or a revoked access secret, when `hold` is called with a valid API token and the access secret, then it is denied. The entitlement may be named by `entitlement_id` or resolved from the secret hash alone; a missing, unknown or ambiguous secret is denied. The secret is verified against its stored hash on every call, with no cached decision, so revocation takes effect on the next call. Holds taken before revocation still settle or release.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-8
+- **Status**: current
+
+### AC-9: Passes the operation check and holds the requested units
+- **Rule**: Given a Plan operation with a configured cost of 3 units, when a hold requests 5 units, then 5 units are held, not the plan cost; an unknown operation is refused.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-9
+- **Status**: current
+
+### AC-10: Allows exactly the budget boundary and denies the next unit
+- **Rule**: Given a budget of 1 unit, when a hold of 2 units is requested, then it is denied without a hold. A hold of 1 unit at exactly the remaining budget is accepted.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-10
+- **Status**: current
+
+### AC-11: Records actor, time, before and after for each state change
+- **Rule**: Given any state change, when support queries the audit log, then actor, time, before and after values are present.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-11
+- **Status**: current
+
+### AC-12: Updates product_ref after the first order
+- **Rule**: Given a sellable item with one paid order, when the creator changes its product reference, then the update succeeds after the first order.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-12
+- **Status**: current
+
+### AC-13: Serves saved display metadata and checks creator availability on each offer load
+- **Rule**: Given a published item with saved display metadata, when the buyer opens it, then the platform serves that stored metadata and asks the creator endpoint `POST /v1/availability` once with the item's `product_ref`; opening it again asks again with no cache. Availability is never taken from a stored cache.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-13
+- **Status**: current
+
+### AC-14: Shows the reason the creator returned when availability is false
+- **Rule**: Given the creator availability answer is `available: false`, when the buyer opens the offer, then the public item is `unavailable` with the trimmed creator reason or `the seller's service is not answering` when empty; given a timeout, transport error, non-2xx answer or invalid body, then it is `unknown` with `available: false`, `unavailable_reason: null` and one warning logged, keeps the buy form with `Try again` (which re-checks without starting checkout), and public checkout still creates the order with its 30-minute payment window and makes no creator call.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-14
+- **Status**: current
+
+### AC-15: Passes an endpoint that answers availability and its probe
+- **Rule**: Given a creator endpoint and its probe, when the contract check runs, then an endpoint that answers `POST /v1/availability` and its `probe` call passes and an endpoint that breaks the availability contract fails; public checkout and Direct sale tickets create no reservation.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-15
+- **Status**: current
+
+### AC-16: Records one paid notice and issues one claim atomically
+- **Rule**: Given a pending order inside its payment window, when duplicate paid notices arrive, then the first marks the order paid and `fulfilled` and issues one claim code in one transaction, and repeated notices return `duplicate` with no second claim.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-16
+- **Status**: current
+
+### AC-17: Refuses a paid notice at or after payment_due_at without changing the order
+- **Rule**: Given the payment window closed, when a paid notice arrives at or after `payment_due_at` or for an `expired` order, then it answers `409 the payment window has closed`, the order stays unchanged, and no claim or entitlement is issued; the sweep marks due unpaid orders `expired` with one audit row.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-17
+- **Status**: current
+
+### AC-18: Keeps the order snapshot after the source plan and metadata change
+- **Rule**: Given a Plan or metadata edit after an order is created, when the order is read, then it retains the Plan version, price, quota, validity, and display metadata snapshot from purchase.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-18
+- **Status**: current
+
+### AC-19: Reports a verified identity without a provisioned tenant
+- **Rule**: Given a newly registered but unprovisioned user, when they call a creator dashboard route, then access is denied and no tenant data is returned. Given a user whose provider-verified email identifies an operator-provisioned creator, when they sign in, then they can access only the linked creator tenant.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-19
+- **Status**: current
+
+### AC-20: Stores the recovery email encrypted and finds unpaid-free orders by hash
+- **Rule**: Given a buyer supplies an email and loses the purchase link within 30 days of checkout, when they verify a valid recovery code, then they receive a short-lived recovery session, select one eligible order, and receive a new handle for that order to retrieve its unredeemed claim or, while its entitlement is active and unrevoked, to view the same use link on the purchase page. Unknown email/order, expired code, reused code, or a sixth attempt does not reveal order existence or grant access. A revoked or expired entitlement is not eligible, and after day 30 the recovery email is deleted and automated email recovery is unavailable.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-20
+- **Status**: current
+
+### AC-21: Alerts once at fifteen minutes after payment and keeps retrying without a claim
+- **Rule**: Given a legacy order already in `pending_confirmation` remains timed out for 15 minutes after payment, then the order remains pending, exactly one alert is recorded for the order, the platform operator is notified on the operator alert webhook, the alert is visible in the creator dashboard, retries continue, and no claim is issued.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-21
+- **Status**: current
+
+### AC-22: Is collapsed by default and shows the approved recovery-only text
+- **Rule**: Given checkout is shown, then the optional email field has a collapsed “Why add an email?” explanation with the approved recovery-only text; when the buyer omits the email, checkout and claim display still work.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/marketplace/design-system.md#behaviour-and-interaction @ sha256:f702e0b5d3e906925c0635ac3a80d37689eceed31aacfe19a4ac37cc945c4f53; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-22
+- **Status**: current
+
+### AC-23: Stores the address encrypted and never returns it in full
+- **Rule**: Given a creator binds a notification email, when it is stored, then it is encrypted at rest and used only for creator account notices; order alerts do not use it. When the creator clears it, or the creator tenant is removed, the stored value is deleted. Reads and writes return only a masked address or null, never the stored value.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-23
+- **Status**: current
+
+### AC-24: Lists alerts newest first, scoped to the tenant, with delivery state
+- **Rule**: Given stored alerts for several creators, when a creator opens the dashboard alerts view, then they see only their own alerts, newest first, each with type, order, time and delivery state. No alert shows another tenant's data.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-24
+- **Status**: current
+
+### AC-25: Signs a provisioned GitHub identity in and scopes the session to its tenant
+- **Rule**: Given an operator provisions a creator keyed by a user's verified email, when that user signs in with GitHub, then the server requests the `user:email` scope, reads the primary verified address, resolves the identity to the creator keyed by that address, and the session reaches only that tenant.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-25
+- **Status**: current
+
+### AC-26: Signs a second provider in with the same verified email and denies a different email
+- **Rule**: Given a sign-in whose provider-verified email matches no provisioned creator, then sign-in is refused with no session and no tenant data; and a sign-in with an unverified or missing email, or an identity already linked that presents a different verified email, is refused the same way.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-26
+- **Status**: current
+
+### AC-27: Offers only the providers whose credentials are complete and refuses the rest
+- **Rule**: Given a provider whose credentials are complete, when the dashboard asks for sign-in options, then that provider is offered and can complete a sign-in; a provider with incomplete credentials is absent from the options and its sign-in and callback paths answer 404; and with zero complete providers sign-in is disabled and `/auth/me` answers 404.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-27
+- **Status**: current
+
+### AC-28: Signs in the same creator through either provider when the verified email matches
+- **Rule**: Given a platform that supports several providers, when a provider is added, then the change is configuration and the adapter list only, never the route code; and the same provider-verified email reached through any provider signs in to the one keyed by that email.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-28
+- **Status**: current
+
+### AC-29: Every dashboard page renders at 390 and 1280 px without console error or 5xx
+- **Rule**: Given any dashboard page, when it is opened at phone width or desktop width, then its heading and API-backed content render, no uncaught console error is raised, and no request answers 5xx.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-29
+- **Status**: current
+
+### AC-30: Records the issuer and subject of an unprovisioned sign-in
+- **Rule**: Given a sign-in whose provider-verified email matches no operator-provisioned creator, when it is refused, then there is no session and no tenant data, and the operator can read the issuer, subject and provider id it carried from one structured warn line in the Creator API log.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-30
+- **Status**: current
+
+### AC-31: Attaches a creator endpoint without SQL
+- **Rule**: Given an operator holding the operator token, when the operator attaches a creator endpoint to that creator, then the request answers 201 with the new connection id, no service secret appears in the response, and a reservation reaches the attached creator endpoint with its service secret.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-31
+- **Status**: current
+
+### AC-32: Refuses an unauthenticated attach, a plaintext endpoint and an unknown creator
+- **Rule**: Given the operator plane, when an attach request carries no operator token, a creator endpoint is plaintext HTTP outside the development allowlist, or the named creator does not exist, then the request is refused: 401 without the token, 400 for the plaintext endpoint and 404 for an unknown creator.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-32
+- **Status**: current
+
+### AC-33: Staging up and down use the environment file
+- **Rule**: Given a staging `up` and the environment file it names, when the stack starts, then `scripts/stg.sh` runs `scripts/stack.sh` with that file and prints the public edge; `down` stops the stack and clears a stale runtime environment file.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: E2E | oracle: manual | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-33
+- **Status**: current
+
+### AC-34: Names the three first-run steps, their owners and their live state
+- **Rule**: Given a creator whose plans, items and orders are all empty, when the cover renders, then it names three first-run steps in order — creator endpoint, first plan, first sellable item — each with its owner and one state word read from `GET /v1/connections` (`creator_connections`), `GET /v1/plans` or `GET /v1/items`; the endpoint step says the creator can add or replace the row and names the operator as a fallback in prose; no operator token or key appears, the dashboard sends no operator request on the creator's behalf, and the plan and item steps link to their tabs.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-34
+- **Status**: current
+
+### AC-35: Shows the first-run block only while plans, items and orders are empty
+- **Rule**: Given the first-run cover, when the plan, item and order reads are all empty, then the block is shown and the endpoint step states what `GET /v1/connections` actually answered — `ready`, `open`, `reading` while the read is in flight, or `unknown` with one red line in words when it fails; when a plan, an order or an item exists, the block is absent, and an item retires it on the next read of the cover. The block carries no checklist chrome and no disabled form.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-35
+- **Status**: current
+
+### AC-36: Every place and Setup page renders at 390 and 1280 px without console error or 5xx
+- **Rule**: Given a creator with creator endpoints, when the Connections page renders, then each creator endpoint shows its id, endpoint-url host and creation time, all read from `GET /v1/connections`; each row shows the count and slugs of the sellable items that name it, computed from `GET /v1/items`, with one state word, `in use` or `unused`; the page offers replace and remove for a creator endpoint, and states that a saved endpoint is tested once for reachability; no token or secret is shown.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-36
+- **Status**: current
+
+### AC-38: Lists claims with state and budget, never the code, and hides another tenant claim
+- **Rule**: Given a creator with claim codes, when a sale is opened, then the sale pane reads the claim rows from `GET /v1/claims`, selects the row for that order, and shows a claim reference, the order short id, the offer slug, the issue time, the access window end once redeemed, the remaining and total budget from the entitlement, and exactly one state word — `issued`, `redeemed`, `expired` or `void`, where `void` means the order never completed; the response and the page never carry the code in any form, so the first column is a mask derived from the claim id; and another creator's claim is refused 404 on reveal.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-38
+- **Status**: current
+
+### AC-39: Reveals the code once, writes one audit row, and the list never contains it
+- **Rule**: Given one of the creator's claims, when reveal is requested, then the decrypted code is returned once in that response with `Cache-Control: no-store`, exactly one append-only `audit_log` row names the claim and the consumer and never the code, the code is absent from every `GET /v1/claims` response, and closing the sale removes the code from the page.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-39
+- **Status**: current
+
+### AC-40: Records the previous values of exactly the columns an item update changed
+- **Rule**: Given an item update, when the audit log is read, then its one row records as `before_state` only the previous values of the columns the update actually changed, including the old plan version when the item is repointed, and `after_state` remains the requested changes.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-40
+- **Status**: current
+
+### AC-41: Repoints an item across the project and refuses a version outside it
+- **Rule**: Given an item in the editor, when the creator selects another plan version in the same project, then the editor lists one option per plan: the offer's own plan version for its current plan and the plan's current version for every other plan, each with that version's price and quota, asks for confirmation that spells the price and quota change, notes that open checkouts keep their price, and saves with exactly one `PATCH /v1/items/:id` that includes `plan_version_id` only when it changed and exactly one `item_updated` audit row; an unchanged plan omits `plan_version_id`; a version that belongs to another project is refused as belonging to another project, and a version that belongs to another creator is refused as not the creator's.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-41
+- **Status**: current
+
+### AC-42: Marks the offer unknown and warns once when availability returns 500
+- **Rule**: Given a published item, when the creator endpoint answers `POST /v1/availability` with an error, invalid body or misses the request deadline, then the public item is served with its saved display metadata and `availability: "unknown"`, `available: false`, `unavailable_reason: null` and `purchasable: false`, one warning is logged, and public checkout still starts an order with its 30-minute payment window without calling the creator; the display metadata is never fetched from the creator.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-42
+- **Status**: current
+
+### AC-43: Fills every entitlement row from one list read and asks for no balance
+- **Rule**: Given a creator with entitlements, when the Entitlements page reads `GET /v1/entitlements`, then one response fills every row with the item slug, a masked buyer reference derived from the purchase handle, the used and remaining units and the held units from the budget ledger, and exactly one state word — `active`, `nearly spent`, `spent`, `issued`, `expired` or `revoked`, where nearly spent means at most 20 percent remains, spent means none remains, issued means nothing has been metered or held yet, and revoked wins over expiry; the page makes no further request per row, and loading, error and empty each read as themselves. The response and the page never carry a buyer email, because the system does not keep one in the clear; the drawn frame's email is replaced by the masked reference.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-43
+- **Status**: current
+
+### AC-44: Keeps spent rows red with the word and sums the footer from the rows
+- **Rule**: Given the entitlements table, when its rows render, then each row carries one filled green bar beside the words `used / quota · left` and its state word; an exhausted row turns its bar red and prints the word `spent` in red, carries no green, and red appears once in that row, never beside a green bar; the footer band reads `Across N entitlements · U / Q spent · P%` with `U` and `Q` equal to the sums of the rows and `P` rounded, and it is absent when the list is empty; at 390 the row stacks to key and value with no horizontal scroll.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-44
+- **Status**: current
+
+### AC-45: Makes a new plan version current and supersedes exactly one
+- **Rule**: Given a creator whose plan has a current version, when the creator creates a new version, then exactly one version of that plan is current — the new one — and the version it replaced stops being current without being edited or deleted; every version stays readable with the numbers it was created with; every sellable item on that plan moves to the new current version in the same transaction while items on other plans stay unchanged; one audit row names the new version, the version it superseded and the moved offers; and the plan list marks exactly one version per plan as current.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-45
+- **Status**: current
+
+### AC-46: Rolls a plan back to an older version and moves the plan offers
+- **Rule**: Given a plan with several versions, when the creator rolls back to an older one, then that version becomes current, every sellable item on the plan moves to it in the same transaction while items on other plans keep their version, the audit row names both it and the version it replaced and records the moved offers, no `plan_version` row is updated or deleted, and a checkout already open or an existing order keeps the price and version it started with.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-46
+- **Status**: current
+
+### AC-47: Shows each plan once with its current version and its history behind it
+- **Rule**: Given a creator with plans, when the Plans page renders, then each plan appears once, showing its current version with price, quota and the number of items using that version; that plan's other versions sit behind its own history, which marks which one is current and how many items use each; opening a plan shows its detail with every version, each version's operations and the items that use it, and one back control returns to the list; the editor takes currency, quota unit and validity from the project's offer options and explains an operation cost in one sentence; and a version of another plan is never a peer row of this plan.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-47
+- **Status**: current
+
+### AC-48: Refuses a rollback to the current, an unknown or another creator's version
+- **Rule**: Given the rollback control, when the target is the current version, a version that does not exist, or a version of another creator, then the request is refused with a named reason and no audit row is written; the page shows the refusal as one message and leaves the current version unchanged.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-48
+- **Status**: current
+
+### AC-49: Issues the claim at once and joins the buyer run
+- **Rule**: Given one buyer run carrying a run id, when the run completes, then each money-path step logs exactly one structured line with a stable event name and the run id, in the order the steps happened; a duplicate paid notice returns the same answer and adds no second `claim.issued` line; a deliberately refused step — a second redemption of the same claim — logs its own event with outcome `refused` and a cause, so a successful run contains no `run.failed` line at all; and filtering the combined log by the run id yields the whole story with no other run's lines.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-49
+- **Status**: current
+
+### AC-50: Keeps secrets and buyer email out of the run log
+- **Rule**: Given a completed run, when every log line and every journal line for it is read, then none carries a claim code, an access secret, an API token, a payment secret or key, an OIDC secret or a buyer email; the run journal is still enough to tell what happened from the ids and the outcomes alone.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-50
+- **Status**: current
+
+### AC-51: Drives the whole money path against the fake creator and reports every step
+- **Rule**: Given the fake creator and a running stack, when the fake buyer runs one scenario, then it drives publish, buyer read, checkout, the creator's paid notice, claim redemption and usage hold, settle and release against the real APIs, prints one line per step with its outcome, writes one journal file for the run, and exits non-zero if any step fails; it refuses to run with `NODE_ENV=production`, and no production entrypoint imports it.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-51
+- **Status**: current
+
+### AC-52: Sends the run id to the creator service and logs it with the answer
+- **Rule**: Given a run id on an inbound buyer request, when the Creator API asks the creator service for availability or a reservation, then the outbound request carries the run id and the creator's log line for it carries the run id too, so one id joins both processes.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-52
+- **Status**: current
+
+### AC-53: Reports a failing step with its cause and leaves the stack up
+- **Rule**: Given a run that fails at a step, when it ends, then it prints the failing step with its cause and a non-zero exit, writes the same into its journal, and the stack stays up; a run is repeatable: a second run against the same creator reports its own run id and leaves the first journal intact.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-53
+- **Status**: current
+
+### AC-54: Starts the same services from one compose file for every environment
+- **Rule**: Given a deployment target, when it runs the platform, then within it local and cloud run the same descriptor with the same command and differ only in the environment file they are given — host name, port, database URL, mode and secrets — and across targets every target runs the same images, the same role commands, the same health probes and the same environment inventory. A target may differ in how a role is scheduled and how traffic reaches the platform — a platform that terminates TLS itself needs no proxy, a platform with cron invokes the task rather than looping it — and in nothing else: no target adds a process the contract does not name, and none changes what a role does. The compose target's file contains no creator-side service, and the edge is its only published port.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-54
+- **Status**: current
+
+### AC-55: Keeps the creator-side service out of the platform compose file
+- **Rule**: Given the creator-side service, when it is deployed, then it is a separate deployable with its own compose file, project name, image and port, outside the platform compose file and images, while sharing the repository and its test gate; it is reachable by the platform only over the network through the endpoint allowlist, and it can be started, marked unavailable, made slow or made to serve bad metadata on its own, while its log is read on its own.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-55
+- **Status**: current
+
+### AC-56: Refuses a line that is missing a required field or invents an event
+- **Rule**: Given any service that writes a log line, when the line is written, then it is one JSON object on one line carrying `ts`, `level`, `service` and `event` from one shared catalogue, plus `req_id` inside a request and `run_id` for work that belongs to a buyer's run; the event name is checked against the catalogue so a misspelling cannot invent an event, and a line that carries a secret-shaped field, a claim code, an access secret or an email address is refused rather than written.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-56
+- **Status**: current
+
+### AC-57: Keeps one durable row per checkout step under the run id
+- **Rule**: Given a money-path step, when it happens, then it writes one `run_event` row carrying the run id, the event name, the ids it touched, the outcome and the instant, so the story of one purchase outlives the process that logged it; the row joins to `audit_log` and to `orders` on the same id, is readable months later, and is purged by a scheduled job only after the stated retention period.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-57
+- **Status**: current
+
+### AC-58: Generates a service secret on create and never returns it again
+- **Rule**: Given a signed-in creator whose tenant is linked, when they save a creator endpoint with an HTTPS base URL and no service secret, then the platform generates a service secret and returns it once in the 201 response, the endpoint is stored for that tenant alone with the secret encrypted, the Connections page shows the new host on that row, `GET /v1/connections` returns the host and never the service secret, and one audit row names the change with the creator as actor. A replace keeps the stored service secret, and regenerating replaces it in place and returns the new secret once.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-58
+- **Status**: current
+
+### AC-59: Refuses a save whose endpoint times out and keeps the old one
+- **Rule**: Given a candidate endpoint, when the creator saves it, then the platform sends one `POST /v1/availability` carrying a sentinel `product_ref` and refuses the save unless the candidate answers inside the creator client's deadline, naming the failure; no row is written and any previously active endpoint keeps serving the same items. A 401 or 403 answer refuses the save with `service secret rejected`; any other HTTP status is an answer. No answer is a timeout, a resolution or TLS failure, a destination the endpoint guard refuses, or a body over the size cap.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-59
+- **Status**: current
+
+### AC-60: Hides another tenant's endpoint from read, save and remove
+- **Rule**: Given two linked creator tenants, when creator A names creator B's endpoint id in a read, save or remove, then the answer is `404` and nothing changes for either tenant.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-60
+- **Status**: current
+
+### AC-62: Refuses to remove an endpoint an item still names
+- **Rule**: Given a sellable item that names a creator endpoint, when the creator tries to remove that endpoint, then the removal is refused, the response names the item slugs that hold it, and the endpoint still serves those items.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-62
+- **Status**: current
+
+### AC-63: Scopes endpoints, plans and items to one project and hides another
+- **Rule**: Given a creator with two projects, when they create an endpoint, a Plan and an item in project A, then each row names A, project B's reads stay empty, and no project B response carries an A id; a project id owned by another creator answers 404.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-63
+- **Status**: current
+
+### AC-64: Refuses an item whose endpoint or plan version belongs to another project
+- **Rule**: Given an item in project A, when the creator attaches an endpoint or Plan version that belongs to project B, then the write is refused, names the project mismatch, and changes nothing.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-64
+- **Status**: current
+
+### AC-65: Backfills existing resources into one default project and leaves an empty creator empty
+- **Rule**: Given a creator with existing endpoints, Plans or items before the project migration, when it runs, then exactly one project named "Default" holds every existing resource, no resource is left without a project, and a creator with none gets no project.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-65
+- **Status**: current
+
+### AC-66: Refuses checkout for an archived project's item and keeps its history readable
+- **Rule**: Given an archived project, when a buyer starts checkout for one of its items, then checkout is refused; its orders, claims and entitlements remain readable in the dashboard, and its endpoint rows stay stored.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-66
+- **Status**: current
+
+### AC-67: Lists projects and scopes every tab to the chosen one
+- **Rule**: Given a creator with two projects, when the Projects view renders, then it lists each project with its name and one state word, offers create and rename, and choosing one scopes Plans, Items, Orders, Claims and Entitlements; Connections shows only that project's endpoints; at 390 and 1280 px the view has no horizontal scroll.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-67
+- **Status**: current
+
+### AC-68: Hides another project's and another creator's rows from a project-scoped read
+- **Rule**: Given a creator with projects A and B, when a read for A names a B row id, then the answer is 404 and no B row appears; the same holds for another creator's project id.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-68
+- **Status**: current
+
+### AC-69: Applies an item coupon once and snapshots the discount
+- **Rule**: Given an active 20% coupon on an item priced 100 minor units, when the buyer checks out with the code, then the order snapshot records original 100, discount 20 and final 80; one coupon use is reserved; the checkout handoff carries the final price 80; and no claim exists until a verified payment of 80 arrives after reservation consumption.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-69
+- **Status**: current
+
+### AC-70: Lets exactly one of two concurrent checkouts take the last coupon use
+- **Rule**: Given a coupon with one remaining use, when two checkouts apply it concurrently, then exactly one reserves the use and starts checkout; the other is refused with the same generic invalid-coupon response, creates no order, and calls no payment service.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-70
+- **Status**: current
+
+### AC-71: Refuses an expired coupon before creating an order
+- **Rule**: Given an expired, inactive, wrong-item or exhausted coupon, when the buyer enters its code, then checkout is refused with a generic message, no order or reservation is created, and no payment-service call is made.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-71
+- **Status**: current
+
+### AC-72: Records a differing paid amount and currency and still issues one claim
+- **Rule**: Given an order whose final price is 80 USD, when the paid notice reports an actual paid amount of 79 and currency EUR, then the order becomes paid with actual paid amount 79 and currency EUR, its snapshot stays 80 USD, and exactly one claim is issued.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-72
+- **Status**: current
+
+### AC-73: Does not rewrite an order when its coupon changes
+- **Rule**: Given an order bought with a coupon, when the creator edits or deactivates that coupon, then the existing order's snapshot and payment verification are unchanged, and a new checkout uses the edited coupon rules.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-73
+- **Status**: current
+
+### AC-75: Redeems a claim into one entitlement and hides the code afterwards
+- **Rule**: Given a paid order with an issued claim, when the payment service is unavailable, when the buyer redeems the claim, then the code burns, exactly one entitlement is created with the purchased budget, and the redemption path makes no payment-service call.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-75
+- **Status**: current
+
+### AC-76: Starts checkout and refuses a stale plan version
+- **Rule**: Given an item, when checkout starts, then it creates an order; and when the item's Plan version changed before checkout, then checkout is refused with `item changed during checkout`.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-76
+- **Status**: current
+
+### AC-77: Derives the item endpoint, connection and product reference from the project
+- **Rule**: Given a project with a Creator endpoint, when an offer is created or updated with `service_id` only, then the server derives `endpoint_url` and `creator_connection_id` from the project's latest Creator endpoint, a blank `product_ref` defaults to the slug and a blank update resets it to the slug; without an endpoint, create and update are refused with `Set the Creator endpoint URL first.`
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-77
+- **Status**: current
+
+### AC-81: Seeds a project option set from the template and leaves saved plans unchanged
+- **Rule**: Given a project, when the creator opens its offer options, then it starts from the platform template and saves currency, quota unit, validity presets and operation names as one suite of structured lists with add and remove controls, inline validation and a clear empty state; the plan editor offers those values; editing or archiving an option never rewrites a stored plan version or order.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-81
+- **Status**: current
+
+### AC-82: Opens a plan detail and uses pick lists in the editor
+- **Rule**: Given a creator with a plan, when they open its detail, then every version, its operations and the items that use it are shown; the editor uses pick lists for currency, quota unit and validity and a stepper for quota; saving creates a new version as before.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-82
+- **Status**: current
+
+### AC-83: Adds one Back control that returns the offer at its old scroll position
+- **Rule**: Given an item, when the creator opens its detail, then the plan reference opens its own detail, the detail lists no read-only provider row, and one back control returns to the previous page at its old scroll; the preview shows the buyer view from a dashboard-only route that writes nothing and is not a public link.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-83
+- **Status**: current
+
+### AC-84: Groups the project tabs and disables them until a project is chosen
+- **Rule**: Given a chosen project, when the rail renders, then Projects and Connections are shown as creator-wide, the project tabs are grouped and marked as needing a project, and they are disabled until a project is chosen; at 390 and 1280 px the rail has no horizontal scroll.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-84
+- **Status**: current
+
+### AC-85: Marks an order paid from a creator notice with the matching key
+- **Rule**: Given a paid notice with a matching order key before `payment_due_at`, when it arrives, then the order becomes paid and `fulfilled` and one claim is issued at once; a wrong key, another order's key, an expired or late order, another tenant, or a public route changes nothing and answers 4xx (`the payment window has closed` for late or expired); a duplicate returns `duplicate` with no second claim.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-85
+- **Status**: current
+
+### AC-86: Mints one direct sale and one link with no creator call; a repeated key returns the same ticket
+- **Rule**: Given an authenticated creator and a sellable item in their project with a valid current Plan version and creator endpoint, when the creator mints one ticket, then exactly one direct sale order is recorded with the item's project, Plan version, price and currency snapshot, the creator as attestor and time, and source `direct_sale`; the mint makes no creator call and creates no reservation; one ticket link is returned; and a repeated mint with the same idempotency key returns the same ticket and creates no second order.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-86
+- **Status**: current
+
+### AC-87: Races direct redeem and code generation to one winner and never creates both
+- **Rule**: Given a minted ticket, when two buyers open its link at the same time and one chooses direct redeem while the other generates a code, then exactly one spend succeeds, the other is refused, and the platform holds exactly one claim code or one entitlement for that ticket, never both.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-87
+- **Status**: current
+
+### AC-88: Spends a ticket by direct redeem, returns the secret once, and leaves no code
+- **Rule**: Given a minted ticket, when the buyer chooses direct redeem, then the ticket is spent, its link dies, no claim code exists, exactly one entitlement is created with the purchased Plan budget, the access secret is returned once, and a second open of the link is refused. The creator's sales list shows the order as sold as a direct sale.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-88
+- **Status**: current
+
+### AC-89: Spends a ticket by code generation and creates the entitlement only when the code is redeemed
+- **Rule**: Given a minted ticket, when the buyer chooses to generate a claim code, then the ticket is spent, its link dies, exactly one claim code is returned once, no entitlement exists until that code is redeemed, and the existing claim path creates the entitlement. A second open of the link is refused.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-89
+- **Status**: current
+
+### AC-90: Redeems a ticket with no creator call and keeps an unspent ticket active after a bad link
+- **Rule**: Given a minted ticket, when a buyer opens a bad link and then the real link, then the bad link is refused without spending the ticket, the unspent ticket stays active and retains its token, and the real link redeems with no creator call, no reservation confirmation and no entitlement created before the spend.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-90
+- **Status**: current
+
+### AC-91: Maps a direct sale order to a view with its source
+- **Rule**: Given a minted ticket for an item in a project, when the creator reads the order or sales list, then the row carries source `direct_sale`, the optional channel label, the same Plan, price, currency, project and entitlement columns as a card sale, and a card sale's row is unchanged. Once spent, the sale shows the entitlement and usage like any other sale.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-91
+- **Status**: current
+
+### AC-92: Mints one direct sale and one link with no creator call; a repeated key returns the same ticket
+- **Rule**: Given any ticket link, when it is served, logged, cached or retried, then the ticket token is unguessable and single-use, the response is `no-store`, the token never appears in a log line, and a guessed, spent or expired token is refused without revealing whether a ticket exists.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-92
+- **Status**: current
+
+### AC-93: Refuses another tenant's or project's item and an archived project, and writes nothing
+- **Rule**: Given a caller without a creator session or API token, or a caller naming another creator's item or project, when they try to mint a ticket, then the request is refused with no order or ticket, and the refusal reveals no other tenant's data. A mint for an archived project's item is refused; an already-minted ticket still spends after the project is archived.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-93
+- **Status**: current
+
+### AC-94: Refuses a mint with no known display metadata, a missing current plan or endpoint, and writes nothing
+- **Rule**: Given an authenticated creator minting a ticket, when the item has no known display metadata or lacks its current Plan version or creator endpoint, then the mint is refused, no order or ticket is written, and a retry with the same idempotency key creates nothing; when the creator service is unreachable, the mint and redeem succeed for a valid ticket with zero creator reserve, confirm, availability or probe calls.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-94
+- **Status**: current
+
+### AC-95: Refuses the link at exactly 30 days, creates nothing, and allows a fresh mint
+- **Rule**: Given a minted ticket, when the buyer opens its link at exactly 30 days after mint or later, then the link is refused as expired without revealing whether a ticket exists and no claim or entitlement is created; before the 30 days the same unspent link is still spendable, and after expiry a fresh mint for the item succeeds.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-95
+- **Status**: current
+
+### AC-96: Issues a claim code, returns the same code for a repeated key, and redeems it once
+- **Rule**: Given an authenticated creator and a sellable item in their project, when the creator asks for a claim code, then exactly one direct sale order is recorded with the item's project, Plan version, price and currency snapshot, attestor and source `direct_sale`; the issue makes no creator call, and the ticket is marked spent with no link or token in the response; one code is returned and redeems once through the existing claim route to the same capped entitlement, while the second use is refused; a repeated idempotency key returns the same code and creates no second order or spend; an archived item is refused with nothing written; and a claim code is issued with zero creator calls even when the creator service throws.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-96
+- **Status**: current
+
+### AC-97: Uses the live mode checkout page for every offer and refuses when no path is chosen
+- **Rule**: Given a project mode config that names an HTTPS checkout page, when the creator reads or saves it, then every project read returns the per-mode config, the project Settings page shows each mode config and saves one or both payment paths, with a separate Checkout URL field shown when Provider checkout is enabled and no Service URL or editable params inputs, a supplied URL that is not HTTPS or carries credentials is refused with a named reason and writes nothing, and an archived project refuses the write; and when checkout starts for any offer in that project, the buyer is sent to the live config's page with the mode and offer detail; when only Direct sale is enabled on-site checkout is refused, when both paths are enabled both checkout and Direct sale work, enabling Provider checkout without a URL or clearing all paths refuses checkout with `payment_path_missing`, never falling back to the platform purchase page.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-97
+- **Status**: current
+
+### AC-98: Lets two creators create the same item name
+- **Rule**: Given two creators in separate tenants, when each creates a sellable item with the same slug, then both items keep that slug and each gets its own distinct 12-character buy link id; within one creator, two items in different projects may share that slug, and a second item with the same slug in the same project is refused with a message that the name is used in this project.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-98
+- **Status**: current
+
+### AC-99: Resolves a public item by its link id
+- **Rule**: Given a published sellable item, when the public item route is asked for the item's buy link id, then it returns that item's buyer view.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-99
+- **Status**: current
+
+### AC-100: Never resolves a public item by its slug
+- **Rule**: Given a published sellable item, when the public item route is asked for the item's slug instead of its buy link id, then it answers not found and reveals no item.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-100
+- **Status**: current
+
+### AC-101: Accepts the link id on checkout and coupon quote
+- **Rule**: Given a published sellable item, when checkout or a coupon quote names it, then both requests accept `sellable_item_link_id` carrying the item's buy link id; a request that sends the old `sellable_item_slug` field is refused.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-101
+- **Status**: current
+
+### AC-102: Saves the project marketplace theme, accent and media links with audit
+- **Rule**: Given a live project, when the creator saves its marketplace settings through `PUT /v1/projects/:id/marketplace`, then the project stores a `theme` (`slip` default, `exhibit`, `index`, `pillow`, `prompt` or `stamp`), an `accent` from that theme's three options (defaulting to the theme default and resetting on a theme switch), optional `list_layout` (`cards`, `rows` or null; null is the theme default) and `cover_style` (`image`, `art`, `type` or null; null is `image`), and optional HTTPS `mark_url`, `cover_url` and `intro_video_url` links of at most 2000 characters; an accent from another theme, an unknown toggle value, a non-HTTPS URL, an unknown theme or a URL over 2000 characters is refused with no write; the save trims blank links to null and writes one `project_marketplace_saved` audit row; and a live project's public page at `/p/<random-id>` lists its published offers in console order, keeps a paused offer listed as unavailable, treats an unavailable or direct-sale offer as not purchasable, shows the empty state when none are live, and returns one neutral not-available page for a sandbox, archived or missing project.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-102
+- **Status**: current
+
+### AC-103: Renders Slip with its cover, offers, paused row, and no Exhibit media
+- **Rule**: Given a live project and its offers, when a buyer opens `/p/<random-id>` or `/buy/<link-id>`, then the buyer server renders HTML and CSS that render and work without JavaScript: each theme (Slip, Exhibit, Index, Pillow, Prompt and Stamp) renders its own composition and accent class, the closed toggles select the project Offer list (`cards` | `rows`) and Cover style (`image` | `art` | `type`) and each offer's Gallery layout (`grid` | `large`), the media display matrix shows only each theme's slots (project mark, cover, Exhibit-only intro video from a direct `.mp4`/`.webm` URL, offer cover, Exhibit-only offer video, and gallery of up to 4 for Slip, Index, Pillow, Prompt and Stamp or 6 for Exhibit in array order; gallery `large` is one column of wider tiles); bundled theme art fills an empty or failed project cover and an empty or failed offer cover by 1-based position cycling 1–4, while a valid creator cover wins; `art` always shows the theme cover art and keeps a saved link, and `type` renders the theme's typographic cover with no image (Exhibit's hero is the type cover with no decorative duplicate); there are no default marks or galleries; other invalid and empty media is omitted with no placeholder, and media that fails to load is hidden or swapped to theme art with no placeholder by the inline JavaScript enhancement; paused offers stay listed as unavailable and show the paused buy state; removed, unknown and non-live project cases show the neutral state pages; titles, names, descriptions and checkout notices are escaped; email is validated on submit only, keeping the value and error accessibility attributes (the server blocks an invalid value when JavaScript is off); and the pages carry focus-visible rings, reduced-motion rules, tap targets, landmarks and `alt=""` media. Inline JavaScript is allowed only as progressive enhancement — hiding media that fails to load, swapping a failed cover to theme art, and clearing the email error while typing — and must not change layout, content or appearance.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-103
+- **Status**: current
+
+### AC-104: A gallery over six or a non-https URL is refused
+- **Rule**: Given an item update carrying media links, when it has more than six gallery URLs, a URL that is not HTTPS, or a URL over 2000 characters, then the request is refused and no item is written; optional `gallery_layout` is `grid`, `large` or null (default `grid`), and any other value is refused; and given an item, when it is saved or read with cover, video and gallery links and gallery layout, then the store stores them and returns null or empty defaults when absent.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-104
+- **Status**: current
+
+### AC-105: Another creator's item cannot be edited
+- **Rule**: Given an authenticated creator, when the creator tries to edit another creator's item, then the request answers not found and the item keeps its stored media.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-105
+- **Status**: current
+
+### AC-106: Moves old offer presentation into offer and project marketplace fields
+- **Rule**: Given rows written before migration `0051_marketplace_storefront`, when it runs, then an item's `hero_url` becomes its `cover_url`; an `icon_url` becomes the item's `cover_url` when the hero is empty, otherwise the project's `cover_url` when the project has none; gallery URLs up to five are kept on the item in order; the old presentation columns including `layout` are dropped; each project gets theme `slip`, accent `rust` and a distinct random public id; and the schema refuses an unknown theme, an accent outside the theme's options or a URL over 2000 characters. Migration `0052_marketplace_six_themes` then adds the Pillow, Prompt and Stamp themes and their three accents, the nullable `list_layout` and `cover_style` project columns and the nullable `gallery_layout` item column, keeping existing rows null for the theme defaults and refusing values outside each closed list.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-106
+- **Status**: current
+
+### AC-107: Shows the project link, theme cards, accents and media fields
+- **Rule**: Given a signed-in creator, when the creator opens Setup → Project → Marketplace, then the page shows the project link `/p/<random-id>` with Copy and Open, six theme radio cards (Slip, Exhibit, Index, Pillow, Prompt and Stamp) with preview, description and shown-slot line, the chosen theme's three accent options, closed Offer list (Cards | Rows; default labelled `Default for <theme>`) and Cover style (Image (Default) | Theme art | Type cover) toggles, project mark, cover and intro video URL fields (intro video marked Exhibit-only and `Not shown in this theme` off Exhibit) with `Use theme mark`, `Use theme art`, `Use a type cover` and `Remove image` buttons, a missing-media checklist that clears lines without blocking saving, Saved or Unsaved changes state, Save and Cancel only when a value changed, HTTPS validation and a save-time link load check that reports `This link did not load. Use a direct HTTPS image link or use theme art.`, and no free colour, font or layout controls; when the creator opens an offer's Edit sheet, then it shows `Page theme: <theme> · Set in Setup → Project → Marketplace`, the cover link with `Use theme art` and `Remove image`, Exhibit-only video link marked when hidden, up to six gallery rows with add and remove controls, the Gallery layout toggle (Grid (Default) | Large), keeps hidden slots and closed options across theme switches, saves all-or-nothing, and Cancel restores the last saved values; and the private buyer-page preview keeps its draft notice and renders the item's current media with its project's theme and accent.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-107
+- **Status**: current
+
+### AC-108: Accepts a service id on an item and refuses a missing one
+- **Rule**: Given a sellable item, when the creator creates it or changes its linked `service_id`, then the service must belong to the item's project and resolve to an HTTPS URL without credentials or a fragment; creating an item or offer without `service_id`, clearing it with null, or publishing an item without a linked service is refused with no item change, and a missing or foreign service is refused with no item change. Item reads return `service_id`, the service name and the resolved current `service_url`. Given a paid claim redeemed for an order whose snapshot carries an offer service URL, when the buyer redeems the claim or opens the purchase page with a valid handle, then the purchase page says the order is paid and returns one copyable use link `<service_url>?hb_use=<secret>`, or `<service_url>&hb_use=<secret>` when the service URL already has a query string; a recovered handle for the same order while its entitlement is active returns the same link; editing or removing the service does not change that snapshot; after expiry or revocation the status returns no link, recovery no longer lists the order, and revocation purges both the secret hash and the encrypted copy. A legacy item stored without a `service_id` before this rule keeps its existing buyer page until the creator sets one.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-108
+- **Status**: current
+
+### AC-109: Resolves the entitlement from the access secret alone
+- **Rule**: Given a creator's service holds a buyer's use-link secret, when `hold` presents a valid API token and the secret alone, then the entitlement is resolved from the secret hash and quota is held, settled or released atomically; a missing, unknown or ambiguous secret is denied with no quota change. The fake creator's `/use` page reads `hb_use` from the buyer request query on the server, rejects a missing, empty or oversized code without calling the Usage API, keeps the code out of page HTML, later requests and logs, shows remaining quota, settles or releases the hold, denies when quota is exhausted, and refuses an invalid or revoked code with 403 after the secret is purged.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-109
+- **Status**: current
+
+### AC-110: Refuses every selling write in an archived project and writes nothing
+- **Rule**: Given an archived project, when the creator tries to save its offer options, mode config, create, edit or remove a project service, create or edit a Plan, add a version, roll back a Plan, create or edit an item, create an offer or publish an item, then each selling write is refused with `project_archived` and writes nothing; its reads still work; and the console shows Archived on the Projects list, project Setup page, offer list and item detail, disables every selling action with the reason beside it, and keeps the claim-code refusal. The console shows one on-sale line reading Not selling with the derived reason, and plan or live-service problems appear as a paused notice, never as a project status.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-110
+- **Status**: current
+
+### AC-111: Archives and unarchives a project for the API token owner
+- **Rule**: Given an archived project, when its creator unarchives it, then the project status returns to `sandbox`, `made_live_at` is cleared, one `project_unarchived` audit row records the change, create, edit and publish work again, and none of its offers sells until the creator goes live again; unarchiving always checks the sandbox project limit (the same limit used by project creation and demotion) and is refused with `sandbox_limit` when full, regardless of the project's earlier status; it needs no active plan or live-service capacity until Go live; unarchiving a project that is not archived is idempotent and appends no audit row; the route has the same authentication, authorisation and 404 rules as archive.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-111
+- **Status**: current
+
+### AC-112: Records an external payment code on the sale and returns only the claim code
+- **Rule**: Given a direct sale ticket or direct claim code, when the creator supplies an optional `payment_code`, then it is trimmed, persisted on the order and ticket, returned in the ticket mint response and on direct sale order and claim reads, and repeated with the same idempotency key returns the same sale without a second order; an empty, overlong or non-printable payment code is refused with no write; a card order or claim omits `payment_code`; and `payment_code` is separate from `idempotency_key`, so it is never used as the retry key. The console claim-code sheet accepts the payment code, shows the issued code bound to it, and the sale pane shows it on the direct sale.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-112
+- **Status**: current
+
+### AC-113: Requires an API token and a valid body to manage integration links
+- **Rule**: Given a live, ready item in the creator's selected project, when the creator creates an integration link, then the response returns one id, one callable item-scoped endpoint carrying a random token and its creation time, the database stores only the token's SHA-256 hash, and no list, audit row or log returns the token or link; the public call takes the strict claim-code body without a project or item id, derives the item from the token alone, requires no API token, scopes retries per link, and issues one bound claim code; a repeat returns the same code with no second order or spend; unknown, malformed and revoked tokens answer one generic `404 integration link not found`; the route sends no-store and no-referrer and is limited to 60 requests per minute per IP; revoking a link makes further calls and a second revoke refuse with 404; another creator's, archived or not-ready item is refused with no writes; and the console offer page shows the item's API facts and creates, shows once, lists and revokes links.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-113
+- **Status**: current
+
+### AC-114: Lists, creates, updates and removes project services with audit
+- **Rule**: Given a live project, when its creator lists, adds, edits or removes a project service, then each service needs a trimmed unique name within the project and a path only on the project's Creator endpoint URL origin; the path starts with `/`, resolves against that origin to the same origin, has no scheme, host, credentials, `#` fragment or whitespace, and may include an optional query string; the platform stores the entered `path` and a shared-normalized `normalized_path` (dot segments collapsed, trailing slashes except root stripped, query kept), resolves `service_url` against the project's current Creator endpoint origin when read or sold (null when no endpoint exists), refuses adding or editing with a clear message to set the Creator endpoint URL first when the project has none, and the API enforces the same path rule server-side; a duplicate normalized path in the project gets 409; creating a live service checks the plan is active and an available live service exists (`service_plan_restricted` or `over_live_slots` with reason and plan fix link), while a sandbox project has no live-capacity check; the service is stored and audited with its creator and project scope, another tenant or project gets 404, and an archived project refuses every service write with `project_archived` and writes nothing; the view returns `path`, `normalized_path`, resolved `service_url` and `linked_offers` (non-archived offers on the service); changing the Creator endpoint URL later changes resolved URLs without rewriting stored rows; removing a service is refused with 409 while any non-archived offer references it, with a message that shows the actual number of offers: `1 offer uses this service. Archive that offer first.` for one offer, and `N offers use this service. Archive those offers first.` with the real count (for example `2 offers use this service. Archive those offers first.`) for more than one; archived offers may keep or lose the link, and unarchiving or publishing an offer requires a linked service.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-114
+- **Status**: current
+
+### AC-115: Shows endpoint wording and manages project services on Your service
+- **Rule**: Given a project with services, when the creator opens Setup, then the Your service section names the creator service endpoint URL the platform calls, explains how offers use it, manages the service list with each service's path, resolved URL and linked-offer count (for example `3 offers`), and links to the public guide section instead of carrying the long integration guide; the add and edit service form takes a Path with the fixed Creator endpoint origin shown beside it and a preview of the resolved URL, validates the path inline, and refuses add or edit with a clear message when the project has no Creator endpoint URL; a blocked delete shows the linked-offer refusal message; the public guide carries the Creator API base URL, API token auth, endpoint contract and paid-notice integration; the offer wizard and item editor pick a service from the project list and show its resolved URL, and a legacy item with no service can pick one.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-115
+- **Status**: current
+
+### AC-116: Service plan console shows tier limits and service counts
+- **Rule**: Given a creator account on the Free plan, when the creator creates projects, then one sandbox project is allowed and a second creation is refused with `sandbox_limit` and writes nothing; Starter allows 2, Builder 4, Studio 6 plus one per Studio extra block; a new project starts in `sandbox` status; a sandbox project can be set up and tested, its public item view answers unavailable with the `project_sandbox` reason, its checkout and ticket mint are refused, and it is never advertised for sale; the same sandbox limit refuses demotion of a live project to sandbox with `sandbox_limit` (AC-131).
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-116
+- **Status**: current
+
+### AC-117: Starts checkout for a paid plan and records the pending choice
+- **Rule**: Given a creator starts the platform Waffo hosted checkout for Studio, when Waffo sends a correctly signed activation webhook, then the creator account stores the Waffo order id, status, tier `studio`, zero extra blocks, period and grace data, gaining a live-service limit of 10 and a sandbox limit of 6, with no project id or per-project paid flag stored; when the creator adds two Studio extra blocks one at a time through separate hosted checkouts and Waffo sends their signed webhooks, the account stores both block order rows and two extra blocks, raising the live-service limit to 20 and the sandbox limit to 8; a duplicate or stale webhook changes nothing; a browser return without a verified signed webhook grants no capacity; an unsigned or wrongly signed webhook is refused and writes nothing; a webhook with missing or invalid metadata, blocks combined with a plan order, block quantity other than 1, or blocks on a non-Studio tier is refused and writes nothing.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-117
+- **Status**: current
+
+### AC-118: Refuses promotion when the project has more services than the plan covers
+- **Rule**: Given a creator account on Starter (one live service) with a sandbox project holding two services, when the creator promotes the project to live, then promotion is refused with `over_live_slots`, a clear reason and plan fix link, leaves it sandbox and writes nothing; with one service it promotes by checking available live-service capacity and lists its mode as live, and sandbox config values are never copied to the live config; a project with no services promotes using 0 capacity; creating a live service when no live service is available is refused with `over_live_slots`, and when the plan is not active with `service_plan_restricted`; archiving a live project frees its live services and the project then promotes; demoting a live project to sandbox frees its live services and stops its offers selling with `project_sandbox` (AC-131); when two promotions or service creates race for the last available live service, exactly one succeeds and the other is refused; no project carries a per-project paid flag.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-118
+- **Status**: current
+
+### AC-119: Restricts services after past-due grace and reports them
+- **Rule**: Given an active creator account with live services, when a renewal payment fails, then the account is `past_due` for 7 days and live services keep serving; when it is still unpaid after day 7, the account is restricted, capacity falls back to Free (0 live services, 1 sandbox project), live services stop new sales, extra sandbox projects are locked read-only, no new live service is available, existing paid buyers keep access until their entitlement expires, and no project, order, claim, entitlement or usage data is deleted; a later verified signed Waffo payment restores active status, tier capacity and sandbox capacity without an operator override; an unsigned or wrongly signed webhook never changes status.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-119
+- **Status**: current
+
+### AC-120: Scopes service-plan reads, checkout and plan change to the authenticated creator
+- **Rule**: Given a signed-in creator or API token, when it reads its service plan or starts the platform Waffo checkout, then the creator comes from the session or API token and never from a caller-supplied creator id, and another creator's plan or promotion answers 404; the platform stores no card data and writes no Waffo merchant key, webhook key or card data to a log; every service-plan read, checkout, signed webhook change, promotion, restriction and restore appends an audit row with actor and time.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-120
+- **Status**: current
+
+### AC-121: Keeps launch-grace live services serving and counts them in the notice
+- **Rule**: Given projects that exist live at launch, when the service plan launches, then they stay live under a 14-day launch grace period (an owner-tunable platform constant), all live services serve during grace while available live services reflects active capacity, the dashboard shows a launch grace notice and the creator receives an email notice when a notification email is stored; the creator can buy enough live capacity or promote during grace, and after grace each excess live service is restricted newest first with no project paid flag and no data deleted.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-121
+- **Status**: current
+
+### AC-122: Restricts services after past-due grace and reports them
+- **Rule**: Given a creator account with three live services and capacity for three, when a verified signed Waffo webhook lowers the allowed count to one, then the platform shows a dashboard notice and sends an email notice when a notification email is stored, restricts the two newest live services by live order, keeps the oldest live service serving, pauses new sales on offers referencing restricted services, refuses checkout and ticket mint for those offers, and keeps existing buyers' access with no data deleted; when a later verified payment raises capacity to three, the two restricted services are restored in reverse restriction order (most recently restricted first), appends service-level audit rows for restriction and restore, and unsigned or wrongly signed webhooks change nothing.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-122
+- **Status**: current
+
+### AC-123: Resolves an item by id without a project inside its own project
+- **Rule**: Given a creator with an item in one project and a different project selected, when the dashboard opens the offer link by that item id, then it resolves the item within the creator's tenant, switches the selected project to the item's project and shows the offer from that project; `GET /v1/items/{id}` without `project_id` resolves the item within the creator's tenant and answers 404 for a missing or foreign item; and an old slug link still resolves only inside the selected project.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-123
+- **Status**: current
+
+### AC-124: Previews an unredeemed claim by hashed code without redeeming it
+- **Rule**: Given an unredeemed claim code, when the buyer opens `/redeem` and enters the code, then `POST /v1/public/claims/preview` hashes the code, reads the item facts from the paid order snapshot rather than live item visibility, and returns the preview without redeeming or writing anything; the page shows the item, seller, price, quota, validity and endpoint host and asks the buyer to confirm before claiming; after confirmation the claim redeems once and the page shows the same receipt and access controls as `/purchase`; an unknown or redeemed code answers one generic `404 not_found`, and a malformed body answers `400` without a lookup; no preview response contains the code, its hash, order, item or creator id, payment reference or secret; the preview route sends no-store and no-referrer and shares the 60-per-minute-per-IP limit; and the buyer host serves `/redeem` without putting the code in the URL.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-124
+- **Status**: current
+
+### AC-125: Backfills each project from its newest non-null plan checkout URL
+- **Rule**: Given existing Plan versions that carry checkout URLs, when migration `0042_project_checkout_url` runs, then each project is backfilled with the URL from its newest non-null Plan version by latest `created_at`, then highest `version`, then `id`; a project with no non-null legacy URL stays null; legacy `plan_version.checkout_url` rows keep their stored values unchanged and the plan-version column is no longer read or written; and the project checkout URL check refuses non-HTTPS and credentialed values.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-125
+- **Status**: current
+
+### AC-126: Derives one on-sale reason for every blocking condition
+- **Rule**: Given a project in any status, active config `payment_paths` list, plan state, service restriction or offer stage, when the platform derives whether an offer is on sale, then one server-side function used by the console, buyer pages and checkout API checks in order and returns either on sale or exactly one reason code with a plain sentence and fix link: `project_archived`, `project_sandbox`, `payment_path_missing`, `plan_unpaid`, `over_live_slots`, `offer_draft`, `offer_archived`; a restricted live service makes offers that reference it report `over_live_slots` naming live-service capacity with a plan fix link, and an inactive plan reports `plan_unpaid`; a project's on-sale view is within live services when the project is not live or at least one of its live services is unrestricted (zero services counts as within), while each offer row uses its own service; plan and service-limit problems show as paused, never as a project status; and checkout, ticket mint, integration claim-code issue and the public buyer view all use the same derivation.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-126
+- **Status**: current
+
+### AC-127: Saves sandbox and live configs independently and never copies a payment path between modes
+- **Rule**: Given a project, its mode config holds `sandbox` and `live` side by side, each with its own `payment_paths` list (Provider checkout, Direct sale, or both; legacy single `payment_path` values read as a one-item list) plus compatibility `service_url` and mode-specific params; saving one mode never copies or changes the other; Provider checkout requires an HTTPS checkout URL without credentials and checkout URL validation applies only when Provider checkout is enabled, Direct sale needs no URL and is always available alongside Provider checkout; the console edits only payment paths and the Checkout URL, with no Service URL or Params inputs, and the platform sends the active mode and its stored params automatically; an offer has one `stage` (`draft` | `published` | `archived`) promoted with the project and no per-mode copies; and archived projects and offers refuse writes.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-127
+- **Status**: current
+
+### AC-128: Snapshots mode and resolved handoff on the order and keeps it after config change
+- **Rule**: Given at least one payment path enabled for the active mode, when the buyer starts checkout, then the handoff carries the mode, offer and plan detail, order id and checkout key to the creator service and the live config checkout URL when Provider checkout is enabled, while Direct sale records its claim code; every request the platform sends to the creator service carries the active mode and its stored params automatically (signed header and body field, not only the URL); the order snapshot stores the mode, resolved handoff URL and result, so a later config change never rewrites an open order; and a paid notice or callback carries the same mode and is refused when it names another mode.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-128
+- **Status**: current
+
+### AC-129: Filters the sales list by the project current mode
+- **Rule**: Given orders, claims and tickets, when each is created, then it stores the mode at creation; for an active project the server filters the sales list and claim reads by the project's current status, returning only sandbox rows when it is sandbox and only live rows when it is live, while an archived project's reads include all stored modes, and the console further shows only orders whose stored mode matches its view; and a sandbox preview checkout can be recorded before any sandbox sale exists.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-129
+- **Status**: current
+
+### AC-130: Backfills project stages, live config paths, offer stages and order modes
+- **Rule**: Given existing rows before migration `0044_project_stage_and_modes`, when it runs, then each project `state` live becomes stage `published` and archived stays `archived`; `environment` is unchanged; a set `checkout_url` becomes Provider checkout in the live config as a legacy single `payment_path` (read as a one-item `payment_paths` list) and a null one leaves no payment path chosen with Direct sale never auto-picked; each offer gets stage `published` when its `published_at` is set and `draft` otherwise; existing orders, claims and tickets get mode `live`; and stored order source `off_platform` becomes `direct_sale`.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-130
+- **Status**: current
+
+### AC-131: Demotes a live project to sandbox, audits it and frees its live services
+- **Rule**: Given a live project with services and offers and a creator account, when the creator calls `POST /v1/projects/:id/demote`, then the project status becomes `sandbox`, both mode configs stay untouched, its offers stop selling through the derived on-sale check (`project_sandbox` in public item and item read views, checkout refused with `project_sandbox`), its services stop counting as live services and available live-service capacity rises, and one `project_demoted` audit row records before and after status. Demotion is refused with `sandbox_limit` when no sandbox project slot is free, writes nothing and leaves the project live, using the same sandbox limit as project creation and sandbox unarchive; demoting an archived project answers `project_archived`; demoting an already sandbox project is an idempotent no-op with no audit row; another creator's or unknown project answers 404 and the creator comes from the authenticated credential. Past live orders keep their stored mode and stay stored and valid for buyers and claims redeem; for an active project the sales list filters by the project's current status and shows only orders whose stored mode matches the current console view, so past live sales do not show in Sales while the project is in sandbox or the console view is Sandbox; an archived project's reads include all stored modes.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-131
+- **Status**: current
+
+### AC-132: Explains every reason the Project mode Go live switch is blocked
+- **Rule**: Given the Setup / Project mode page, then one status badge shows the project's status (Sandbox, Live or Archived), with no separate mode chip or `Project mode` label, separate from the console view; a sandbox project shows a `Go live` switch that promotes directly without a warning dialog and is disabled with the reason beside it and a plan link when the plan is not active or no live service is available; a live project shows a `Switch to sandbox` switch that opens a confirmation dialog with the prominent warning alarm "Warning: live sales stop now" stating that live sales stop now, that the change applies to the project status only and not the console view, and that other projects keep their own statuses, and listing every offer selling now with its name, price, slug or buy link and a count, stating that those offers stop selling immediately, the project's live service slots are freed, and past live sales will not show in Sales while the project is in sandbox. The final `Switch to sandbox` button stays disabled until the acknowledgement checkbox is checked, no demote request is sent before then, and the final button stays disabled while offers load or fail to load; confirming sends the demote request, closes the dialog on success, updates the page to the sandbox status and `Go live`, and leaves the console view unchanged; a `sandbox_limit` refusal keeps the dialog open, shows the reason and a plan fix link, and leaves the project live; an empty selling list shows a clear empty state; an archived project shows no status switch.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-132
+- **Status**: current
+
+### AC-133: Defaults to live when the account has a live project and sandbox otherwise
+- **Rule**: Given an account with sandbox projects and live projects and orders of both modes, when the creator uses the console view switch, then the env picker sits directly beside the brand in the console header on every console page with a button showing the current view and a matching swatch, and its menu lists both Sandbox and Live rows with descriptions and marks the current row, the default view is Live when the account has any live project and Sandbox otherwise, and choosing the other row switches the view. Switching view sends no write request and changes no project, config, offer, order or live slot; each project keeps its own status. The Projects list and project sheet show only active projects whose status matches the current view, with archived projects kept folded and dimmed, and explain the scope. Sales shows only orders whose stored mode matches the current view, independently of the project, including hiding past live orders in Sandbox view and stale sandbox orders in Live view. Account-level pages (Account index and its Plan, Notifications and Identity topic pages, Settings, Plans, Connections) stay available and are not filtered by view mode.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-133
+- **Status**: current
+
+### AC-134: Picks the selected project in view, then the first active project, then an archived one
+- **Rule**: Given a selected project and the console view switch, then the selected project is always an active project whose status matches the current view: switching view selects a project in the new view when the previous selection is not there (an active project first, then an archived one), and shows an empty state with a one-click return when the new view has no projects; project-scoped tabs (Sales, Offers, Plans, offer setup and Setup pages) never show a project of the other mode while the console view is the current mode. Project-scoped pages require a project in the current view; account-level pages do not. Switching away from an item-id offer route leaves that route for the new view's project; an item-id offer link to a project in the other mode switches the view to that project's mode and selects it. The view choice persists in local storage.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-134
+- **Status**: current
+
+### AC-135: Collapses project environment and stage into one status
+- **Rule**: Given existing project rows before migration `0048_project_status`, when it runs, then each project gets one `status`: an archived stage becomes `archived`, a live environment with a published stage becomes `live`, and every other combination becomes `sandbox`; `made_live_at` is preserved, including on archived rows; the `environment` and `stage` columns are dropped; the new column defaults to `sandbox`; the live-order index is rebuilt on `(creator_id, made_live_at, id) WHERE status = 'live'`; and a new project starts in `sandbox`.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-135
+- **Status**: current
+
+### AC-136: Renames a plan across its versions, trims the name and writes an audit row
+- **Rule**: Given a plan with versions, when the creator renames it through `PATCH /v1/plans/:name`, then the trimmed new name applies to every version and the current pointer, offers keep the same version ids and rollback keeps working, one `plan_renamed` audit row is written, and an empty, over-200-character or colliding name is refused with a named reason and no write; when the creator deletes a plan through `DELETE /v1/plans/:name`, then an unreferenced plan's versions and current pointer are removed with one `plan_deleted` audit row, a plan named by an offer is refused `409` listing the offer slugs, a plan referenced by orders, entitlements or other stored rows is refused `409` in plain words, nothing is deleted, and an archived project refuses both writes with `project_archived`.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — ac-136
+- **Status**: current
+
+### AC-137: Tests the stored endpoint with its secret, mode context and checkout URLs
+- **Rule**: Given a stored creator endpoint, when the creator runs the endpoint test, then the platform writes nothing and returns `200 {checks}` with one plain check per platform call: availability is sent as `POST <endpoint>/v1/availability` with `product_ref: "probe"`, the stored service secret as `Authorization: Bearer` and the active mode context within the 5-second deadline, and each checkout URL where Provider checkout is enabled gets a GET built by the same helper as the buyer handoff with the same query parameter names and shape (`order_id`, `creator_id`, `checkout_key`, `amount_minor`, `currency`, `custom_data[order_id]`, `custom_data[checkout_nonce]`, `custom_data[creator_id]`, `mode`, `offer_id`, `offer_slug`, `offer_name`, `plan_version_id`, `quota`, `quota_unit`, `validity_seconds`, `params` as the JSON of that mode's stored params, and `platform_base_url` when set) and fixed fake probe values, the real creator id and that mode's stored params, within the deadline. Availability passes only for a 2xx JSON body `{available: true}`; `{available: false, reason}` reports unavailable with the seller's reason; no answer reports not answering with a known cause; 401 or 403 reports service secret rejected; other non-2xx reports wrong status with the code; a 2xx invalid body reports invalid response. Checkout passes for 200-399 because the page accepted the handoff and opened checkout for a test order; a 4xx about missing order details or missing, invalid or unknown parameters fails with a diagnosis that the page did not receive or does not read the handoff parameters and to check how it reads query parameters; a 4xx clearly rejecting only the fake test order passes with a message that the page read the handoff and rejected only the fake test order; 401/403 fails as a login wall; a 404 not about the test order fails as no checkout page; 5xx fails as a server error; no answer reports not answering. Every failed check carries a plain diagnosis saying what the answer means and what to do. A readable service message is read from at most 16 KiB, cleaned of HTML, query values, Authorization headers and secret-looking values, and returned as optional `serviceMessage`. The console Setup → Your service Test area shows each check as passed or failed with its diagnosis and service words, labels every passed checkout check `Passed`, and never shows a hard-coded `Answered · 200`. A missing or foreign endpoint answers `404`.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
+- **Verify**: unit, UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/ux.md#interaction-rules @ sha256:68a9783cccb75e13b7ea97bf3c78e58be135c473d332e05313bb30333dacbd86; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — ac-137
+- **Status**: current
+
+### AC-138: Updates the slug and accepts an omitted display name
+- **Rule**: Given an offer editor, when the creator edits the offer, then Name edits the item slug (lowercase letters, digits and hyphens, unique per project), Display name is optional and a blank or omitted value shows the slug to buyers and in console reads, the Plan picker shows one option per plan using the offer's own version for its current plan and the plan's current version for others, and every quiet-help `?` mark sits on the same line as its field label with a 44 px tap area inside the label row.
+- **Pass**: The scenario in Rule occurs and every stated outcome holds.
+- **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
+- **Verify**: unit, UI | oracle: assertion | double allowed: n/a
+- **Points to**: design/design-system.md#components @ sha256:51ff979dcc60e4bff0406375f9bdb869d61f3cd2dc3821eec6be3b74d934d225; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — ac-138
+- **Status**: current
+
+### NFR-1: No secret in logs
+- **Rule**: No secret in logs. Access secrets and API tokens stored hashed or encrypted. A use link's access secret is carried in the `hb_use` query parameter so the creator's server can receive it; the platform never logs it or puts it in an outbound server URL, and the creator service must not log, echo, or redirect it. 10× worse = unshippable.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **From**: V1 spec v1.55 — NFR Security
+- **Status**: current
+
+### NFR-2: One claim creates at most one entitlement
+- **Rule**: One claim creates at most one entitlement, under concurrency. 10× worse = support fixes oversell by hand.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d
+- **From**: V1 spec v1.55 — NFR Consistency
+- **Status**: current
+
+### NFR-3: Creator and project isolation
+- **Rule**: Every creator-scoped read and write carries the trusted creator id and the selected project id; a cross-project reference is refused. 10× worse = one service's orders or buyers reach another service's page.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — NFR Isolation
+- **Status**: current
+
+### NFR-4: Hold and settle p99 under 300 ms
+- **Rule**: `hold` and `settle` p99 under 300 ms. An endpoint save answers within 6 s: one reachability read at the creator client's 5 s deadline, never a retry loop.
+- **Pass**: The measured value is within the stated limit.
+- **Reject**: A measured value outside the stated limit fails.
+- **Verify**: E2E | oracle: metric | double allowed: n/a
+- **Points to**: system-design#scale-assumptions @ sha256:23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60
+- **From**: V1 spec v1.55 — NFR Latency
+- **Status**: current
+
+### NFR-5: Availability 99.9% per month
+- **Rule**: 99.9% per month.
+- **Pass**: The measured value is within the stated limit.
+- **Reject**: A measured value outside the stated limit fails.
+- **Verify**: E2E | oracle: metric | double allowed: n/a
+- **Points to**: system-design#scale-assumptions @ sha256:23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60
+- **From**: V1 spec v1.55 — NFR Availability
+- **Status**: current
+
+### NFR-6: Webhook handling
+- **Rule**: The platform accepts no creator-sale payment webhook; each creator-sale payment webhook goes to the creator, whose service verifies it and converts it into a paid notice. Inbound paid notices tolerate duplicate delivery. The platform accepts its own Waffo service-plan webhook after signature verification; duplicate and stale deliveries are idempotent, and an invalid signature changes nothing. No outbound webhook to a creator-chosen endpoint exists in V1 (N8). The operator alert webhook is retried from stored alert rows with capped backoff; it is not a general event stream.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — NFR Webhooks
+- **Status**: current
+
+### NFR-7: Secret storage and handling
+- **Rule**: For creator sales the platform saves no payment-service credential: no notification secret, no API key, no read key. For its own service plan the platform Waffo account's merchant id, merchant private key, webhook public key, store slug and four product ids stay in the platform secret store and never appear in logs, API responses, the dashboard or error messages; the platform stores only the main Waffo order id, separate Studio block order rows, webhook dedupe rows, status, tier, Studio extra blocks, period and grace data. Other secrets are encrypted with a per-creator data key wrapped by KMS; the ciphertext, wrapped key, key version and tenant-bound AAD are stored; rotation is supported; no plaintext secret appears in logs, API responses, the dashboard or error messages. 10× worse = a stored credential the creator did not give.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — NFR Secrets
+- **Status**: current
+
+### NFR-8: Service-plan capacity limits
+- **Rule**: A creator's live services never exceed the account's allowed live-service count, and its sandbox projects never exceed the tier and block sandbox limit, under concurrent service creation, project creation, Go live, Switch to sandbox and unarchive. 10× worse = one paid capacity runs extra live services or free sandbox use is unbounded.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#components--ownership @ sha256:b33004da98e327ae402aa52232a308e7122345c743931cac9d50f88cfbd385c3; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d
+- **From**: V1 spec v1.55 — NFR Service-plan capacity
+- **Status**: current
+
+### NFR-9: Service-plan payment proof
+- **Rule**: A verified signed Waffo webhook is the only proof that grants, changes, renews or restores capacity; activation, plan changes and renewal are idempotent. 10× worse = an unpaid service goes live or a paying creator loses capacity.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — NFR Service-plan payment
+- **Status**: current
+
+### NFR-10: Service-plan outage behavior
+- **Rule**: A Waffo outage leaves existing live services serving and existing buyers with access; new checkouts, plan changes and Go live wait, and a failed renewal has a 7-day grace period before restriction. A creator can still switch a project to sandbox during an outage. 10× worse = a billing outage cuts live services at once.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — NFR Service-plan outage
+- **Status**: current
+
+### NFR-11: Service-plan restriction and recovery
+- **Rule**: After 7 days unpaid, new sales stop on restricted services, but existing buyers keep access and no data is deleted; verified payment restores the account without an operator override. 10× worse = buyers lose paid access or data because a creator's card failed.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — NFR Service-plan restriction and recovery
+- **Status**: current
+
+### NFR-12: Coupon maximum uses
+- **Rule**: A maximum-use coupon never exceeds its limit under concurrent checkout. One coupon applies per order. 10× worse = sellers honour discounts they did not intend.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d
+- **From**: V1 spec v1.55 — NFR Coupons
+- **Status**: current
+
+### NFR-13: Ticket single spend and secret
+- **Rule**: A ticket is spent at most once under concurrency; direct redeem and code generation race to exactly one winner. A ticket link is an unguessable bearer secret, single-use, stored hashed or derived from a persisted nonce, `no-store`, never logged, and dead after one spend. The mint response is the only place the link appears; no read returns it. 10× worse = a second buyer gets in or one sale is counted twice.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d
+- **From**: V1 spec v1.55 — NFR Tickets
+- **Status**: current
+
+### NFR-14: Direct sale ticket creator calls
+- **Rule**: Ticket mint, redeem, claim-code and integration-link calls make no creator call and create no reservation; the offer page `POST /v1/availability` check is the only creator check on the ticket path, and mint and redeem succeed for a valid active item and ticket regardless of creator reachability. 10× worse = a Direct sale ticket fails because the creator's service is unreachable.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — NFR Direct sale tickets
+- **Status**: current
+
+### NFR-15: Payment proof gate and latency
+- **Rule**: A creator-authenticated paid notice with the order's key is checked before business state changes; no payment-service call marks a creator-sale payment paid in V1; a notice at or after `payment_due_at` is refused with `the payment window has closed`. p95 from receipt to stored event is under 2 s at a 100 events/s burst. 10× worse = paid buyers wait without a claim.
+- **Pass**: The measured value is within the stated limit.
+- **Reject**: A measured value outside the stated limit fails.
+- **Verify**: integration, E2E | oracle: metric | double allowed: no
+- **Points to**: system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; system-design#scale-assumptions @ sha256:23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60
+- **From**: V1 spec v1.55 — NFR Payment proof
+- **Status**: current
+
+### NFR-16: Paid notice path and outage
+- **Rule**: The creator's service is on the path between payment and claim. When it is down, orders wait, the dashboard lists them and offers resend, and no claim is issued. 10× worse = a paid buyer waits without a path to their claim.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — NFR Paid notice
+- **Status**: current
+
+### NFR-17: Audit log
+- **Rule**: Every state change has an immutable log row. 10× worse = disputes become unwinnable.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **From**: V1 spec v1.55 — NFR Audit
+- **Status**: current
+
+### NFR-18: Retention
+- **Rule**: Orders, claims and entitlements kept 7 years. Secrets purged on revocation.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — NFR Retention
+- **Status**: current
+
+### NFR-19: Cost per 1k claim codes
+- **Rule**: Platform cost per 1k claim codes under $1.
+- **Pass**: The measured value is within the stated limit.
+- **Reject**: A measured value outside the stated limit fails.
+- **Verify**: E2E | oracle: metric | double allowed: n/a
+- **Points to**: system-design#scale-assumptions @ sha256:23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60; architecture#load-bearing-structure @ sha256:e0d2c4f13bd4f7db427aab7187e6174339e15ecc5284aaa59a6583d2cd04def4
+- **From**: V1 spec v1.55 — NFR Cost
+- **Status**: current
+
+### NFR-20: TLS terminates at the edge
+- **Rule**: TLS terminates at the edge, never at the origin. Public traffic reaches the Creator API and the Usage API only through a TLS-terminating proxy over a tunnel; the origin listens on a private address. The API learns the client protocol and address only from a proxy it was told to trust, so an untrusted client cannot choose the purchase cookie's `Secure` flag or the client address behind a rate limit.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **From**: V1 spec v1.55 — NFR `nfr-edge-tls`
+- **Status**: current
+
+### NFR-21: Production states its proxy contract
+- **Rule**: Production states its proxy contract. `NODE_ENV=production` with `TRUST_PROXY` unset refuses to start and names the variable; `TRUST_PROXY=none` is the explicit no-proxy answer; `TRUST_PROXY=true` is refused in every environment because it would let a client set `request.ip` (claim redemption, purchase recovery, the per-address rate limit) and `request.protocol`.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **From**: V1 spec v1.55 — NFR `nfr-proxy-contract`
+- **Status**: current
+
+### NFR-22: Untrusted forwarded header is visible, not obeyed
+- **Rule**: An untrusted forwarded header is visible, not obeyed. With no trusted proxy, a request that carries `X-Forwarded-For` logs once per process, increments `hummingbird_forwarded_for_ignored_total`, and changes no decision: the socket address is the client address.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — NFR `nfr-forwarded-header`
+- **Status**: current
+
+### NFR-23: One run is one traceable story
+- **Rule**: One run is one traceable story. Every step of the money path logs exactly one structured line when it happens, and every one of those lines carries the same run id: `checkout.started`, `checkout.handed_off`, `claim.issued`, `claim.redeemed`, `entitlement.created`, `usage.authorized`, `usage.settled`, `usage.released` (legacy reservation steps remain catalogued). A step that refuses because of the caller's own state — a second redemption of the same claim, a claim that does not exist, a rate limit — logs that step with outcome `refused` and one `cause`, and does not log `run.failed`: a healthy run contains no `run.failed` line, and that line is reserved for a step that makes the run impossible, such as a dependency refusal or an unexpected error. It carries a cause and nothing else. The run id crosses services: the Creator API sends it to the creator service on its outbound request, so the creator's own log line for that request carries it too, and the audit row a step writes records it. A log line carries the ids that locate the thing (order, item, connection, claim, entitlement) and never a secret, a claim code, an access secret, an API token, a service secret or a buyer email; the answer to "what happened to this purchase" is one filter on the run id, not an archaeology of free text.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit, integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — NFR `nfr-run-log`
+- **Status**: current
+
+### NFR-24: Stateful responses are not cacheable
+- **Rule**: Stateful responses are not cacheable. Every `/v1` and `/auth` response carries `Cache-Control: no-store`: purchase status and claim redemption, purchase recovery, the auth routes, the cookie-bearing purchase responses, and creator-scoped reads. The dashboard's and buyer host's content-hashed assets are immutable and cached, are served by the static dashboard host and the buyer server, and never pass through the API.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **From**: V1 spec v1.55 — NFR `nfr-cache-policy`
+- **Status**: current
+
+### NFR-25: Readiness proves the database before traffic moves
+- **Rule**: Readiness proves the database before traffic moves. `/readyz` queries PostgreSQL on every call and answers 503 when the query fails; traffic moves only after both APIs answer 200. `/healthz` proves only that the process answers, never that it can serve.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **From**: V1 spec v1.55 — NFR `nfr-readyz`
+- **Status**: current
+
+### NFR-26: /metrics is never public
+- **Rule**: `/metrics` is never public. The edge returns 404 for it, and the API refuses any metrics scrape that carries a forwarded client address, so a misrouted edge rule still does not expose it. Scrapes come from the private network.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **From**: V1 spec v1.55 — NFR `nfr-metrics-private`
+- **Status**: current
+
+### NFR-27: One contract, one adapter per platform
+- **Rule**: One contract, one adapter per platform. Within a target, local and cloud run the same descriptor and the same command, and the environment file is the only difference; across targets, the images, role commands, health probes and the environment inventory are identical. Nothing environment-specific lives in a script, and a path that exists only to make a laptop work is not a deploy path. A platform-specific shape is an adapter, never a branch inside a role. 10× worse = a bug that reproduces on one target and not another, or a role that behaves differently after a move.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: unit | oracle: assertion | double allowed: n/a
+- **Points to**: architecture#load-bearing-structure @ sha256:e0d2c4f13bd4f7db427aab7187e6174339e15ecc5284aaa59a6583d2cd04def4; architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc
+- **From**: V1 spec v1.55 — NFR `nfr-deploy-parity`
+- **Status**: current
+
+### NFR-28: A log line outlives the process that wrote it
+- **Rule**: A log line outlives the process that wrote it. Operational logs rotate on disk and are kept for 14 days; money-path run events are kept 400 days in `run_event`, alongside the 7-year financial records in `audit_log` and the orders they describe; a scheduled job deletes only what is past its stated period, and a purge never touches a row a financial record references. 10× worse = an incident that cannot be reconstructed after a restart.
+- **Pass**: The stated behavior and limits hold in the tested scope.
+- **Reject**: A stated requirement, limit, refusal, or retention rule fails.
+- **Verify**: integration | oracle: assertion | double allowed: no
+- **Points to**: architecture#cross-cutting-concerns @ sha256:1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **From**: V1 spec v1.55 — NFR `nfr-log-retention`
+- **Status**: current
 
 ## KPIs & failure signal
 
@@ -1286,83 +1660,6 @@ A creator who sells outside any checkout may ask for the code directly. The auth
 - **Failure signal:** one project's row appears in another project's view, or an item names another project's endpoint. It means the project boundary is a label, not a constraint.
 - **Failure signal:** a ticket spent twice, a direct redeem and a code both succeeding for one ticket, or a direct sale with no creator attestor. It means the single-spend rule is not atomic.
 - **Failure signal:** a live service serves beyond the allowed live-service count, a sandbox project sells to a buyer, a subscription or paid flag binds to a project, an unsigned Waffo webhook changes a plan, or checkout falls back to the platform purchase page when no payment path is enabled. It means the capacity boundary, payment proof or on-sale check is not enforced.
-
-## Non-functional requirements
-
-- **Security:** no secret in logs. Access secrets and API tokens stored hashed or encrypted. A use link's access secret is carried in the `hb_use` query parameter so the creator's server can receive it; the platform never logs it or puts it in an outbound server URL, and the creator service must not log, echo, or redirect it. 10× worse = unshippable.
-- **Consistency:** one claim creates at most one entitlement, under concurrency. 10× worse = support fixes oversell by hand.
-- **Isolation:** every creator-scoped read and write carries the trusted creator id and the selected project id; a cross-project reference is refused. 10× worse = one service's orders or buyers reach another service's page.
-- **Latency:** `hold` and `settle` p99 under 300 ms. An endpoint save answers within 6 s: one reachability read at the creator client's 5 s deadline, never a retry loop.
-- **Availability:** 99.9% per month.
-- **Webhooks:** the platform accepts no creator-sale payment webhook; each creator-sale payment webhook goes to the creator, whose service verifies it and converts it into a paid notice. Inbound paid notices tolerate duplicate delivery. The platform accepts its own Waffo service-plan webhook after signature verification; duplicate and stale deliveries are idempotent, and an invalid signature changes nothing. No outbound webhook to a creator-chosen endpoint exists in V1 (N8). The operator alert webhook is retried from stored alert rows with capped backoff; it is not a general event stream.
-- **Secrets:** for creator sales the platform saves no payment-service credential: no notification secret, no API key, no read key. For its own service plan the platform Waffo account's merchant id, merchant private key, webhook public key, store slug and four product ids stay in the platform secret store and never appear in logs, API responses, the dashboard or error messages; the platform stores only the main Waffo order id, separate Studio block order rows, webhook dedupe rows, status, tier, Studio extra blocks, period and grace data. Other secrets are encrypted with a per-creator data key wrapped by KMS; the ciphertext, wrapped key, key version and tenant-bound AAD are stored; rotation is supported; no plaintext secret appears in logs, API responses, the dashboard or error messages. 10× worse = a stored credential the creator did not give.
-- **Service-plan capacity:** a creator's live services never exceed the account's allowed live-service count, and its sandbox projects never exceed the tier and block sandbox limit, under concurrent service creation, project creation, Go live, Switch to sandbox and unarchive. 10× worse = one paid capacity runs extra live services or free sandbox use is unbounded.
-- **Service-plan payment:** a verified signed Waffo webhook is the only proof that grants, changes, renews or restores capacity; activation, plan changes and renewal are idempotent. 10× worse = an unpaid service goes live or a paying creator loses capacity.
-- **Service-plan outage:** a Waffo outage leaves existing live services serving and existing buyers with access; new checkouts, plan changes and Go live wait, and a failed renewal has a 7-day grace period before restriction. A creator can still switch a project to sandbox during an outage. 10× worse = a billing outage cuts live services at once.
-- **Service-plan restriction and recovery:** after 7 days unpaid, new sales stop on restricted services, but existing buyers keep access and no data is deleted; verified payment restores the account without an operator override. 10× worse = buyers lose paid access or data because a creator's card failed.
-- **Coupons:** a maximum-use coupon never exceeds its limit under concurrent checkout. One coupon applies per order. 10× worse = sellers honour discounts they did not intend.
-- **Tickets:** a ticket is spent at most once under concurrency; direct redeem and code generation race to exactly one winner. A ticket link is an unguessable bearer secret, single-use, stored hashed or derived from a persisted nonce, `no-store`, never logged, and dead after one spend. The mint response is the only place the link appears; no read returns it. 10× worse = a second buyer gets in or one sale is counted twice.
-- **Direct sale tickets:** ticket mint, redeem, claim-code and integration-link calls make no creator call and create no reservation; the offer page `POST /v1/availability` check is the only creator check on the ticket path, and mint and redeem succeed for a valid active item and ticket regardless of creator reachability. 10× worse = a Direct sale ticket fails because the creator's service is unreachable.
-- **Payment proof:** a creator-authenticated paid notice with the order's key is checked before business state changes; no payment-service call marks a creator-sale payment paid in V1; a notice at or after `payment_due_at` is refused with `the payment window has closed`. p95 from receipt to stored event is under 2 s at a 100 events/s burst. 10× worse = paid buyers wait without a claim.
-- **Paid notice:** the creator's service is on the path between payment and claim. When it is down, orders wait, the dashboard lists them and offers resend, and no claim is issued. 10× worse = a paid buyer waits without a path to their claim.
-- **Audit:** every state change has an immutable log row. 10× worse = disputes become unwinnable.
-- **Retention:** orders, claims and entitlements kept 7 years. Secrets purged on revocation.
-- **Cost:** platform cost per 1k claim codes under $1.
-- **All targets are provisional.** No volume figure was given. Revisit after 30 days of real traffic.
-
-### Deployment
-
-- `nfr-edge-tls` **TLS terminates at the edge, never at the origin.** Public traffic reaches the Creator API and the Usage API only through a TLS-terminating proxy over a tunnel; the origin listens on a private address. The API learns the client protocol and address only from a proxy it was told to trust, so an untrusted client cannot choose the purchase cookie's `Secure` flag or the client address behind a rate limit.
-
-  ```check
-  nfr-edge-tls-test: test deployment contract > keeps the purchase cookie Secure only when a trusted proxy reports HTTPS passes
-  ```
-
-- `nfr-proxy-contract` **Production states its proxy contract.** `NODE_ENV=production` with `TRUST_PROXY` unset refuses to start and names the variable; `TRUST_PROXY=none` is the explicit no-proxy answer; `TRUST_PROXY=true` is refused in every environment because it would let a client set `request.ip` (claim redemption, purchase recovery, the per-address rate limit) and `request.protocol`.
-
-  ```check
-  nfr-proxy-contract-test: test deployment contract > refuses to start in production without TRUST_PROXY passes
-  nfr-proxy-contract-none-test: test deployment contract > accepts TRUST_PROXY=none as the explicit no-proxy contract passes
-  nfr-proxy-contract-true-test: test deployment contract > refuses TRUST_PROXY=true in every environment passes
-  ```
-
-- `nfr-forwarded-header` **An untrusted forwarded header is visible, not obeyed.** With no trusted proxy, a request that carries `X-Forwarded-For` logs once per process, increments `hummingbird_forwarded_for_ignored_total`, and changes no decision: the socket address is the client address.
-- `nfr-run-log` **One run is one traceable story.** Every step of the money path logs exactly one structured line when it happens, and every one of those lines carries the same run id: `checkout.started`, `checkout.handed_off`, `claim.issued`, `claim.redeemed`, `entitlement.created`, `usage.authorized`, `usage.settled`, `usage.released` (legacy reservation steps remain catalogued). A step that refuses because of the caller's own state — a second redemption of the same claim, a claim that does not exist, a rate limit — logs that step with outcome `refused` and one `cause`, and does not log `run.failed`: a healthy run contains no `run.failed` line, and that line is reserved for a step that makes the run impossible, such as a dependency refusal or an unexpected error. It carries a cause and nothing else. The run id crosses services: the Creator API sends it to the creator service on its outbound request, so the creator's own log line for that request carries it too, and the audit row a step writes records it. A log line carries the ids that locate the thing (order, item, connection, claim, entitlement) and never a secret, a claim code, an access secret, an API token, a service secret or a buyer email; the answer to "what happened to this purchase" is one filter on the run id, not an archaeology of free text.
-
-  ```check
-  nfr-forwarded-header-test: test deployment contract > counts and warns once when X-Forwarded-For arrives without a trusted proxy passes
-  nfr-forwarded-header-ignored-test: test deployment contract > uses the socket address when no proxy is trusted, not the forwarded one passes
-  ```
-
-- `nfr-cache-policy` **Stateful responses are not cacheable.** Every `/v1` and `/auth` response carries `Cache-Control: no-store`: purchase status and claim redemption, purchase recovery, the auth routes, the cookie-bearing purchase responses, and creator-scoped reads. The dashboard's and buyer host's content-hashed assets are immutable and cached, are served by the static dashboard host and the buyer server, and never pass through the API.
-
-  ```check
-  nfr-cache-policy-test: test deployment contract > marks the purchase, recovery, auth and creator responses no-store passes
-  ```
-
-- `nfr-readyz` **Readiness proves the database before traffic moves.** `/readyz` queries PostgreSQL on every call and answers 503 when the query fails; traffic moves only after both APIs answer 200. `/healthz` proves only that the process answers, never that it can serve.
-
-  ```check
-  nfr-readyz-test: test creator API operational routes > fails readiness when the database is unreachable passes
-  ```
-
-- `nfr-metrics-private` **`/metrics` is never public.** The edge returns 404 for it, and the API refuses any metrics scrape that carries a forwarded client address, so a misrouted edge rule still does not expose it. Scrapes come from the private network.
-
-  ```check
-  nfr-metrics-private-test: test deployment contract > refuses a metrics scrape that arrived through the edge passes
-  ```
-
-- `nfr-deploy-parity` **One contract, one adapter per platform.** Within a target, local and cloud run the same descriptor and the same command, and the environment file is the only difference; across targets, the images, role commands, health probes and the environment inventory are identical. Nothing environment-specific lives in a script, and a path that exists only to make a laptop work is not a deploy path. A platform-specific shape is an adapter, never a branch inside a role. 10× worse = a bug that reproduces on one target and not another, or a role that behaves differently after a move.
-
-  ```check
-  nfr-deploy-parity-test: test stack contract > differing only in the env file starts the same stack passes
-  ```
-
-- `nfr-log-retention` **A log line outlives the process that wrote it.** Operational logs rotate on disk and are kept for 14 days; money-path run events are kept 400 days in `run_event`, alongside the 7-year financial records in `audit_log` and the orders they describe; a scheduled job deletes only what is past its stated period, and a purge never touches a row a financial record references. 10× worse = an incident that cannot be reconstructed after a restart.
-
-  ```check
-  nfr-log-retention-test: test db run events integration > purges only rows past the retention period passes
-  ```
 
 ## Assumptions & dependencies
 
@@ -1483,96 +1780,328 @@ A creator who sells outside any checkout may ask for the code directly. The auth
 - PIPL: applies if mainland buyers are served. Parked as a legal item (see §7).
 - No other compliance regime is claimed. No SOC 2, no PCI beyond SAQ A.
 
-## Verification plan
+## Recheck and resolution records
 
-**Running the map:** `bun run check` runs every unit, route and component test, including the browser smoke tests in `apps/dashboard/src/dashboard.visual.test.ts` and `apps/buyer/src/buyer.visual.test.ts`. Those tests need a Chromium: a system Chrome, a Playwright-downloaded Chromium, or the executable named in `DASHBOARD_TEST_CHROMIUM` or `BUYER_TEST_CHROMIUM`; they fail rather than skip when none is found. The `*.integration.test.ts` files in `packages/db/src/` need `DATABASE_URL` and run with `bun run --filter @hummingbird/db test:integration`.
+Pointer hashes changed after merging origin/master fba30b3; target sections under docs/system-design.md and docs/architecture.md changed in that merge. Rechecked against the merged text; claim meanings are unchanged.
 
-### Acceptance-criteria test map
-
-Each row names the test that verifies the criterion. `file › test` pairs are ordered as listed.
-
-| Criterion | Verification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ac-1`    | `packages/db/src/commerce.integration.test.ts` › `issues one claim when the same paid notice arrives three times`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `ac-2`    | `packages/db/src/commerce.integration.test.ts` › `refuses a second redemption and keeps one entitlement`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `ac-3`    | `packages/db/src/commerce.integration.test.ts` › `creates exactly one entitlement under concurrent redemption` (50 parallel redemptions of one code)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `ac-4`    | `packages/db/src/ledger.integration.test.ts` › `does not overspend under 100 concurrent two-unit authorizations` (100 parallel holds)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `ac-5`    | `packages/db/src/ledger.integration.test.ts` › `settles partial usage and replays the result` (asserts entries hold 10, settle 6, release 4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `ac-6`    | `packages/db/src/ledger.integration.test.ts` › `releases a hold and returns the full amount once`; `packages/db/src/ledger.integration.test.ts` › `sweeps expired holds without a later entitlement request`; `packages/db/src/ledger.integration.test.ts` › `expires a hold on a late release attempt and keeps the expiry`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `ac-7`    | `packages/db/src/ledger.integration.test.ts` › `replays settle five times without deducting twice`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `ac-8`    | `packages/db/src/ledger.integration.test.ts` › `denies authorization for expired and revoked entitlements`; `packages/db/src/ledger.integration.test.ts` › `denies an authorize whose access secret does not match`; `packages/db/src/ledger.integration.test.ts` › `releases a hold authorized before revocation and returns its units`; `packages/db/src/ledger.integration.test.ts` › `revokes an entitlement, purges the secret and leaves open holds settlable`; `apps/usage-api/src/server.test.ts` › `rejects a hold without the access secret`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `ac-9`    | `packages/application/src/index.test.ts` › `passes the operation check and holds the requested units`; `packages/db/src/ledger.integration.test.ts` › `holds the requested units rather than the plan cost`; `packages/db/src/operations.integration.test.ts` › `returns the operation cost of the purchased plan version`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `ac-10`   | `packages/db/src/ledger.integration.test.ts` › `allows exactly the budget boundary and denies the next unit`; `packages/db/src/ledger.integration.test.ts` › `allows an exact one-unit request and denies a two-unit request`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `ac-11`   | `packages/application/src/commerce.test.ts` › `records actor, time, before and after for each state change`; `packages/db/src/ledger.integration.test.ts` › `records audit actor and state values and rejects mutation`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `ac-12`   | `packages/db/src/offers.integration.test.ts` › `updates product_ref after the first order`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `ac-13`   | `packages/application/src/commerce.test.ts` › `serves saved display metadata and checks creator availability on each offer load`; `apps/creator-api/src/publish.integration.test.ts` › `publishes stored display metadata without calling the creator`; `apps/creator-api/src/publish.integration.test.ts` › `asks the creator for availability on each public page load`; `packages/db/src/commerce.integration.test.ts` › `serves the saved display metadata without a creator fetch` |
-| `ac-14`   | `packages/application/src/commerce.test.ts` › `shows the reason the creator returned when availability is false`; `packages/application/src/commerce.test.ts` › `uses the not-answering reason when availability has no reason`; `packages/application/src/commerce.test.ts` › `treats an availability transport failure as unknown and still allows checkout`; `packages/application/src/commerce.test.ts` › `starts checkout even when availability reports the service unavailable`; `apps/creator-api/src/publish.integration.test.ts` › `marks the offer unknown and warns once when availability returns 500` and › `marks the offer unknown and warns once when availability times out` |
-| `ac-15`   | `packages/providers/src/creator-contract-check.test.ts` › `passes an endpoint that answers availability and its probe`; `packages/providers/src/creator-contract-check.test.ts` › `fails an endpoint that breaks the availability contract`; `packages/db/src/commerce.integration.test.ts` › `serializes duplicate checkout creation and returns the saved idempotent record` |
-| `ac-16`   | `packages/db/src/commerce.integration.test.ts` › `records one paid notice and issues one claim atomically` (ten duplicate payment recordings); `packages/db/src/commerce.integration.test.ts` › `answers duplicate for a repeated paid notice and keeps the first claim`; `packages/application/src/commerce.test.ts` › `answers duplicate when the paid notice was already recorded and sends no email` |
-| `ac-17`   | `packages/db/src/commerce.integration.test.ts` › `refuses a paid notice at or after payment_due_at without changing the order`; `packages/db/src/commerce.integration.test.ts` › `closes due unpaid platform orders and records one audit row`; `packages/application/src/commerce.test.ts` › `maps a late refusal to conflict`; `packages/application/src/commerce.test.ts` › `expires due unpaid orders through the store in bounded batches` |
-| `ac-18`   | `packages/db/src/commerce.integration.test.ts` › `keeps the order snapshot after the source plan and metadata change`; `packages/application/src/reads.test.ts` › `maps the stored order snapshot to the view`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `ac-19`   | `packages/application/src/session.test.ts` › `reports a verified identity without a provisioned tenant`; `packages/application/src/session.test.ts` › `re-checks the mapping on every session read`; `apps/creator-api/src/server.test.ts` › `denies a user without a provisioned creator tenant`; `apps/creator-api/src/server.test.ts` › `sets a session cookie and redirects to the dashboard`; `apps/creator-api/src/server.test.ts` › `returns one order and hides another tenant order`; `packages/db/src/offers.integration.test.ts` › `allows only one of two concurrent provisioning attempts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `ac-20`   | `packages/db/src/commerce.integration.test.ts` › `stores the recovery email encrypted and finds unpaid-free orders by hash`; `packages/db/src/commerce.integration.test.ts` › `consumes a recovery code once and limits wrong attempts`; `packages/db/src/commerce.integration.test.ts` › `expires a recovery code after fifteen minutes`; `packages/db/src/commerce.integration.test.ts` › `rate-limits an address that keeps trying`; `packages/db/src/commerce.integration.test.ts` › `binds a recovery session to the captured orders and issues a fresh handle`; `packages/db/src/commerce.integration.test.ts` › `purges recovery email and expired recovery state at the deadline`; `packages/application/src/commerce.test.ts` › `sends nothing when no order matches the email`; `packages/application/src/commerce.test.ts` › `stays generic when the recovery request is rate limited`; `packages/application/src/commerce.test.ts` › `refuses a handle for an order outside the session`; `packages/application/src/commerce.test.ts` › `refuses an unknown order, an unpaid order, and a redeemed claim` (support handle recovery) |
-| `ac-21`   | `packages/db/src/commerce.integration.test.ts` › `alerts once at fifteen minutes after payment and keeps retrying without a claim`; `apps/creator-api/src/alerts.test.ts` › `posts the alert as JSON to the configured URL`; `packages/db/src/reads.integration.test.ts` › `lists alerts newest first, scoped to the tenant, with delivery state`; `apps/creator-api/src/server.test.ts` › `lists the authenticated creator alerts newest first`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `ac-22`   | `apps/buyer/src/pages/BuyPage.test.tsx` › `is collapsed by default and shows the approved recovery-only text`; `apps/dashboard/src/api.test.ts` › `omits the recovery email from checkout when the buyer leaves it blank`; `packages/application/src/commerce.test.ts` › `does not email a claim when the buyer left no address`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `ac-23`   | `packages/application/src/notifications.test.ts` › `stores the address encrypted and never returns it in full`; `packages/application/src/notifications.test.ts` › `clears the address when the creator sets null`; `packages/db/src/reads.integration.test.ts` › `stores the notification email encrypted and clears it with an audit row`; `apps/creator-api/src/server.test.ts` › `rejects a malformed notification email without storing it`; `packages/application/src/notifications.test.ts` › `reads the stored address masked and returns null when unset`; `apps/creator-api/src/server.test.ts` › `binds and clears the notification email for the authenticated creator`; `apps/creator-api/src/server.test.ts` › `reads the masked notification email for the authenticated creator`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `ac-24`   | `packages/db/src/reads.integration.test.ts` › `lists alerts newest first, scoped to the tenant, with delivery state` (inserts a second creator's alert and asserts it is not returned); `apps/creator-api/src/server.test.ts` › `lists the authenticated creator alerts newest first`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `ac-25`   | `apps/creator-api/src/server.test.ts` › `signs a provisioned GitHub identity in and scopes the session to its tenant` (identifies the creator by the verified email and asserts the GitHub session reads only its linked tenant); `packages/providers/src/github.test.ts` › `exchanges a code and uses the numeric account id as the subject`; `packages/providers/src/github.test.ts` › `never uses the email as the subject`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `ac-26`   | `apps/creator-api/src/server.test.ts` › `signs a second provider in with the same verified email and denies a different email`; `apps/creator-api/src/server.test.ts` › `refuses a sign-in whose provider did not verify an email and logs no email`; `apps/creator-api/src/server.test.ts` › `denies a user without a provisioned creator tenant`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `ac-27`   | `apps/creator-api/src/server.test.ts` › `offers only the providers whose credentials are complete and refuses the rest` (builds the registry from an environment with a complete OIDC group and a half-set GitHub group, signs in through OIDC, asserts the GitHub paths answer 404, then asserts zero complete providers disables sign-in and `/auth/me`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `ac-28`   | `apps/creator-api/src/server.test.ts` › `signs in the same creator through either provider when the verified email matches` (provisions one creator email and signs in through every registered provider)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `ac-29`   | `apps/dashboard/src/dashboard.visual.test.ts` › `every dashboard page renders at 390 and 1280 px without console error or 5xx` (builds the dashboard, stubs the Creator API routes, and loads every page in Chromium at 390 px and 1280 px)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `ac-30`   | `apps/creator-api/src/server.test.ts` › `records the issuer and subject of an unprovisioned sign-in` (asserts the refusal redirect, no session cookie, and one warn line naming issuer, subject and provider id)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `ac-31`   | `apps/creator-api/src/server.test.ts` › `attaches a creator endpoint without SQL` (attaches a creator endpoint through the operator route, asserts the response carries no secret, then reserves through the real creator service)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `ac-32`   | `apps/creator-api/src/server.test.ts` › `refuses an unauthenticated attach, a plaintext endpoint and an unknown creator` (401 without the token, 400 for `http://`, and 404 for a non-UUID creator)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `ac-33`   | `scripts/stg.sh` › `up` passes `HB_ENV_FILE` to `scripts/stack.sh` and `down` stops the stack and clears the stale runtime env file (checked by hand; no unit test in V1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `ac-34`   | `apps/dashboard/src/dashboard.visual.test.ts` › `names the three first-run steps, their owners and their live state` (loads the empty cover at 390 px and 1280 px; asserts the three numbered steps in order, each owner and one state word, the two operator routes in prose, no token or key and no `/v1/operator` request, the ink rule between steps, blue confined to at most four annotations, the AA token pairs, rest/hover/focus-visible/active, no checklist chrome or disabled form, and the plan and item tab links)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `ac-35`   | `apps/dashboard/src/dashboard.visual.test.ts` › `shows the first-run block only while plans, items and orders are empty` (asserts the block with every read empty; one item, one plan or one order retires it; one endpoint read reads `ready` while the rest read `open`; a delayed read reads `reading`; a failed read reads `unknown` with one red line)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `ac-36`   | `apps/dashboard/src/dashboard.visual.test.ts` › `every place and Setup page renders at 390 and 1280 px without console error or 5xx` (draws every Setup page at 390 px and 1280 px)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `ac-38`   | `apps/creator-api/src/server.test.ts` › `lists claims with state and budget, never the code, and hides another tenant claim`; `packages/db/src/reads.integration.test.ts` › `lists claims with one state word and the ledger budget, never the code` (all four states, newest first, 34/100 from a settlement and an open hold, another tenant's claim absent, the ciphertext never selected)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `ac-39`   | `apps/creator-api/src/server.test.ts` › `reveals the code once, writes one audit row, and the list never contains it`; `packages/db/src/reads.integration.test.ts` › `lists claims with one state word and the ledger budget, never the code` (the audit row names the claim and the creator, and neither it nor the list carries the code)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `ac-40`   | `packages/db/src/offers.integration.test.ts` › `records the previous values of exactly the columns an item update changed` (repoints the item and changes one product reference; asserts one `item_updated` row with only the old plan version and old product reference in `before_state`, and the requested changes in `after_state`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `ac-41`   | `packages/db/src/offers.integration.test.ts` › `repoints an item across the project and refuses a version outside it` (repoints to another plan's current version in the same project, asserts one `item_updated` audit row, then asserts the two refusals name the other project and the other creator); `apps/dashboard/src/dashboard.visual.test.ts` › `keeps one option for the current plan using the offer version` (asserts the picker shows one option for the offer's current plan using the offer's own version with that version's price and quota, the Plan help explains new-buyer price and quota and that open checkouts and existing orders keep what they bought, and Save sends one patch without `plan_version_id`), › `lists another plan in the item editor and saves the switch` (asserts the picker shows one option per project plan using the offer's own version for its current plan and the plan's current version for another, selects another plan's version, the confirmation spells price `40.00 USD -> 35.00 USD` and quota `400 -> 250` and notes open checkouts keep their price, Cancel keeps the form and sends nothing, and Confirm sends one patch with `plan_version_id`), › `creates an offer on an existing plan through the three-step sheet` (picks an existing plan, asserts one `POST /v1/items` naming that plan version and no `/v1/offers` write), › `keeps the offer wizard values while adding a missing service and selects it` (asserts one `POST /v1/offers` carries a new plan and its item) |
-| `ac-42`   | `apps/creator-api/src/publish.integration.test.ts` › `marks the offer unknown and warns once when availability returns 500` and › `marks the offer unknown and warns once when availability times out` (publishes and asserts the public item keeps its saved name, description and image with `availability: unknown`, `available: false`, `unavailable_reason: null` and `purchasable: false`, logging one warning); `apps/creator-api/src/publish.integration.test.ts` › `publishes stored display metadata without calling the creator`; `packages/providers/src/creator-http.test.ts` › `rejects malformed availability`; `packages/db/src/commerce.integration.test.ts` › `serves the saved display metadata without a creator fetch` |
-| `ac-43`   | `apps/dashboard/src/dashboard.visual.test.ts` › `fills every entitlement row from one list read and asks for no balance` (loads three entitlements at 1280 px and 390 px, asserts the five drawn columns, every row's masked buyer, item, `34 / 100 · 60 left` and state word, the list path and no per-row `/v1/entitlements/:id` or `/balance` request, no `@` in the page, and the phone row with no sideways scroll)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `ac-44`   | `apps/dashboard/src/dashboard.visual.test.ts` › `keeps spent rows red with the word and sums the footer from the rows` (asserts the spent row's bar and its one red text mark are red with the word `spent` and no green background, every other row's bar is green with no red, the footer reads `Across 4 entitlements`, `141 / 325 spent` and `43%`, and the footer is absent for an empty read; a failed read shows one error banner and no rows)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `ac-45`   | `packages/db/src/offers.integration.test.ts` › `makes a new plan version current and supersedes exactly one`; `apps/creator-api/src/server.test.ts` › `records the version a new plan version superseded` (one current version per plan, the replaced version unedited and still readable, one audit row naming both); `packages/db/src/offers.integration.test.ts` › `moves every offer on a plan to a new version and records the moved offers` (moves only that plan's offers in the project, leaves other plans and projects untouched, and records the moved offer ids and count); `apps/dashboard/src/dashboard.visual.test.ts` › `adds a plan version after a confirm naming the offers that move` (shows the count and capped offer names before the confirm and sends one version write) |
-| `ac-46`   | `packages/db/src/offers.integration.test.ts` › `rolls a plan back to an older version and moves the plan offers` (the pointer moves, the plan's offers move to the older version, other plans stay unchanged, both audit refs are named with the moved offers, no `plan_version` row changes, and orders and entitlements keep their snapshot); `apps/dashboard/src/dashboard.visual.test.ts` › `shows each plan once and rolls back to an older version after a confirm` (the rollback confirm shows the offer count and names and sends one rollback) |
-| `ac-47`   | `apps/dashboard/src/dashboard.visual.test.ts` › `shows each plan once with its current version and its history behind it` (one row per plan at 390 px and 1280 px, the current version's price, quota and item count, the history marking current and per-version item counts, no peer row from another plan)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `ac-48`   | `packages/db/src/offers.integration.test.ts` › `refuses a rollback to the current, an unknown or another creator's version`; `apps/creator-api/src/server.test.ts` › `refuses a rollback to the current version with a named reason` (three named refusals, no audit row, the current version unchanged, one message on the page)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-
-- `ac-138` Given an offer editor, when the creator edits the offer, then Name edits the item slug (lowercase letters, digits and hyphens, unique per project), Display name is optional and a blank or omitted value shows the slug to buyers and in console reads, the Plan picker shows one option per plan using the offer's own version for its current plan and the plan's current version for others, and every quiet-help `?` mark sits on the same line as its field label with a 44 px tap area inside the label row.
-
-  ```check
-  ac-138-test: test offer use cases > updates the slug and accepts an omitted display name passes
-  ac-138-test2: test offer use cases > uses the slug as the preview name when display name is blank passes
-  ac-138-test3: test commerce use cases > uses the slug when the display name is blank on public, checkout, and status reads passes
-  ac-138-test4: test creator-api server > accepts an omitted display name and renames an item slug passes
-  ac-138-test5: test creator-api server > refuses a slug change on an archived offer passes
-  ac-138-test6: test dashboard visual > edits the offer name slug and shows the slug when display name is blank passes
-  ac-138-test7: test dashboard visual > keeps one option for the current plan using the offer version passes
-  ac-138-test8: test dashboard visual > lists another plan in the item editor and saves the switch passes
-  ac-138-test9: test dashboard visual > uses quiet help on the offer edit, new offer wizard, and coupon sheets passes
-  ```
-
-Every criterion through `ac-48` has at least one row in this map. `ac-49` through `ac-138` name their tests in the `check` block beside each criterion; every declared title runs in the suite it names.
-These sub-assertions have none, and why:
-
-- `ac-1` — "one claimable unit": the platform has no separate inventory table. The unit is the claim row written with the paid notice. The test delivers the same paid notice three times and asserts one order, one claim code, and one claim row.
-- `ac-20` — "after day 30 automated email recovery is unavailable": the deletion test proves the email and its hash are cleared and a challenge after the deadline returns `missing`. No test states the unavailability separately; it follows from the deleted hash.
-- `ac-21` — "visible in the creator dashboard": the alert read is tested in the route and the store. The dashboard Alerts page has no component test; `ac-29` proves the page renders with its data, and the route and store tests prove the data and its tenant scope.
-- `ac-22` — "claim display still works without email": the component test covers the collapsed disclosure and its text, and the no-email path is tested for checkout and for claim email. Claim display does not depend on the email field, so there is no separate test.
-- `ac-23` — "order alerts do not use it" and "deleted when the creator tenant is removed": no test. The notification email is read only by `GET /v1/notifications` and the `PUT /v1/notifications` response, and no order-alert path touches it. The ciphertext is a column on the creator row, so deleting the tenant deletes it.
-- `ac-27` — "the dashboard renders its buttons from the API": the declared server test proves the option list. `apps/dashboard/src/signin.test.tsx` › `renders one button per provider the API reports` covers the rendering rule outside the declared check.
-- `ac-28` — "never the route code": no test can prove the absence of a future branch. The routes are generated in `apps/creator-api/src/server.ts` from the enabled registry entries, and the ac-27 test shows an incomplete entry registers no route.
-
-### Other checks
-
-- **Latency, availability:** load test at 2× expected peak. Synthetic probe every minute in staging and production.
-- **Checkout page handoff:** manual sandbox run of the creator-hosted checkout page before launch, covering `provider_checkout` and `direct_sale`.
-- **Dashboard:** manual check that an order and its entitlement are visible. `ac-29` proves every page renders at both widths; it does not judge whether the data is right.
-- **Ticket path:** covered by the `check` blocks beside `ac-86` through `ac-96`: a mint and its repeated key, the refused mint, direct redeem, code generation, the creator-issued code, the two-opener race, the 30-day expiry boundary with a fresh mint after expiry, zero creator calls on the ticket path, the direct sale row, and the link security headers.
-- **Service-plan path:** covered by the `check` blocks beside `ac-116` through `ac-122` and `ac-131` through `ac-135`: sandbox limits and sandbox refusal to sell, account-bound Waffo tier and block grant and webhook signature checks, plan change and proration, Go live active plan and live-service capacity checks and concurrency, two-way status switching with freed live slots and `sandbox_limit`, unarchive returning to sandbox, the project status migration, the console view switch with no data change and view-filtered projects and orders, selected project reconciliation and empty views, 7-day lapse with existing buyer access and restore, tenant isolation/audit/no-credential-log checks, launch grace, live-service restriction with notifications and reverse-order restore, the status badge and switch control, the selling-offer warning alarm and dialog with double confirmation, and the sales list current-status filter. A manual sandbox run verifies the platform Waffo checkout, a plan change and a signed webhook before launch.
+- claim_id: AC-1; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-2; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-2; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-3; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-4; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-4; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-5; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-6; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-6; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-7; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-8; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-8; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-9; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-9; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-10; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-10; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-11; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-11; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-12; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-13; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-13; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-14; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-14; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-15; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-15; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-16; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-16; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-17; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-17; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-18; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-18; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-19; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-19; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-20; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-20; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-21; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-21; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-22; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-22; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-23; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-23; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-24; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-24; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-25; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-25; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-26; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-26; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-27; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-28; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-28; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-29; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-29; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-30; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-30; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-30; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-31; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-31; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-32; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-32; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-33; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-33; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-33; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-34; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-34; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-35; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-35; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-36; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-36; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-38; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-38; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-39; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-39; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-40; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-40; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-40; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-41; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-41; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-42; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-42; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-43; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-43; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-44; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-44; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-45; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-45; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-46; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-46; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-47; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-47; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-48; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-48; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-49; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-49; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-49; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-50; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-50; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-50; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-51; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-51; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-51; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-52; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-52; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-52; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-53; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-53; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-54; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-54; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-55; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-55; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-55; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-56; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-56; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-56; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-57; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-57; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-57; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-58; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-58; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-59; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-59; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-60; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-62; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-62; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-63; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-63; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-64; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-64; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-65; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-66; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-66; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-67; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-67; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-68; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-68; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-69; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-69; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-70; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-70; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-71; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-71; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-72; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-73; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-73; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-75; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-75; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-76; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-76; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-77; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-77; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-81; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-81; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-82; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-82; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-83; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-83; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-84; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-85; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-85; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-86; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-86; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-87; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-87; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-88; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-88; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-89; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-89; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-90; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-90; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-91; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-91; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-92; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-92; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-92; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-93; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-93; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-94; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-94; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-95; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-95; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-96; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-96; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-97; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-97; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-98; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-98; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-99; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-99; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-100; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-100; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-101; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-101; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-102; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-102; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-102; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-103; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-103; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-103; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-104; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-104; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-105; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-106; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-106; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-107; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-107; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-107; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-108; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-108; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-109; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-109; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-109; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-110; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-110; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-111; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-111; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-112; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-112; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-113; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-113; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-113; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-114; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-114; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-115; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-115; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-116; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-116; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-117; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-117; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-118; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-118; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-119; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-119; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-120; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-120; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-120; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-121; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-121; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-122; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-122; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-123; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-123; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-124; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-124; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-125; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-125; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-126; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-126; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-127; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-127; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-128; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-128; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-129; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-129; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-130; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-130; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-131; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-131; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-132; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-132; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-133; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-133; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-134; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-134; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-135; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-135; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-136; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-136; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-137; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-137; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-138; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: AC-138; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-1; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-2; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-3; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-3; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-4; pointer_before: system-design#scale-assumptions @ sha256:c2c4f1f75cfa3f25c577537d2980e4bcd7112bc13ff14773241c438a1842dac2; pointer_after: system-design#scale-assumptions; new_sha256: 23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-5; pointer_before: system-design#scale-assumptions @ sha256:c2c4f1f75cfa3f25c577537d2980e4bcd7112bc13ff14773241c438a1842dac2; pointer_after: system-design#scale-assumptions; new_sha256: 23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-6; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-6; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-7; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-7; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-8; pointer_before: system-design#components--ownership @ sha256:037305151066febc6ae60e581b73f1d45f6fc1a967d98aaf6cbe6a8599619bbd; pointer_after: system-design#components--ownership; new_sha256: b33004da98e327ae402aa52232a308e7122345c743931cac9d50f88cfbd385c3; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-8; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-9; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-9; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-10; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-11; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-12; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-12; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-13; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-13; pointer_before: system-design#storage-contract @ sha256:3167a23f542cb913229a8c9748804063fdec713df738eb4a8e6fce92ce654190; pointer_after: system-design#storage-contract; new_sha256: 1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-14; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-14; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-15; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-15; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-15; pointer_before: system-design#scale-assumptions @ sha256:c2c4f1f75cfa3f25c577537d2980e4bcd7112bc13ff14773241c438a1842dac2; pointer_after: system-design#scale-assumptions; new_sha256: 23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-16; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-16; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-17; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-17; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-18; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-18; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-19; pointer_before: system-design#scale-assumptions @ sha256:c2c4f1f75cfa3f25c577537d2980e4bcd7112bc13ff14773241c438a1842dac2; pointer_after: system-design#scale-assumptions; new_sha256: 23bb11cace5982f926230bee49280fe5cb86b8349fead79db38bbea4dcc09a60; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-19; pointer_before: architecture#load-bearing-structure @ sha256:641ec8dc7b13b16d99b04eeb2378ad3a725071ac0a0d13c2cd13a1f7903290f7; pointer_after: architecture#load-bearing-structure; new_sha256: e0d2c4f13bd4f7db427aab7187e6174339e15ecc5284aaa59a6583d2cd04def4; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-20; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-21; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-22; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-22; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-23; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-23; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-24; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-24; pointer_before: system-design#boundaries--interfaces @ sha256:d7c79d966c32a84fff329d6cfe7ee5d5b061a920fbe50ad74c5254997b605784; pointer_after: system-design#boundaries--interfaces; new_sha256: e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-25; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-25; pointer_before: system-design#failure-modes @ sha256:12f8e7b2eaa8eee9b281080560d73138347485ffe9f7837509011768d5a294bf; pointer_after: system-design#failure-modes; new_sha256: 5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-26; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-27; pointer_before: architecture#load-bearing-structure @ sha256:641ec8dc7b13b16d99b04eeb2378ad3a725071ac0a0d13c2cd13a1f7903290f7; pointer_after: architecture#load-bearing-structure; new_sha256: e0d2c4f13bd4f7db427aab7187e6174339e15ecc5284aaa59a6583d2cd04def4; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-27; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-28; pointer_before: architecture#cross-cutting-concerns @ sha256:0f9a224fb74442ab6b39305e4f4813b9f2edeaad775ae2cf5feeb61b67ee5498; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1cf861a52b966c95fa7e26e7655c9935d5987153b47e17f7521dcf94880569dc; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
+- claim_id: NFR-28; pointer_before: system-design#data-model @ sha256:96fd586b0368be0c59237c328b7b6fe77656053c08e8548dbb279debb3b229f7; pointer_after: system-design#data-model; new_sha256: f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; meaning_unchanged: yes; owner_approval: coordinator merge task_8699adc7ee8a (2026-12-29)
 
 ## 12 · Link contract
 
