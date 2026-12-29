@@ -13,7 +13,7 @@ permissions:
 
 env:
   SPEC_GATE_REPO: 'github:IanLuo/spec-gate'
-  SPEC_GATE_REV: '0674c16'
+  SPEC_GATE_REV: '37f78d42fc668a80d6bc4fe491e9595b36268850'
 
 jobs:
   verify:
