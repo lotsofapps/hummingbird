@@ -1,0 +1,67 @@
+# Runs spec-gate at the pinned public revision on pull requests and base pushes.
+# The verifier manifest lives in verifier.toml at the repository root.
+name: spec-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [master]
+
+permissions:
+  contents: write # needed to push the verification-records branch
+
+env:
+  SPEC_GATE_REPO: 'github:IanLuo/spec-gate'
+  SPEC_GATE_REV: '0674c16'
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # pointer history walk needs full history
+      - uses: cachix/install-nix-action@v27
+      - name: Fetch base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git fetch --no-tags origin "refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+      - name: Verify PR and publish evidence
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set +e
+          out="${RUNNER_TEMP}/spec-gate-run"
+          nix run "${SPEC_GATE_REPO}/${SPEC_GATE_REV}" -- verify \
+            --base "origin/${BASE_REF}" --head "${HEAD_SHA}" --out "${out}"
+          verify_code=$?
+          publish_code=0
+          # Publish whenever a record exists, including when verify exited 1
+          # (not clean): non-clean evidence is still recorded on the branch.
+          if [ -f "${out}/run.json" ]; then
+            nix run "${SPEC_GATE_REPO}/${SPEC_GATE_REV}" -- publish --out "${out}"
+            publish_code=$?
+          fi
+          if [ "${verify_code}" -ne 0 ]; then
+            exit "${verify_code}"
+          fi
+          if [ "${publish_code}" -ne 0 ]; then
+            exit "${publish_code}"
+          fi
+          exit 0
+
+  drift:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # pointer history walk needs full history
+      - uses: cachix/install-nix-action@v27
+      - name: Check pointer drift on base
+        run: |
+          # Non-zero exit is the drift signal for the base branch.
+          nix run "${SPEC_GATE_REPO}/${SPEC_GATE_REV}" -- pointers --base "${{ github.sha }}"
