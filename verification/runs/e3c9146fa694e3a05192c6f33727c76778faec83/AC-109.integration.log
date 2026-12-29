@@ -1,0 +1,16 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/usage-authorize.integration.test.ts:
+(pass) usage authorize refusals > holds the requested block when the plan prices the operation [56.24ms]
+(pass) usage authorize refusals > holds the requested units for the requested ttl [36.01ms]
+(pass) usage authorize refusals > refuses a wrong access secret as a credential failure [34.31ms]
+(pass) usage authorize refusals > resolves the entitlement from the access secret alone [34.53ms]
+(pass) usage authorize refusals > refuses a secret that matches no entitlement and refuses an ambiguous one [31.29ms]
+
+::endgroup::
+
+ 5 pass
+ 4 filtered out
+ 0 fail
+ 12 expect() calls
+Ran 5 tests across 1 file. [482.00ms]

@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/commerce.test.ts:
+(pass) commerce use cases > serves saved display metadata and checks creator availability on each offer load [1.44ms]
+(pass) commerce use cases > shows the reason the creator returned when availability is false [0.17ms]
+(pass) commerce use cases > uses the not-answering reason when availability has no reason [0.13ms]
+(pass) commerce use cases > treats an availability transport failure as unknown and still allows checkout [1.50ms]
+
+::endgroup::
+
+ 4 pass
+ 78 filtered out
+ 0 fail
+ 11 expect() calls
+Ran 4 tests across 1 file. [17.00ms]

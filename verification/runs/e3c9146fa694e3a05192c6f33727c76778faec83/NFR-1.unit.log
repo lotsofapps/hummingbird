@@ -1,0 +1,20 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/observability/src/index.test.ts:
+(pass) run log > writes one structured line with the event name and the run id [0.88ms]
+(pass) run log > drops secret-shaped fields and email-shaped values [0.18ms]
+(pass) observability log standard > refuses a line that is missing a required field or invents an event [0.41ms]
+(pass) observability log standard > drops and refuses a use-link code in a field or value [0.22ms]
+
+::endgroup::
+
+::group::packages/providers/src/creator-http.test.ts:
+(pass) creator HTTP client > reads bounded, cleaned service messages and hides secrets and query values [364.00ms]
+
+::endgroup::
+
+ 5 pass
+ 60 filtered out
+ 0 fail
+ 25 expect() calls
+Ran 5 tests across 2 files. [421.00ms]

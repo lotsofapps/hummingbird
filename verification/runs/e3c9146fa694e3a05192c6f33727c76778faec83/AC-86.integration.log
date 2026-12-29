@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/tickets.integration.test.ts:
+(pass) Off-platform tickets > mints one direct sale and one link with no creator call; a repeated key returns the same ticket [57.76ms]
+(pass) Off-platform tickets > serializes a concurrent repeat mint to one ticket [55.42ms]
+(pass) Off-platform tickets > mints and redeems while the creator is unreachable without any creator call [58.94ms]
+
+::endgroup::
+
+ 3 pass
+ 20 filtered out
+ 0 fail
+ 33 expect() calls
+Ran 3 tests across 1 file. [518.00ms]

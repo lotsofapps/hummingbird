@@ -1,0 +1,50 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.828Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.828Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.828Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.828Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-8","ts":"2026-12-29T16:12:18.857Z","event":"request.completed","run_id":"req-8","method":"GET","route":"/v1/plans","status":401,"duration_ms":6,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-29T16:12:18.858Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/v1/public/purchase","status":200,"duration_ms":7,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-7","ts":"2026-12-29T16:12:18.858Z","event":"request.completed","run_id":"req-7","method":"GET","route":"/v1/public/items/:linkId","status":200,"duration_ms":7,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T16:12:18.862Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/public/checkouts","status":200,"duration_ms":12,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-3","ts":"2026-12-29T16:12:18.863Z","event":"request.completed","run_id":"req-3","method":"POST","route":"/v1/public/claims/preview","status":404,"duration_ms":12,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-4","ts":"2026-12-29T16:12:18.864Z","event":"claim.redeemed","run_id":"req-4","outcome":"refused","cause":"claim not found"}
+{"level":"info","service":"creator-api","req_id":"req-4","ts":"2026-12-29T16:12:18.864Z","event":"request.completed","run_id":"req-4","method":"POST","route":"/v1/public/claims/redeem","status":404,"duration_ms":13,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-5","ts":"2026-12-29T16:12:18.866Z","event":"request.completed","run_id":"req-5","method":"POST","route":"/v1/public/purchase-recovery","status":400,"duration_ms":15,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-6","ts":"2026-12-29T16:12:18.867Z","event":"request.completed","run_id":"req-6","method":"POST","route":"/v1/public/purchase-recovery/verify","status":400,"duration_ms":16,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.869Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.869Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.869Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T16:12:18.876Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/auth/me","status":401,"duration_ms":1,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-29T16:12:18.877Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/healthz","status":200,"duration_ms":0,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.878Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.878Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.878Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.879Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T16:12:18.889Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/v1/public/tickets/:token","status":404,"duration_ms":4,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-29T16:12:18.891Z","event":"request.completed","run_id":"req-2","method":"POST","route":"/v1/public/tickets/:token/redeem","status":404,"duration_ms":1,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-3","ts":"2026-12-29T16:12:18.892Z","event":"request.completed","run_id":"req-3","method":"POST","route":"/v1/public/tickets/:token/claim-code","status":404,"duration_ms":0,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.893Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.893Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.893Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:12:18.893Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T16:12:18.898Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/public/tickets/:token/redeem","status":200,"duration_ms":1,"outcome":"ok"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) deployment contract > marks the purchase, recovery, auth and creator responses no-store [101.09ms]
+(pass) off-platform ticket routes > answers every ticket route with one generic refusal and no cached copy [14.98ms]
+(pass) off-platform ticket routes > spends a ticket once by direct redeem and answers no-store [6.33ms]
+
+::endgroup::
+
+::group::apps/buyer/src/server/server.test.ts:
+(pass) buyer static server > serves the SPA shell and cache headers for hashed assets [12.00ms]
+(pass) buyer static server > answers health and version without caching [3.21ms]
+
+::endgroup::
+
+ 5 pass
+ 179 filtered out
+ 0 fail
+ 80 expect() calls
+Ran 5 tests across 2 files. [278.00ms]

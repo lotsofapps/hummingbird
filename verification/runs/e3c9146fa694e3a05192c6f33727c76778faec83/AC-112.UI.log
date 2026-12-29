@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > issues a claim code from the item detail once, then forgets it [1113.62ms]
+(pass) dashboard visual > shows the external payment code on a direct sale [593.87ms]
+
+::endgroup::
+
+ 2 pass
+ 93 filtered out
+ 0 fail
+ 27 expect() calls
+Ran 2 tests across 1 file. [2.63s]

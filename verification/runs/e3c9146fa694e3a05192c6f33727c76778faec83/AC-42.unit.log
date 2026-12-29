@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/providers/src/creator-http.test.ts:
+(pass) providers creator http > rejects malformed availability [3.17ms]
+
+::endgroup::
+
+ 1 pass
+ 40 filtered out
+ 0 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [53.00ms]

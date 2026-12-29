@@ -1,0 +1,17 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > changes the plan, edits Studio extra blocks and checks block counts [2102.71ms]
+
+::endgroup::
+
+::group::apps/dashboard/src/console/AccountPages.test.tsx:
+(pass) Account pages > shows the current plan facts and what it covers without plan notices [12.71ms]
+
+::endgroup::
+
+ 2 pass
+ 106 filtered out
+ 0 fail
+ 86 expect() calls
+Ran 2 tests across 2 files. [3.05s]

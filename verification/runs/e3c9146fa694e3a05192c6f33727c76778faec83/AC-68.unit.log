@@ -1,0 +1,19 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:11:47.705Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:11:47.705Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:11:47.705Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T16:11:47.705Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T16:11:47.733Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/v1/orders","status":200,"duration_ms":5,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-29T16:11:47.734Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/v1/orders","status":200,"duration_ms":0,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-3","ts":"2026-12-29T16:11:47.735Z","event":"request.completed","run_id":"req-3","method":"GET","route":"/v1/orders","status":404,"duration_ms":0,"outcome":"refused"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator-api server > hides another project's and another creator's rows from a project-scoped read [81.81ms]
+
+::endgroup::
+
+ 1 pass
+ 180 filtered out
+ 0 fail
+ 7 expect() calls
+Ran 1 test across 1 file. [240.00ms]

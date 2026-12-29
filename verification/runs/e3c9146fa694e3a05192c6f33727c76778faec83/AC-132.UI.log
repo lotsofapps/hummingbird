@@ -1,0 +1,18 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > shows the sandbox limit refusal and plan path in the switch dialog [743.44ms]
+(pass) dashboard visual > shows the go-live disabled reason and plan path on the Setup Project mode page [454.06ms]
+
+::endgroup::
+
+::group::apps/dashboard/src/console/ServicePlan.test.tsx:
+(pass) project console > explains every reason the Project mode Go live switch is blocked [0.17ms]
+
+::endgroup::
+
+ 3 pass
+ 94 filtered out
+ 0 fail
+ 16 expect() calls
+Ran 3 tests across 2 files. [2.13s]

@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/tickets.integration.test.ts:
+(pass) Off-platform tickets > races direct redeem and code generation to one winner and never creates both [151.74ms]
+
+::endgroup::
+
+ 1 pass
+ 22 filtered out
+ 0 fail
+ 19 expect() calls
+Ran 1 test across 1 file. [475.00ms]

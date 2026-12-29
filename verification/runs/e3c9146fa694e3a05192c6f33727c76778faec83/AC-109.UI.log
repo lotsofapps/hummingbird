@@ -1,0 +1,25 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/fake-creator/src/use.browser.test.ts:
+(pass) fake-creator use page in a real browser > reads the hb_use query, verifies it, shows quota and settles [530.52ms]
+(pass) fake-creator use page in a real browser > shows the denial and keeps the actions hidden when quota is exhausted [433.37ms]
+(pass) fake-creator use page in a real browser > rejects an invalid or revoked code with a 403 page [408.62ms]
+(pass) fake-creator use page in a real browser > rejects a missing code without calling the Usage API [406.81ms]
+
+::endgroup::
+
+::group::apps/fake-creator/src/server.test.ts:
+(pass) fake-creator use face > serves a self-contained page for the hb_use query and shows quota [3.92ms]
+(pass) fake-creator use face > rejects a missing, empty or oversized hb_use before calling the Usage API [3.73ms]
+(pass) fake-creator use face > verifies the hb_use secret with the Usage API and logs no secret [2.45ms]
+(pass) fake-creator use face > reports an exhaustion denial without calling it an error [2.42ms]
+(pass) fake-creator use face > passes a refused secret through without echoing it [2.28ms]
+(pass) fake-creator use face > settles and releases an open hold through the Usage API [3.50ms]
+
+::endgroup::
+
+ 10 pass
+ 35 filtered out
+ 0 fail
+ 92 expect() calls
+Ran 10 tests across 2 files. [2.04s]
