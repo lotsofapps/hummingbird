@@ -31,7 +31,7 @@ import { applyMigrations } from '@hummingbird/db/migrate';
 import type { CreatorService } from '@hummingbird/providers';
 import {
   createCreatorService,
-  createPaddleServicePlanBilling,
+  createWaffoServicePlanBilling,
   createSmtpEmailSender,
   parseCreatorEndpointAllowlist,
 } from '@hummingbird/providers';
@@ -109,29 +109,48 @@ const smtpUrl = process.env.SMTP_URL;
 const smtpFrom = process.env.SMTP_FROM;
 const email =
   smtpUrl && smtpFrom ? createSmtpEmailSender(smtpUrl, smtpFrom) : undefined;
-const paddleApiKey = process.env.PLATFORM_PADDLE_API_KEY;
-const paddleWebhookSecret = process.env.PLATFORM_PADDLE_WEBHOOK_SECRET;
-const paddlePriceStarter = process.env.PLATFORM_PADDLE_PRICE_STARTER;
-const paddlePriceBuilder = process.env.PLATFORM_PADDLE_PRICE_BUILDER;
-const paddlePriceStudio = process.env.PLATFORM_PADDLE_PRICE_STUDIO;
-const paddlePriceStudioExtraBlock =
-  process.env.PLATFORM_PADDLE_PRICE_STUDIO_EXTRA_BLOCK;
+const waffoMerchantId = process.env.PLATFORM_WAFFO_MERCHANT_ID;
+const waffoPrivateKey = process.env.PLATFORM_WAFFO_PRIVATE_KEY?.replaceAll(
+  '\\n',
+  '\n',
+);
+const waffoWebhookPublicKey =
+  process.env.PLATFORM_WAFFO_WEBHOOK_PUBLIC_KEY?.replaceAll('\\n', '\n');
+const waffoStoreSlug = process.env.PLATFORM_WAFFO_STORE_SLUG;
+const waffoProductStarter = process.env.PLATFORM_WAFFO_PRODUCT_STARTER;
+const waffoProductBuilder = process.env.PLATFORM_WAFFO_PRODUCT_BUILDER;
+const waffoProductStudio = process.env.PLATFORM_WAFFO_PRODUCT_STUDIO;
+const waffoProductStudioExtraBlock =
+  process.env.PLATFORM_WAFFO_PRODUCT_STUDIO_EXTRA_BLOCK;
+const waffoEnvironmentValue = process.env.PLATFORM_WAFFO_ENVIRONMENT?.trim();
+const waffoEnvironment =
+  !waffoEnvironmentValue || waffoEnvironmentValue === 'prod'
+    ? 'prod'
+    : waffoEnvironmentValue === 'test'
+      ? 'test'
+      : null;
 const servicePlanBilling =
-  paddleApiKey &&
-  paddleWebhookSecret &&
-  paddlePriceStarter &&
-  paddlePriceBuilder &&
-  paddlePriceStudio &&
-  paddlePriceStudioExtraBlock
-    ? createPaddleServicePlanBilling({
-        apiKey: paddleApiKey,
-        webhookSecret: paddleWebhookSecret,
-        priceIds: {
-          starter: paddlePriceStarter,
-          builder: paddlePriceBuilder,
-          studio: paddlePriceStudio,
-          studioExtraBlock: paddlePriceStudioExtraBlock,
+  waffoMerchantId &&
+  waffoPrivateKey &&
+  waffoWebhookPublicKey &&
+  waffoStoreSlug &&
+  waffoProductStarter &&
+  waffoProductBuilder &&
+  waffoProductStudio &&
+  waffoProductStudioExtraBlock &&
+  waffoEnvironment
+    ? createWaffoServicePlanBilling({
+        merchantId: waffoMerchantId,
+        privateKey: waffoPrivateKey,
+        webhookPublicKey: waffoWebhookPublicKey,
+        storeSlug: waffoStoreSlug,
+        productIds: {
+          starter: waffoProductStarter,
+          builder: waffoProductBuilder,
+          studio: waffoProductStudio,
+          studioExtraBlock: waffoProductStudioExtraBlock,
         },
+        environment: waffoEnvironment,
       })
     : createUnavailableServicePlanBilling();
 const servicePlan = createServicePlanUseCases({

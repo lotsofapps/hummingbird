@@ -58,7 +58,7 @@ function statusStamp(plan: ServicePlanView): {
 }
 
 function hasSubscription(plan: ServicePlanView): boolean {
-  return Boolean(plan.paddle_subscription_id);
+  return Boolean(plan.waffo_order_id);
 }
 
 function accountDate(iso: string): string {
@@ -242,19 +242,31 @@ export function AccountPlanPage({
   const sameTarget =
     hasSub && tier === plan.tier && selectedBlocks === plan.studio_extra_blocks;
   const blockChange = selectedBlocks - plan.studio_extra_blocks;
+  const blocksEditable = hasSub && plan.tier === 'studio' && tier === 'studio';
+  const minBlocks = blocksEditable
+    ? Math.max(0, plan.studio_extra_blocks - 1)
+    : 0;
+  const maxBlocks = blocksEditable ? plan.studio_extra_blocks + 1 : 0;
+  const blocksMustBeRemoved =
+    hasSub &&
+    plan.tier === 'studio' &&
+    plan.studio_extra_blocks > 0 &&
+    tier !== 'studio';
   const actionLabel = !hasSub
     ? `Start ${tierLabel(tier)}`
     : sameTarget
       ? 'Current plan'
-      : tier === plan.tier
-        ? blockChange > 0
-          ? `Add ${plural(blockChange, 'extra block')}`
-          : `Remove ${plural(Math.abs(blockChange), 'extra block')}`
-        : priceDifference > 0
-          ? `Upgrade to ${tierLabel(tier)}`
-          : priceDifference < 0
-            ? `Downgrade to ${tierLabel(tier)}`
-            : `Change to ${tierLabel(tier)}`;
+      : blocksMustBeRemoved
+        ? 'Remove extra blocks first'
+        : tier === plan.tier
+          ? blockChange > 0
+            ? `Add ${plural(blockChange, 'extra block')}`
+            : `Remove ${plural(Math.abs(blockChange), 'extra block')}`
+          : priceDifference > 0
+            ? `Upgrade to ${tierLabel(tier)}`
+            : priceDifference < 0
+              ? `Downgrade to ${tierLabel(tier)}`
+              : `Change to ${tierLabel(tier)}`;
   const summaryTier =
     selectedBlocks > 0
       ? `${tierLabel(tier)} with ${plural(selectedBlocks, 'extra block')}`
@@ -276,14 +288,22 @@ export function AccountPlanPage({
   const note = pickerDisabled
     ? 'The service plan is restricted. The plan cannot be changed right now.'
     : !hasSub
-      ? 'You will go to checkout to start the plan. Nothing is charged until you pay there.'
+      ? 'You will go to a hosted payment page to start the plan. Nothing is charged until you pay there.'
       : sameTarget
         ? null
-        : priceDifference > 0
-          ? 'Upgrades start now. You pay the prorated difference now; charges under $0.70 go on the next bill.'
-          : `Downgrades start ${
-              renewDate ?? 'at the end of the current billing period'
-            }. You keep your current capacity until then.`;
+        : blocksMustBeRemoved
+          ? 'Remove Studio extra blocks before changing to another plan.'
+          : tier === plan.tier && blockChange > 0
+            ? 'Adding a Studio extra block opens a hosted payment page. Your current plan stays active until it is confirmed.'
+            : tier === plan.tier && blockChange < 0
+              ? `Extra blocks are removed ${
+                  renewDate ?? 'at the end of the current billing period'
+                }. You keep the block until then.`
+              : priceDifference > 0
+                ? 'Changing plans opens a hosted payment page. Your current plan stays active until the change is confirmed.'
+                : `Downgrades start ${
+                    renewDate ?? 'at the end of the current billing period'
+                  }. You keep your current capacity until then.`;
   const pending = plan.pending_change;
   const pendingPrice = pending
     ? planPriceMinor(pending.tier, pending.studio_extra_blocks)
@@ -297,7 +317,7 @@ export function AccountPlanPage({
     .join(', ');
 
   function setBlockCount(next: number) {
-    const clamped = Math.max(0, Math.min(20, next));
+    const clamped = Math.max(minBlocks, Math.min(maxBlocks, next));
     setBlocks(clamped);
     setBlocksInput(String(clamped));
     setBlocksError(false);
@@ -306,7 +326,7 @@ export function AccountPlanPage({
   function onBlocksInput(raw: string) {
     if (/^\d+$/.test(raw)) {
       const next = Number(raw);
-      if (Number.isInteger(next) && next >= 0 && next <= 20) {
+      if (Number.isInteger(next) && next >= minBlocks && next <= maxBlocks) {
         setBlocks(next);
         setBlocksInput(String(next));
         setBlocksError(false);
@@ -319,16 +339,18 @@ export function AccountPlanPage({
 
   async function submit(event: SyntheticEvent) {
     event.preventDefault();
-    if (pickerDisabled || sameTarget || busy) return;
+    if (pickerDisabled || sameTarget || blocksMustBeRemoved || busy) return;
     setBusy(true);
     setError(null);
     try {
       if (hasSub) {
-        await api.changeServicePlan({
+        const change = await api.changeServicePlan({
           tier,
           studio_extra_blocks: selectedBlocks,
         });
         onChanged();
+        if (typeof window !== 'undefined' && change.checkout_url)
+          window.location.assign(change.checkout_url);
       } else {
         const checkout = await api.startServicePlanCheckout({
           tier,
@@ -493,7 +515,9 @@ export function AccountPlanPage({
                       type="button"
                       className="step"
                       aria-label="Remove one extra block"
-                      disabled={pickerDisabled || blocks <= 0}
+                      disabled={
+                        pickerDisabled || !blocksEditable || blocks <= minBlocks
+                      }
                       onClick={() => setBlockCount(blocks - 1)}
                     >
                       −
@@ -503,11 +527,11 @@ export function AccountPlanPage({
                       id={studioBlocksId}
                       type="number"
                       inputMode="numeric"
-                      min="0"
-                      max="20"
+                      min={minBlocks}
+                      max={maxBlocks}
                       step="1"
                       value={blocksInput}
-                      disabled={pickerDisabled}
+                      disabled={pickerDisabled || !blocksEditable}
                       aria-invalid={blocksError || undefined}
                       onChange={(event) => onBlocksInput(event.target.value)}
                     />
@@ -515,20 +539,26 @@ export function AccountPlanPage({
                       type="button"
                       className="step"
                       aria-label="Add one extra block"
-                      disabled={pickerDisabled || blocks >= 20}
+                      disabled={
+                        pickerDisabled || !blocksEditable || blocks >= maxBlocks
+                      }
                       onClick={() => setBlockCount(blocks + 1)}
                     >
                       +
                     </button>
                     <span className="planx-note">
-                      {`${money(extraBlockPriceMinor)}/month each · adds ${extraBlockLiveServices} live services and ${extraBlockSandboxProjects} sandbox project`}
+                      {blocksEditable
+                        ? `${money(extraBlockPriceMinor)}/month each · adds ${extraBlockLiveServices} live services and ${extraBlockSandboxProjects} sandbox project`
+                        : 'Studio extra blocks can be added after Studio is active.'}
                     </span>
                     <span
                       className="planx-err"
                       role="alert"
                       hidden={!blocksError}
                     >
-                      {blocksError ? 'Enter a whole number from 0 to 20.' : ''}
+                      {blocksError
+                        ? 'Change one Studio extra block at a time.'
+                        : ''}
                     </span>
                   </div>
                 ) : null}
@@ -549,7 +579,9 @@ export function AccountPlanPage({
             <button
               type="submit"
               className="btn"
-              disabled={pickerDisabled || sameTarget || busy}
+              disabled={
+                pickerDisabled || sameTarget || blocksMustBeRemoved || busy
+              }
               aria-busy={busy || undefined}
             >
               {actionLabel}

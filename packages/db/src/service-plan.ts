@@ -67,8 +67,7 @@ type PlanRow = {
   pending_tier: ServicePlanRecord['pendingTier'];
   pending_studio_extra_blocks: number | null;
   pending_effective_at: Date | null;
-  paddle_subscription_id: string | null;
-  paddle_customer_id: string | null;
+  waffo_order_id: string | null;
   current_period_start: Date | null;
   current_period_end: Date | null;
   grace_ends_at: Date | null;
@@ -82,7 +81,7 @@ type PlanRow = {
 
 const planColumns = `creator_id, status, tier, studio_extra_blocks,
   pending_tier, pending_studio_extra_blocks, pending_effective_at,
-  paddle_subscription_id, paddle_customer_id,
+  waffo_order_id,
   current_period_start, current_period_end, grace_ends_at,
   launch_grace_ends_at, launch_grace_notified_at, launch_grace_closed_at,
   last_event_at, last_event_id, updated_at`;
@@ -96,8 +95,7 @@ function planRecord(row: PlanRow): ServicePlanRecord {
     pendingTier: row.pending_tier,
     pendingStudioExtraBlocks: row.pending_studio_extra_blocks,
     pendingEffectiveAt: row.pending_effective_at,
-    paddleSubscriptionId: row.paddle_subscription_id,
-    paddleCustomerId: row.paddle_customer_id,
+    waffoOrderId: row.waffo_order_id,
     currentPeriodStart: row.current_period_start,
     currentPeriodEnd: row.current_period_end,
     graceEndsAt: row.grace_ends_at,
@@ -249,6 +247,533 @@ function serviceNames(services: readonly ServicePlanServiceChange[]): string {
     .join(', ');
 }
 
+type ExtraBlockRow = {
+  order_id: string;
+  creator_id: string;
+  status: 'active' | 'past_due' | 'canceling' | 'canceled';
+  last_event_at: Date | null;
+};
+
+const extraBlockColumns = `order_id, creator_id, status, last_event_at`;
+
+async function ensurePlanRow(
+  client: PoolClient,
+  creatorId: string,
+): Promise<void> {
+  const existing = await client.query(
+    `SELECT 1 FROM creator_service_plan WHERE creator_id = $1`,
+    [creatorId],
+  );
+  if (existing.rowCount) return;
+  const creator = await client.query(`SELECT 1 FROM creator WHERE id = $1`, [
+    creatorId,
+  ]);
+  if (!creator.rowCount)
+    throw new CommerceError('invalid_request', 'unknown creator');
+  await client.query(
+    `INSERT INTO creator_service_plan (creator_id)
+     VALUES ($1) ON CONFLICT (creator_id) DO NOTHING`,
+    [creatorId],
+  );
+}
+
+async function extraBlockCounts(
+  client: PoolClient,
+  creatorId: string,
+): Promise<{ blocks: number; canceling: number }> {
+  const result = await client.query<{ blocks: number; canceling: number }>(
+    `SELECT count(*)::int AS blocks,
+            count(*) FILTER (WHERE status = 'canceling')::int AS canceling
+     FROM creator_service_plan_extra_block
+     WHERE creator_id = $1 AND status IN ('active', 'past_due', 'canceling')`,
+    [creatorId],
+  );
+  return oneRow(result.rows);
+}
+
+type PlanUpdate = {
+  orderId: string | null;
+  status: ServicePlanRecord['status'];
+  tier: ServicePlanRecord['tier'];
+  studioExtraBlocks: number;
+  currentPeriodStart: Date | null;
+  currentPeriodEnd: Date | null;
+  graceEndsAt: Date | null;
+  pendingTier: ServicePlanRecord['pendingTier'];
+  pendingStudioExtraBlocks: number | null;
+  pendingEffectiveAt: Date | null;
+};
+
+function unchangedPlan(plan: ServicePlanRecord): PlanUpdate {
+  return {
+    orderId: plan.waffoOrderId,
+    status: plan.status,
+    tier: plan.tier,
+    studioExtraBlocks: plan.studioExtraBlocks,
+    currentPeriodStart: plan.currentPeriodStart,
+    currentPeriodEnd: plan.currentPeriodEnd,
+    graceEndsAt: plan.graceEndsAt,
+    pendingTier: plan.pendingTier,
+    pendingStudioExtraBlocks: plan.pendingStudioExtraBlocks,
+    pendingEffectiveAt: plan.pendingEffectiveAt,
+  };
+}
+
+function applyPlanEventUpdate(
+  plan: ServicePlanRecord,
+  event: ServicePlanWebhookEvent,
+  addonCount: number,
+): PlanUpdate | null {
+  const next = unchangedPlan(plan);
+  const blocksFor = (tier: ServicePlanRecord['tier']) =>
+    tier === 'studio' ? addonCount : 0;
+  switch (event.kind) {
+    case 'plan_change_scheduled':
+      next.pendingTier = event.tier;
+      next.pendingStudioExtraBlocks = event.studioExtraBlocks;
+      next.pendingEffectiveAt = event.effectiveAt ?? plan.currentPeriodEnd;
+      return next;
+    case 'plan_change_failed':
+      next.pendingTier = null;
+      next.pendingStudioExtraBlocks = null;
+      next.pendingEffectiveAt = null;
+      return next;
+    case 'canceled':
+      if (
+        plan.status === 'past_due' &&
+        plan.graceEndsAt &&
+        plan.graceEndsAt.getTime() > event.occurredAt.getTime()
+      ) {
+        next.status = 'past_due';
+        next.graceEndsAt = plan.graceEndsAt;
+      } else {
+        next.status = 'canceled';
+        next.graceEndsAt = event.graceEndsAt;
+      }
+      next.tier = event.tier;
+      next.studioExtraBlocks = blocksFor(event.tier);
+      next.currentPeriodStart =
+        event.currentPeriodStart ?? plan.currentPeriodStart;
+      next.currentPeriodEnd = event.currentPeriodEnd ?? plan.currentPeriodEnd;
+      next.pendingTier = null;
+      next.pendingStudioExtraBlocks = null;
+      next.pendingEffectiveAt = null;
+      return next;
+    case 'past_due':
+      next.status = 'past_due';
+      next.tier = event.tier;
+      next.studioExtraBlocks = blocksFor(event.tier);
+      next.currentPeriodStart =
+        event.currentPeriodStart ?? plan.currentPeriodStart;
+      next.currentPeriodEnd = event.currentPeriodEnd ?? plan.currentPeriodEnd;
+      next.graceEndsAt = event.graceEndsAt;
+      return next;
+    case 'activate':
+    case 'plan_changed':
+      next.orderId = event.subscriptionId;
+      next.status = 'active';
+      next.tier = event.tier;
+      next.studioExtraBlocks = blocksFor(event.tier);
+      next.currentPeriodStart =
+        event.currentPeriodStart ?? plan.currentPeriodStart;
+      next.currentPeriodEnd = event.currentPeriodEnd ?? plan.currentPeriodEnd;
+      next.graceEndsAt = null;
+      next.pendingTier = null;
+      next.pendingStudioExtraBlocks = null;
+      next.pendingEffectiveAt = null;
+      return next;
+    case 'renew':
+    case 'recover':
+    case 'canceling':
+    case 'uncancel': {
+      next.orderId = plan.waffoOrderId ?? event.subscriptionId;
+      next.status = 'active';
+      next.tier = event.tier;
+      next.studioExtraBlocks = blocksFor(event.tier);
+      next.currentPeriodStart =
+        event.currentPeriodStart ?? plan.currentPeriodStart;
+      next.currentPeriodEnd = event.currentPeriodEnd ?? plan.currentPeriodEnd;
+      next.graceEndsAt = event.graceEndsAt;
+      const clearsPending =
+        plan.pendingEffectiveAt === null ||
+        (plan.pendingTier === event.tier &&
+          plan.pendingStudioExtraBlocks === event.studioExtraBlocks);
+      if (clearsPending) {
+        next.pendingTier = null;
+        next.pendingStudioExtraBlocks = null;
+        next.pendingEffectiveAt = null;
+      }
+      return next;
+    }
+  }
+}
+
+async function applyPlanEvent(
+  client: PoolClient,
+  event: ServicePlanWebhookEvent,
+  now: Date,
+): Promise<ServicePlanChange & { creatorId?: string }> {
+  let creatorId = event.creatorId;
+  const byOrder = await client.query<{ creator_id: string }>(
+    `SELECT creator_id FROM creator_service_plan WHERE waffo_order_id = $1`,
+    [event.subscriptionId],
+  );
+  const found = byOrder.rows[0];
+  if (found) {
+    if (event.creatorId && event.creatorId !== found.creator_id)
+      throw new CommerceError(
+        'invalid_request',
+        'subscription does not match creator',
+      );
+    creatorId = found.creator_id;
+  }
+  if (!creatorId)
+    throw new CommerceError('not_found', 'service plan not found');
+  await ensurePlanRow(client, creatorId);
+  const locked = await lockPlan(client, creatorId);
+  creatorId = locked.creator_id;
+  const beforePlan = planRecord(locked);
+  if (
+    beforePlan.lastEventAt &&
+    event.occurredAt.getTime() <= beforePlan.lastEventAt.getTime()
+  )
+    return {
+      changed: false,
+      creatorId,
+      newlyRestricted: [],
+      newlyRestored: [],
+    };
+  const orderMismatch =
+    beforePlan.waffoOrderId !== null &&
+    beforePlan.waffoOrderId !== event.subscriptionId;
+  if (
+    orderMismatch &&
+    event.kind !== 'activate' &&
+    event.kind !== 'plan_changed' &&
+    event.kind !== 'plan_change_scheduled' &&
+    event.kind !== 'plan_change_failed'
+  )
+    return {
+      changed: false,
+      creatorId,
+      newlyRestricted: [],
+      newlyRestored: [],
+    };
+  const addonCount = (await extraBlockCounts(client, creatorId)).blocks;
+  const update = applyPlanEventUpdate(beforePlan, event, addonCount);
+  if (!update)
+    return {
+      changed: false,
+      creatorId,
+      newlyRestricted: [],
+      newlyRestored: [],
+    };
+  const projects = await loadProjects(client, creatorId);
+  const services = await loadServices(client, creatorId);
+  const beforeRestricted = restrictedServiceIds(
+    stateOf(beforePlan, now),
+    projects,
+    services,
+    now,
+  );
+  const updated = await client.query<PlanRow>(
+    `UPDATE creator_service_plan
+     SET waffo_order_id = $2,
+         status = $3,
+         tier = $4,
+         studio_extra_blocks = $5,
+         current_period_start = $6,
+         current_period_end = $7,
+         grace_ends_at = $8,
+         pending_tier = $9,
+         pending_studio_extra_blocks = $10,
+         pending_effective_at = $11,
+         last_event_at = $12,
+         last_event_id = $13,
+         updated_at = $14
+     WHERE creator_id = $1
+     RETURNING ${planColumns}`,
+    [
+      creatorId,
+      update.orderId,
+      update.status,
+      update.tier,
+      update.studioExtraBlocks,
+      update.currentPeriodStart,
+      update.currentPeriodEnd,
+      update.graceEndsAt,
+      update.pendingTier,
+      update.pendingStudioExtraBlocks,
+      update.pendingEffectiveAt,
+      event.occurredAt,
+      event.eventId,
+      now,
+    ],
+  );
+  const afterPlan = planRecord(oneRow(updated.rows));
+  const afterRestricted = restrictedServiceIds(
+    stateOf(afterPlan, now),
+    projects,
+    services,
+    now,
+  );
+  const newlyRestricted = changedServices(
+    beforeRestricted,
+    afterRestricted,
+    projects,
+    services,
+    'restricted',
+  );
+  const newlyRestored = changedServices(
+    beforeRestricted,
+    afterRestricted,
+    projects,
+    services,
+    'restored',
+  );
+  await appendAudit(client, creatorId, {
+    actorType: 'system',
+    actorId: 'waffo_webhook',
+    entityType: 'service_plan',
+    entityId: creatorId,
+    action: 'service_plan_webhook_updated',
+    before: {
+      status: beforePlan.status,
+      tier: beforePlan.tier,
+      studio_extra_blocks: beforePlan.studioExtraBlocks,
+      waffo_order_id: beforePlan.waffoOrderId,
+    },
+    after: {
+      status: afterPlan.status,
+      tier: afterPlan.tier,
+      studio_extra_blocks: afterPlan.studioExtraBlocks,
+      waffo_order_id: afterPlan.waffoOrderId,
+      event_type: event.eventType,
+      current_period_start: afterPlan.currentPeriodStart?.toISOString() ?? null,
+      current_period_end: afterPlan.currentPeriodEnd?.toISOString() ?? null,
+      pending_tier: afterPlan.pendingTier,
+      pending_studio_extra_blocks: afterPlan.pendingStudioExtraBlocks,
+      pending_effective_at: afterPlan.pendingEffectiveAt?.toISOString() ?? null,
+      grace_ends_at: afterPlan.graceEndsAt?.toISOString() ?? null,
+    },
+    occurredAt: now,
+  });
+  for (const service of newlyRestricted)
+    await appendAudit(client, creatorId, {
+      actorType: 'system',
+      actorId: 'waffo_webhook',
+      entityType: 'project_service',
+      entityId: service.id,
+      action: 'project_service_restricted',
+      before: { restricted: false },
+      after: {
+        restricted: true,
+        reason: 'over_live_slots',
+        project_id: service.projectId,
+      },
+      occurredAt: now,
+      projectId: service.projectId,
+    });
+  for (const service of newlyRestored)
+    await appendAudit(client, creatorId, {
+      actorType: 'system',
+      actorId: 'waffo_webhook',
+      entityType: 'project_service',
+      entityId: service.id,
+      action: 'project_service_restored',
+      before: { restricted: true },
+      after: { restricted: false, project_id: service.projectId },
+      occurredAt: now,
+      projectId: service.projectId,
+    });
+  return { changed: true, creatorId, newlyRestricted, newlyRestored };
+}
+
+function addonStatus(
+  kind: ServicePlanWebhookEvent['kind'],
+): ExtraBlockRow['status'] {
+  if (kind === 'past_due') return 'past_due';
+  if (kind === 'canceled') return 'canceled';
+  if (kind === 'canceling') return 'canceling';
+  return 'active';
+}
+
+async function applyExtraBlockEvent(
+  client: PoolClient,
+  event: ServicePlanWebhookEvent,
+  now: Date,
+): Promise<ServicePlanChange & { creatorId?: string }> {
+  if (
+    event.kind === 'plan_change_scheduled' ||
+    event.kind === 'plan_change_failed' ||
+    event.kind === 'plan_changed'
+  )
+    return { changed: false, newlyRestricted: [], newlyRestored: [] };
+  const found = await client.query<{ creator_id: string }>(
+    `SELECT creator_id FROM creator_service_plan_extra_block
+     WHERE order_id = $1`,
+    [event.subscriptionId],
+  );
+  let creatorId = event.creatorId;
+  if (found.rows[0]) {
+    if (event.creatorId && event.creatorId !== found.rows[0].creator_id)
+      throw new CommerceError(
+        'invalid_request',
+        'subscription does not match creator',
+      );
+    creatorId = found.rows[0].creator_id;
+  }
+  if (!creatorId)
+    throw new CommerceError('not_found', 'service plan not found');
+  await ensurePlanRow(client, creatorId);
+  const locked = await lockPlan(client, creatorId);
+  creatorId = locked.creator_id;
+  const beforePlan = planRecord(locked);
+  const existing = await client.query<ExtraBlockRow>(
+    `SELECT ${extraBlockColumns} FROM creator_service_plan_extra_block
+     WHERE order_id = $1 FOR UPDATE`,
+    [event.subscriptionId],
+  );
+  const beforeAddon = existing.rows[0] ?? null;
+  if (
+    beforeAddon?.last_event_at &&
+    event.occurredAt.getTime() <= beforeAddon.last_event_at.getTime()
+  )
+    return {
+      changed: false,
+      creatorId,
+      newlyRestricted: [],
+      newlyRestored: [],
+    };
+  const status = addonStatus(event.kind);
+  await client.query(
+    `INSERT INTO creator_service_plan_extra_block
+       (order_id, creator_id, status, current_period_start, current_period_end,
+        last_event_at, last_event_id, last_event_type, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (order_id) DO UPDATE
+     SET status = EXCLUDED.status,
+         current_period_start =
+           COALESCE(EXCLUDED.current_period_start, creator_service_plan_extra_block.current_period_start),
+         current_period_end =
+           COALESCE(EXCLUDED.current_period_end, creator_service_plan_extra_block.current_period_end),
+         last_event_at = EXCLUDED.last_event_at,
+         last_event_id = EXCLUDED.last_event_id,
+         last_event_type = EXCLUDED.last_event_type,
+         updated_at = EXCLUDED.updated_at`,
+    [
+      event.subscriptionId,
+      creatorId,
+      status,
+      event.currentPeriodStart,
+      event.currentPeriodEnd,
+      event.occurredAt,
+      event.eventId,
+      event.eventType,
+      now,
+    ],
+  );
+  const counts = await extraBlockCounts(client, creatorId);
+  const newBlocks = beforePlan.tier === 'studio' ? counts.blocks : 0;
+  const clearsPending =
+    beforePlan.pendingTier === beforePlan.tier &&
+    beforePlan.pendingStudioExtraBlocks === newBlocks &&
+    counts.canceling === 0;
+  const projects = await loadProjects(client, creatorId);
+  const services = await loadServices(client, creatorId);
+  const beforeRestricted = restrictedServiceIds(
+    stateOf(beforePlan, now),
+    projects,
+    services,
+    now,
+  );
+  const updated = await client.query<PlanRow>(
+    `UPDATE creator_service_plan
+     SET studio_extra_blocks = $2,
+         pending_tier = CASE WHEN $3 THEN NULL ELSE pending_tier END,
+         pending_studio_extra_blocks =
+           CASE WHEN $3 THEN NULL ELSE pending_studio_extra_blocks END,
+         pending_effective_at = CASE WHEN $3 THEN NULL ELSE pending_effective_at END,
+         updated_at = $4
+     WHERE creator_id = $1
+     RETURNING ${planColumns}`,
+    [creatorId, newBlocks, clearsPending, now],
+  );
+  const afterPlan = planRecord(oneRow(updated.rows));
+  const afterRestricted = restrictedServiceIds(
+    stateOf(afterPlan, now),
+    projects,
+    services,
+    now,
+  );
+  const newlyRestricted = changedServices(
+    beforeRestricted,
+    afterRestricted,
+    projects,
+    services,
+    'restricted',
+  );
+  const newlyRestored = changedServices(
+    beforeRestricted,
+    afterRestricted,
+    projects,
+    services,
+    'restored',
+  );
+  await appendAudit(client, creatorId, {
+    actorType: 'system',
+    actorId: 'waffo_webhook',
+    entityType: 'service_plan',
+    entityId: creatorId,
+    action: 'service_plan_extra_block_webhook_updated',
+    before: {
+      status: beforePlan.status,
+      tier: beforePlan.tier,
+      studio_extra_blocks: beforePlan.studioExtraBlocks,
+      extra_block_order_id: event.subscriptionId,
+      extra_block_status: beforeAddon?.status ?? null,
+    },
+    after: {
+      status: afterPlan.status,
+      tier: afterPlan.tier,
+      studio_extra_blocks: afterPlan.studioExtraBlocks,
+      extra_block_order_id: event.subscriptionId,
+      extra_block_status: status,
+      pending_studio_extra_blocks: afterPlan.pendingStudioExtraBlocks,
+    },
+    occurredAt: now,
+  });
+  for (const service of newlyRestricted)
+    await appendAudit(client, creatorId, {
+      actorType: 'system',
+      actorId: 'waffo_webhook',
+      entityType: 'project_service',
+      entityId: service.id,
+      action: 'project_service_restricted',
+      before: { restricted: false },
+      after: {
+        restricted: true,
+        reason: 'over_live_slots',
+        project_id: service.projectId,
+      },
+      occurredAt: now,
+      projectId: service.projectId,
+    });
+  for (const service of newlyRestored)
+    await appendAudit(client, creatorId, {
+      actorType: 'system',
+      actorId: 'waffo_webhook',
+      entityType: 'project_service',
+      entityId: service.id,
+      action: 'project_service_restored',
+      before: { restricted: true },
+      after: { restricted: false, project_id: service.projectId },
+      occurredAt: now,
+      projectId: service.projectId,
+    });
+  return { changed: true, creatorId, newlyRestricted, newlyRestored };
+}
+
 export class PostgresServicePlanStore implements ServicePlanStore {
   constructor(private readonly pool: Pool) {}
 
@@ -363,206 +888,35 @@ export class PostgresServicePlanStore implements ServicePlanStore {
   async applySubscriptionEvent(input: {
     event: ServicePlanWebhookEvent;
     now: Date;
-  }): Promise<ServicePlanChange & { creatorId: string }> {
+  }): Promise<ServicePlanChange & { creatorId?: string }> {
     const { event, now } = input;
     return transaction(this.pool, async (client) => {
-      let found: { creator_id: string } | undefined;
-      if (event.subscriptionId) {
-        const bySubscription = await client.query<{ creator_id: string }>(
-          `SELECT creator_id FROM creator_service_plan
-           WHERE paddle_subscription_id = $1`,
-          [event.subscriptionId],
-        );
-        found = bySubscription.rows[0];
-      }
-      if (!found && event.customerId) {
-        const byCustomer = await client.query<{ creator_id: string }>(
-          `SELECT creator_id FROM creator_service_plan
-           WHERE paddle_customer_id = $1`,
-          [event.customerId],
-        );
-        found = byCustomer.rows[0];
-      }
-      let creatorId = found?.creator_id ?? event.creatorId;
-      if (found && event.creatorId && event.creatorId !== found.creator_id)
-        throw new CommerceError(
-          'invalid_request',
-          'subscription does not match creator',
-        );
-      if (!creatorId)
-        throw new CommerceError('not_found', 'service plan not found');
-      if (!found) {
-        const existing = await client.query<{ creator_id: string }>(
-          `SELECT creator_id FROM creator_service_plan WHERE creator_id = $1`,
-          [creatorId],
-        );
-        if (existing.rowCount === 0) {
-          const creator = await client.query(
-            `SELECT 1 FROM creator WHERE id = $1`,
-            [creatorId],
-          );
-          if (!creator.rowCount)
-            throw new CommerceError('invalid_request', 'unknown creator');
-          await client.query(
-            `INSERT INTO creator_service_plan (creator_id)
-             VALUES ($1) ON CONFLICT (creator_id) DO NOTHING`,
-            [creatorId],
-          );
-        }
-      }
-      const locked = await lockPlan(client, creatorId);
-      creatorId = locked.creator_id;
-      const beforePlan = planRecord(locked);
-      if (
-        locked.last_event_id === event.eventId ||
-        (locked.last_event_at &&
-          event.occurredAt.getTime() <= locked.last_event_at.getTime())
-      ) {
-        return {
-          changed: false,
-          creatorId,
-          newlyRestricted: [],
-          newlyRestored: [],
-        };
-      }
-      const projects = await loadProjects(client, creatorId);
-      const services = await loadServices(client, creatorId);
-      const beforeRestricted = restrictedServiceIds(
-        stateOf(beforePlan, now),
-        projects,
-        services,
-        now,
+      const dedupe = await client.query(
+        `INSERT INTO creator_service_plan_webhook_event
+           (event_type, event_id, received_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (event_type, event_id) DO NOTHING
+         RETURNING event_id`,
+        [event.eventType, event.eventId, now],
       );
-      const clearsPending =
-        event.status === 'canceled' ||
-        (event.status === 'active' && beforePlan.pendingEffectiveAt === null) ||
-        (beforePlan.pendingTier === event.tier &&
-          beforePlan.pendingStudioExtraBlocks === event.studioExtraBlocks);
-      const pendingTier = clearsPending ? null : beforePlan.pendingTier;
-      const pendingBlocks = clearsPending
-        ? null
-        : beforePlan.pendingStudioExtraBlocks;
-      const pendingEffectiveAt = clearsPending
-        ? null
-        : beforePlan.pendingEffectiveAt;
-      const updated = await client.query<PlanRow>(
-        `UPDATE creator_service_plan
-         SET paddle_subscription_id = COALESCE($2, paddle_subscription_id),
-             paddle_customer_id = COALESCE($3, paddle_customer_id),
-             status = $4,
-             tier = $5,
-             studio_extra_blocks = $6,
-             current_period_start = COALESCE($7, current_period_start),
-             current_period_end = $8,
-             grace_ends_at = $9,
-             pending_tier = $10,
-             pending_studio_extra_blocks = $11,
-             pending_effective_at = $12,
-             last_event_at = $13,
-             last_event_id = $14,
-             updated_at = $15
-         WHERE creator_id = $1
-         RETURNING ${planColumns}`,
-        [
-          creatorId,
-          event.subscriptionId,
-          event.customerId,
-          event.status,
-          event.tier,
-          event.studioExtraBlocks,
-          event.currentPeriodStart,
-          event.currentPeriodEnd,
-          event.graceEndsAt,
-          pendingTier,
-          pendingBlocks,
-          pendingEffectiveAt,
-          event.occurredAt,
-          event.eventId,
-          now,
-        ],
-      );
-      const afterPlan = planRecord(oneRow(updated.rows));
-      const afterRestricted = restrictedServiceIds(
-        stateOf(afterPlan, now),
-        projects,
-        services,
-        now,
-      );
-      const newlyRestricted = changedServices(
-        beforeRestricted,
-        afterRestricted,
-        projects,
-        services,
-        'restricted',
-      );
-      const newlyRestored = changedServices(
-        beforeRestricted,
-        afterRestricted,
-        projects,
-        services,
-        'restored',
-      );
-      await appendAudit(client, creatorId, {
-        actorType: 'system',
-        actorId: 'paddle_webhook',
-        entityType: 'service_plan',
-        entityId: creatorId,
-        action: 'service_plan_webhook_updated',
-        before: {
-          status: beforePlan.status,
-          tier: beforePlan.tier,
-          studio_extra_blocks: beforePlan.studioExtraBlocks,
-          subscription_id: beforePlan.paddleSubscriptionId,
-        },
-        after: {
-          status: afterPlan.status,
-          tier: afterPlan.tier,
-          studio_extra_blocks: afterPlan.studioExtraBlocks,
-          subscription_id: afterPlan.paddleSubscriptionId,
-          current_period_start:
-            afterPlan.currentPeriodStart?.toISOString() ?? null,
-          current_period_end: afterPlan.currentPeriodEnd?.toISOString() ?? null,
-          pending_tier: afterPlan.pendingTier,
-          pending_studio_extra_blocks: afterPlan.pendingStudioExtraBlocks,
-          grace_ends_at: afterPlan.graceEndsAt?.toISOString() ?? null,
-        },
-        occurredAt: now,
-      });
-      for (const service of newlyRestricted)
-        await appendAudit(client, creatorId, {
-          actorType: 'system',
-          actorId: 'paddle_webhook',
-          entityType: 'project_service',
-          entityId: service.id,
-          action: 'project_service_restricted',
-          before: { restricted: false },
-          after: {
-            restricted: true,
-            reason: 'over_live_slots',
-            project_id: service.projectId,
-          },
-          occurredAt: now,
-          projectId: service.projectId,
-        });
-      for (const service of newlyRestored)
-        await appendAudit(client, creatorId, {
-          actorType: 'system',
-          actorId: 'paddle_webhook',
-          entityType: 'project_service',
-          entityId: service.id,
-          action: 'project_service_restored',
-          before: { restricted: true },
-          after: { restricted: false, project_id: service.projectId },
-          occurredAt: now,
-          projectId: service.projectId,
-        });
-      return {
-        changed: true,
-        creatorId,
-        newlyRestricted,
-        newlyRestored,
-      };
+      if (dedupe.rowCount === 0)
+        return { changed: false, newlyRestricted: [], newlyRestored: [] };
+      if (event.scope === 'extra_block')
+        return applyExtraBlockEvent(client, event, now);
+      return applyPlanEvent(client, event, now);
     });
+  }
+
+  async listCancellableExtraBlockOrderIds(
+    creatorId: string,
+  ): Promise<string[]> {
+    const result = await this.pool.query<{ order_id: string }>(
+      `SELECT order_id FROM creator_service_plan_extra_block
+       WHERE creator_id = $1 AND status IN ('active', 'past_due')
+       ORDER BY created_at ASC, order_id ASC`,
+      [creatorId],
+    );
+    return result.rows.map((row) => row.order_id);
   }
 
   async sweep(now: Date): Promise<ServicePlanSweepEvent[]> {

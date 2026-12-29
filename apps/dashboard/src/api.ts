@@ -38,6 +38,7 @@ import type {
   SaveProjectConfigRequest,
   SaveProjectMarketplaceRequest,
   ServicePlanChangeRequest,
+  ServicePlanChangeView,
   ServicePlanCheckoutRequest,
   ServicePlanCheckoutView,
   ServicePlanView,
@@ -95,7 +96,7 @@ export const api = {
       input,
     ),
   changeServicePlan: (input: ServicePlanChangeRequest) =>
-    request<ServicePlanView>('POST', '/v1/service-plan/change', input),
+    request<ServicePlanChangeView>('POST', '/v1/service-plan/change', input),
   promoteProject: (id: string) =>
     request<ProjectView>(
       'POST',
