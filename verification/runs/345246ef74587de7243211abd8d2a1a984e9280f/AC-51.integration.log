@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/fake-buyer/src/server.integration.test.ts:
+(pass) fake-buyer server > drives the whole money path against the fake creator and reports every step [414.03ms]
+
+::endgroup::
+
+ 1 pass
+ 2 filtered out
+ 0 fail
+ 23 expect() calls
+Ran 1 test across 1 file. [897.00ms]

@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/observability/src/index.test.ts:
+(pass) run log > drops secret-shaped fields and email-shaped values [0.72ms]
+(pass) observability log standard > refuses a line that is missing a required field or invents an event [0.30ms]
+(pass) observability log standard > drops and refuses a use-link code in a field or value [0.30ms]
+
+::endgroup::
+
+ 3 pass
+ 21 filtered out
+ 0 fail
+ 11 expect() calls
+Ran 3 tests across 1 file. [10.00ms]

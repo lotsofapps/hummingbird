@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > applies an item coupon once and snapshots the discount [72.45ms]
+(pass) Postgres commerce store > lets exactly one of two concurrent checkouts take the last coupon use [69.72ms]
+(pass) Postgres commerce store > refuses an expired coupon before creating an order [62.82ms]
+(pass) Postgres commerce store > does not rewrite an order when its coupon changes [63.65ms]
+
+::endgroup::
+
+ 4 pass
+ 43 filtered out
+ 0 fail
+ 10 expect() calls
+Ran 4 tests across 1 file. [672.00ms]

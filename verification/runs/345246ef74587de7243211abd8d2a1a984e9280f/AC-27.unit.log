@@ -1,0 +1,27 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:37:59.071Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:37:59.072Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:37:59.073Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:37:59.105Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/auth/providers","status":200,"duration_ms":4,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-29T15:37:59.107Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/auth/login/oidc","status":302,"duration_ms":1,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-4","ts":"2026-12-29T15:37:59.110Z","event":"request.completed","run_id":"req-4","method":"GET","route":"unmatched","status":404,"duration_ms":1,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-5","ts":"2026-12-29T15:37:59.111Z","event":"request.completed","run_id":"req-5","method":"GET","route":"unmatched","status":404,"duration_ms":0,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:37:59.113Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:37:59.113Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:37:59.113Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:37:59.113Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:37:59.122Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/auth/providers","status":200,"duration_ms":0,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-29T15:37:59.122Z","event":"request.completed","run_id":"req-2","method":"GET","route":"unmatched","status":404,"duration_ms":0,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-3","ts":"2026-12-29T15:37:59.123Z","event":"request.completed","run_id":"req-3","method":"GET","route":"unmatched","status":404,"duration_ms":0,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-4","ts":"2026-12-29T15:37:59.124Z","event":"request.completed","run_id":"req-4","method":"GET","route":"unmatched","status":404,"duration_ms":0,"outcome":"refused"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator-api server > offers only the providers whose credentials are complete and refuses the rest [115.17ms]
+
+::endgroup::
+
+ 1 pass
+ 180 filtered out
+ 0 fail
+ 15 expect() calls
+Ran 1 test across 1 file. [275.00ms]

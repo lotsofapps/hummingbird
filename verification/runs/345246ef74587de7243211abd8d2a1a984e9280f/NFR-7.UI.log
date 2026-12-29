@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > replaces the endpoint URL, keeps the stored secret, and regenerates it once [2469.87ms]
+(pass) dashboard visual > adds an endpoint, generates the service secret once and never shows it again [2261.26ms]
+
+::endgroup::
+
+ 2 pass
+ 93 filtered out
+ 0 fail
+ 62 expect() calls
+Ran 2 tests across 1 file. [5.76s]

@@ -1,0 +1,29 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.726Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.727Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.727Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.727Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:16.760Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/tickets","status":401,"duration_ms":6,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.763Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.763Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.763Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.763Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:16.774Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/tickets","status":404,"duration_ms":4,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.775Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.775Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.775Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:16.775Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:16.788Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/tickets","status":409,"duration_ms":6,"outcome":"refused"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) off-platform ticket routes > refuses a mint without an API token and writes nothing [95.12ms]
+(pass) off-platform ticket routes > refuses a mint naming another tenant's item and writes nothing [12.71ms]
+(pass) off-platform ticket routes > answers a repeated mint for a spent ticket with a conflict, not a server error [14.84ms]
+
+::endgroup::
+
+ 3 pass
+ 178 filtered out
+ 0 fail
+ 14 expect() calls
+Ran 3 tests across 1 file. [283.00ms]

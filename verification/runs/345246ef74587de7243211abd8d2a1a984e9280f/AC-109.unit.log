@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/index.test.ts:
+(pass) ledger use cases > includes the access secret, units and ttl in the idempotency payload [1.13ms]
+(pass) ledger use cases > resolves the entitlement from the access secret alone [0.34ms]
+(pass) ledger use cases > refuses an unknown access secret before it prices the operation [0.33ms]
+
+::endgroup::
+
+ 3 pass
+ 6 filtered out
+ 0 fail
+ 9 expect() calls
+Ran 3 tests across 1 file. [19.00ms]

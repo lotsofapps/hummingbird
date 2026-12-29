@@ -1,0 +1,30 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/usage-api/src/server.test.ts:
+(pass) usage API operational routes > logs usage steps under the run id the caller sent [86.21ms]
+
+::endgroup::
+
+::group::packages/observability/src/index.test.ts:
+(pass) run log > writes one structured line with the event name and the run id [0.21ms]
+(pass) run log > drops secret-shaped fields and email-shaped values [0.13ms]
+(pass) observability log standard > refuses a line that is missing a required field or invents an event [0.28ms]
+
+::endgroup::
+
+::group::packages/application/src/run-events.test.ts:
+(pass) run event persistence > does not call the port when the line is refused for a secret-shaped field [0.15ms]
+(pass) run event persistence > does not fail the call when the row write fails, and warns with the run id [50.48ms]
+
+::endgroup::
+
+::group::packages/providers/src/creator-http.test.ts:
+(pass) providers creator http > sends the run id to the creator service and logs it with the answer [19.81ms]
+
+::endgroup::
+
+ 7 pass
+ 79 filtered out
+ 0 fail
+ 34 expect() calls
+Ran 7 tests across 4 files. [318.00ms]

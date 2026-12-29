@@ -1,0 +1,17 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/console/consoleView.test.tsx:
+(pass) console view rules > defaults to live when the account has a live project and sandbox otherwise [0.18ms]
+(pass) console view rules > lists only active projects whose status matches the view [0.16ms]
+(pass) console view rules > keeps only orders whose stored mode matches the view [0.14ms]
+(pass) console env picker > shows the current view on the picker button with a matching swatch [10.63ms]
+(pass) console env picker > lists both rows with descriptions, checked state and a Current mark on the active view [1.78ms]
+(pass) project sheet view filter > lists only projects in the current console view and explains the scope [4.37ms]
+
+::endgroup::
+
+ 6 pass
+ 1 filtered out
+ 0 fail
+ 38 expect() calls
+Ran 6 tests across 1 file. [100.00ms]

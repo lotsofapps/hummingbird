@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > closes due unpaid platform orders and records one audit row [82.47ms]
+(pass) Postgres commerce store > refuses a paid notice at or after payment_due_at without changing the order [88.26ms]
+
+::endgroup::
+
+ 2 pass
+ 45 filtered out
+ 0 fail
+ 11 expect() calls
+Ran 2 tests across 1 file. [574.00ms]

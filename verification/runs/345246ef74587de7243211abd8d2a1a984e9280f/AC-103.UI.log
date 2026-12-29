@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/buyer/src/buyer.visual.test.ts:
+(pass) buyer visual > every buyer page renders at 390 and 1280 px without console error or 5xx [6663.36ms]
+(pass) buyer visual > renders and buys with JavaScript disabled [628.77ms]
+(pass) buyer visual > renders the six buyer themes at both widths [3966.74ms]
+
+::endgroup::
+
+ 3 pass
+ 13 filtered out
+ 0 fail
+ 45 expect() calls
+Ran 3 tests across 1 file. [12.08s]

@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/commerce.test.ts:
+(pass) commerce use cases > serves saved display metadata and checks creator availability on each offer load [1.58ms]
+
+::endgroup::
+
+ 1 pass
+ 81 filtered out
+ 0 fail
+ 5 expect() calls
+Ran 1 test across 1 file. [20.00ms]

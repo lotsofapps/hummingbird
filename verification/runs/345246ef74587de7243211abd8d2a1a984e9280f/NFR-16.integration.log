@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > queues one confirmation alert and marks its delivery [83.07ms]
+(pass) Postgres commerce store > alerts once at fifteen minutes after payment and keeps retrying without a claim [75.57ms]
+(pass) Postgres commerce store > queues one alert when a confirmation requires resolution [71.08ms]
+(pass) Postgres commerce store > refuses fulfillment after the order requires resolution [72.26ms]
+
+::endgroup::
+
+ 4 pass
+ 43 filtered out
+ 0 fail
+ 12 expect() calls
+Ran 4 tests across 1 file. [698.00ms]

@@ -1,0 +1,67 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.332Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.333Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.333Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.333Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:45.366Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/connections","status":201,"duration_ms":8,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.369Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.369Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.369Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.369Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:45.376Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/v1/connections","status":200,"duration_ms":1,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.379Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.379Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.379Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.379Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:45.390Z","event":"request.completed","run_id":"req-1","method":"PUT","route":"/v1/connections/:id","status":200,"duration_ms":2,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.395Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.395Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.395Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.395Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:45.403Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/connections/:id/secret","status":200,"duration_ms":1,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.405Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.405Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.405Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.405Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:45.413Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/connections/:id/test","status":200,"duration_ms":1,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.414Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.414Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.414Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.414Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:45.420Z","event":"request.completed","run_id":"req-1","method":"PUT","route":"/v1/connections/:id","status":422,"duration_ms":1,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.421Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.421Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.421Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-29T15:38:45.421Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-29T15:38:45.426Z","event":"request.completed","run_id":"req-1","method":"PUT","route":"/v1/connections/:id","status":422,"duration_ms":1,"outcome":"refused"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator-api server > generates a service secret on create and never returns it again [104.41ms]
+(pass) creator-api server > replaces the endpoint URL and keeps the stored service secret [13.07ms]
+(pass) creator-api server > regenerates the service secret in place without a probe [22.53ms]
+(pass) creator-api server > refuses a save whose endpoint rejects the service secret and keeps the old one [13.25ms]
+
+::endgroup::
+
+::group::apps/creator-api/src/env.test.ts:
+(pass) env matrix > the promotion matrix lists every variable the code reads [8.15ms]
+(pass) env matrix > gives every matrix row a staging and a production value [0.49ms]
+
+::endgroup::
+
+::group::packages/observability/src/index.test.ts:
+(pass) run log > drops secret-shaped fields and email-shaped values [0.28ms]
+(pass) observability log standard > drops and refuses a use-link code in a field or value [0.34ms]
+
+::endgroup::
+
+::group::packages/application/src/notifications.test.ts:
+(pass) notification email > stores the address encrypted and never returns it in full [0.68ms]
+
+::endgroup::
+
+ 9 pass
+ 212 filtered out
+ 0 fail
+ 282 expect() calls
+Ran 9 tests across 4 files. [330.00ms]
