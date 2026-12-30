@@ -1984,7 +1984,8 @@ body:has(.hb) { padding-bottom: 0; }
   white-space: nowrap;
   border: 0;
 }
-.hb a.f-who {
+.hb .frame a.f-who {
+  color: var(--hb-cream);
   text-decoration: none;
   cursor: pointer;
 }
