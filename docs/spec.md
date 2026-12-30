@@ -1,4 +1,4 @@
-<!-- specs:locked:f2a466b 2026-12-30 type=spec -->
+<!-- specs:locked:STAMP 2026-12-30 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -1630,7 +1630,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The stated behavior and limits hold in the tested scope.
 - **Reject**: A stated requirement, limit, refusal, or retention rule fails.
 - **Verify**: unit | oracle: assertion | double allowed: n/a
-- **Points to**: architecture#load-bearing-structure @ sha256:4395c4aeef384c315211b3ae116faae05477331ace82f161531a856b3e882958; architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75
+- **Points to**: architecture#load-bearing-structure @ sha256:4395c4aeef384c315211b3ae116faae05477331ace82f161531a856b3e882958; architecture#cross-cutting-concerns @ sha256:1f5af9546d374c0889c1d202049f41c60b0164f0b1b49e1c3c1371047519aad0
 - **From**: V1 spec v1.55 — NFR `nfr-deploy-parity`
 - **Status**: current
 
