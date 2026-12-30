@@ -1,4 +1,4 @@
-<!-- specs:locked:STAMP 2026-12-30 type=architecture -->
+<!-- specs:locked:f2a466b 2026-12-30 type=architecture -->
 
 ## Link contract
 - **upstream** (this doc relies on): docs/spec.md, docs/system-design.md
