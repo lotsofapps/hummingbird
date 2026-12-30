@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/offers.integration.test.ts:
+(pass) Postgres offer store > derives the item endpoint, connection and product reference from the project [69.58ms]
+(pass) Postgres offer store > normalizes the derived endpoint and refuses an item without a project endpoint [71.41ms]
+
+::endgroup::
+
+ 2 pass
+ 40 filtered out
+ 0 fail
+ 8 expect() calls
+Ran 2 tests across 1 file. [433.00ms]

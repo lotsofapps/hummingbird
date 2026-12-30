@@ -1,0 +1,18 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > uses the project checkout page for every offer and falls back to none [57.85ms]
+
+::endgroup::
+
+::group::packages/db/src/offers.integration.test.ts:
+(pass) Postgres offer store > stores per-mode config with payment path and checkout URL [65.58ms]
+(pass) Postgres offer store > stores one HTTPS checkout page on the project [55.00ms]
+
+::endgroup::
+
+ 3 pass
+ 86 filtered out
+ 0 fail
+ 16 expect() calls
+Ran 3 tests across 2 files. [508.00ms]

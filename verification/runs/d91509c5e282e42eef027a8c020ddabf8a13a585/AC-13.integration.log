@@ -1,0 +1,18 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/publish.integration.test.ts:
+(pass) publish against the fake creator > publishes stored display metadata without calling the creator [146.80ms]
+(pass) publish against the fake creator > asks the creator for availability on each public page load [105.56ms]
+
+::endgroup::
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > serves the saved display metadata without a creator fetch [51.26ms]
+
+::endgroup::
+
+ 3 pass
+ 51 filtered out
+ 0 fail
+ 10 expect() calls
+Ran 3 tests across 2 files. [678.00ms]

@@ -1,0 +1,33 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/fake-creator/src/platform.test.ts:
+(pass) fake-creator platform target > uses the development origin when no target is named outside production [0.41ms]
+(pass) fake-creator platform target > requires an explicit target in production [0.10ms]
+
+::endgroup::
+
+::group::apps/fake-creator/src/stack.test.ts:
+(pass) stack contract > starts the same services from one compose file for every environment [1.27ms]
+(pass) stack contract > pulls the platform images from the registry the env names [0.23ms]
+(pass) stack contract > differing only in the env file starts the same stack [0.34ms]
+(pass) stack contract > implements the contract where traffic and TLS are the platform's job [0.76ms]
+(pass) stack contract > carries the whole env inventory, and gives each role what compose gives it [0.99ms]
+(pass) stack contract > names exactly the roles the contract names [0.39ms]
+(pass) a deployment target > names stg and prd, and says which adapter implements each [0.21ms]
+(pass) a deployment target > renders the env file a host runs, from three sources [116.91ms]
+(pass) a stack that says it is up > gates up on /readyz through the edge port [0.16ms]
+(pass) a stack that says it is up > tells 200 from everything else, and a closed port from both [15.66ms]
+
+::endgroup::
+
+::group::apps/creator-api/src/env.test.ts:
+(pass) env matrix > the promotion matrix lists every variable the code reads [7.14ms]
+(pass) env matrix > gives every matrix row a staging and a production value [0.37ms]
+
+::endgroup::
+
+ 14 pass
+ 24 filtered out
+ 0 fail
+ 414 expect() calls
+Ran 14 tests across 3 files. [201.00ms]

@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > saves per-mode payment config on the Project Payment topic page [921.00ms]
+
+::endgroup::
+
+ 1 pass
+ 94 filtered out
+ 0 fail
+ 22 expect() calls
+Ran 1 test across 1 file. [1.72s]

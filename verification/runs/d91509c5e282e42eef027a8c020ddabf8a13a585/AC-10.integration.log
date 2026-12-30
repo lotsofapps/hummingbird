@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/ledger.integration.test.ts:
+(pass) Postgres ledger > allows exactly the budget boundary and denies the next unit [280.17ms]
+(pass) Postgres ledger > allows an exact one-unit request and denies a two-unit request [46.54ms]
+
+::endgroup::
+
+ 2 pass
+ 23 filtered out
+ 0 fail
+ 4 expect() calls
+Ran 2 tests across 1 file. [564.00ms]

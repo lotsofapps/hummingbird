@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/connections.integration.test.ts:
+(pass) db connection store > records the creator as the actor of a creator-initiated change [42.43ms]
+(pass) db connection store > creates an endpoint only with a generated service secret [40.87ms]
+(pass) db connection store > regenerates the stored service secret in place and audits it [41.05ms]
+
+::endgroup::
+
+ 3 pass
+ 7 filtered out
+ 0 fail
+ 11 expect() calls
+Ran 3 tests across 1 file. [400.00ms]

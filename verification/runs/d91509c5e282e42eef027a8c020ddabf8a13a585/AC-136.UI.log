@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > renames a plan from the sheet and keeps versions and rollback working [712.14ms]
+(pass) dashboard visual > shows a rename collision refusal in the plan sheet [619.48ms]
+(pass) dashboard visual > deletes an unreferenced plan after a confirm naming the plan and versions [663.38ms]
+(pass) dashboard visual > shows which offers block a plan delete and keeps the plan [703.82ms]
+
+::endgroup::
+
+ 4 pass
+ 91 filtered out
+ 0 fail
+ 21 expect() calls
+Ran 4 tests across 1 file. [3.48s]

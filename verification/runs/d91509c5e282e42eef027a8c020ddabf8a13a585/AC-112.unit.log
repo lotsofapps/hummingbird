@@ -1,0 +1,33 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.541Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.542Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.542Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.542Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T08:02:32.566Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/items/:id/claim-code","status":200,"duration_ms":7,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.568Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.568Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.568Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.568Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T08:02:32.573Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/items/:id/claim-code","status":400,"duration_ms":1,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-30T08:02:32.574Z","event":"request.completed","run_id":"req-2","method":"POST","route":"/v1/items/:id/claim-code","status":400,"duration_ms":0,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-3","ts":"2026-12-30T08:02:32.575Z","event":"request.completed","run_id":"req-3","method":"POST","route":"/v1/items/:id/claim-code","status":400,"duration_ms":0,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-4","ts":"2026-12-30T08:02:32.575Z","event":"request.completed","run_id":"req-4","method":"POST","route":"/v1/items/:id/claim-code","status":400,"duration_ms":0,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-5","ts":"2026-12-30T08:02:32.576Z","event":"request.completed","run_id":"req-5","method":"POST","route":"/v1/items/:id/claim-code","status":400,"duration_ms":0,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.577Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.577Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.577Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T08:02:32.577Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T08:02:32.583Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/tickets","status":200,"duration_ms":2,"outcome":"ok"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) off-platform ticket routes > records an external payment code on the sale and returns only the claim code [70.80ms]
+(pass) off-platform ticket routes > refuses a payment code that is empty, too long or not printable ASCII [9.35ms]
+(pass) off-platform ticket routes > returns the payment code on a minted ticket link [7.67ms]
+
+::endgroup::
+
+ 3 pass
+ 178 filtered out
+ 0 fail
+ 27 expect() calls
+Ran 3 tests across 1 file. [206.00ms]

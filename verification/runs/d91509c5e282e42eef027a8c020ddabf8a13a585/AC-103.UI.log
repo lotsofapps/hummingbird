@@ -1,0 +1,16 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/buyer/src/buyer.visual.test.ts:
+(pass) buyer visual > every buyer page renders at 390 and 1280 px without console error or 5xx [6870.79ms]
+(pass) buyer visual > renders client pages and buys after validating the recovery email [829.92ms]
+(pass) buyer visual > re-checks availability on Try again without starting checkout [373.02ms]
+(pass) buyer visual > falls back to theme art and clears the email error with JavaScript on [1412.88ms]
+(pass) buyer visual > renders the six buyer themes at both widths [5033.36ms]
+
+::endgroup::
+
+ 5 pass
+ 12 filtered out
+ 0 fail
+ 66 expect() calls
+Ran 5 tests across 1 file. [15.22s]

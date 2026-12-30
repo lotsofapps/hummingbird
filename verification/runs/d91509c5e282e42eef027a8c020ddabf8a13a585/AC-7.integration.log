@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/ledger.integration.test.ts:
+(pass) Postgres ledger > replays settle five times without deducting twice [55.93ms]
+
+::endgroup::
+
+ 1 pass
+ 24 filtered out
+ 0 fail
+ 6 expect() calls
+Ran 1 test across 1 file. [293.00ms]

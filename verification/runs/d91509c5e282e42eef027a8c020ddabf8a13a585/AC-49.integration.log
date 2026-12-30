@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/publish.integration.test.ts:
+(pass) creator-api publish integration > issues the claim at once and joins the buyer run [188.00ms]
+
+::endgroup::
+
+ 1 pass
+ 6 filtered out
+ 0 fail
+ 14 expect() calls
+Ran 1 test across 1 file. [515.00ms]

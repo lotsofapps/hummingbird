@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > resolves an old slug link inside the selected project only [775.45ms]
+(pass) dashboard visual > opens an item-id offer from another project and selects its project [531.16ms]
+
+::endgroup::
+
+ 2 pass
+ 93 filtered out
+ 0 fail
+ 8 expect() calls
+Ran 2 tests across 1 file. [2.14s]

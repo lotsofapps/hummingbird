@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/fake-creator/src/stack.test.ts:
+(pass) stack contract > keeps the creator-side service out of the platform compose file [0.39ms]
+
+::endgroup::
+
+ 1 pass
+ 24 filtered out
+ 0 fail
+ 5 expect() calls
+Ran 1 test across 1 file. [20.00ms]

@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/index.test.ts:
+(pass) ledger use cases > passes the operation check and holds the requested units [0.82ms]
+
+::endgroup::
+
+ 1 pass
+ 8 filtered out
+ 0 fail
+ 3 expect() calls
+Ran 1 test across 1 file. [13.00ms]

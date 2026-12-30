@@ -1,0 +1,16 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/offers.integration.test.ts:
+(pass) db offers integration > renames every version and the current pointer while keeping version terms immutable [85.27ms]
+(pass) db offers integration > refuses a rename collision, missing plan or another project or creator [99.11ms]
+(pass) db offers integration > deletes an unreferenced plan with every version and its current pointer [89.29ms]
+(pass) db offers integration > refuses to delete a plan an offer still names and deletes nothing [73.63ms]
+(pass) db offers integration > refuses to delete a plan referenced by orders or entitlements [73.94ms]
+
+::endgroup::
+
+ 5 pass
+ 37 filtered out
+ 0 fail
+ 30 expect() calls
+Ran 5 tests across 1 file. [713.00ms]

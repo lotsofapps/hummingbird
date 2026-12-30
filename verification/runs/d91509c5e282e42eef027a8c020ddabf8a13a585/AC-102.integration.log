@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > finds a live public project with its theme, media and published offers [48.93ms]
+
+::endgroup::
+
+ 1 pass
+ 46 filtered out
+ 0 fail
+ 3 expect() calls
+Ran 1 test across 1 file. [335.00ms]
