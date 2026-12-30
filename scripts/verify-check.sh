@@ -6,9 +6,11 @@ cd "$ROOT"
 
 # Several checks can start together in one worktree. Serialize the one-time
 # install/build; after it succeeds a marker makes later checks skip the lock.
+# The lock lives in the worktree's git admin dir, which all checks share;
+# nix develop gives each check its own TMPDIR, so TMPDIR cannot coordinate them.
 SETUP_MARKER="$ROOT/node_modules/.verify-setup-complete"
 setup_key=$(printf '%s' "$ROOT" | cksum | awk '{print $1}')
-SETUP_LOCK="${TMPDIR:-/tmp}/hummingbird-verify-setup-${setup_key}.lock"
+SETUP_LOCK="$(git -C "$ROOT" rev-parse --absolute-git-dir)/hummingbird-verify-setup-${setup_key}.lock"
 SETUP_LOCK_DIR="${SETUP_LOCK}.d"
 SETUP_LOCK_HELD=false
 SETUP_LOCK_PIDLESS_STALE_SECONDS=1
