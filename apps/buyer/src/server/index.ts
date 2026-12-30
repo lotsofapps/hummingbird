@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// The static buyer build preview server. Production serves the build from
-// Cloudflare Pages with the function in apps/buyer/functions owning the proxy.
+// The buyer server: serves the static build and proxies public buyer routes to
+// CREATOR_API_UPSTREAM. Cloudflare Pages runs the same proxy as a Function.
 import { createBuyerServer } from './server.js';
 
 function integer(name: string, fallback: number): number {
@@ -23,6 +23,7 @@ const host = text('HOST') ?? '0.0.0.0';
 const buyer = createBuyerServer({
   version: text('HB_VERSION') ?? null,
   commit: text('HB_COMMIT') ?? null,
+  creatorApiUpstream: text('CREATOR_API_UPSTREAM'),
 });
 
 try {
