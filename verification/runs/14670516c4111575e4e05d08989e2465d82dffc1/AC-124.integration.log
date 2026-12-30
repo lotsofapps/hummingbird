@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > previews an unredeemed claim from its order snapshot and refuses after redemption [59.48ms]
+
+::endgroup::
+
+ 1 pass
+ 46 filtered out
+ 0 fail
+ 4 expect() calls
+Ran 1 test across 1 file. [322.00ms]

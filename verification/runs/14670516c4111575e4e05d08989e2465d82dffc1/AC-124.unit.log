@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/commerce.test.ts:
+(pass) commerce use cases > previews an unredeemed claim by hashed code without redeeming it [1.03ms]
+(pass) commerce use cases > answers one generic not_found for an unknown or redeemed claim preview [0.28ms]
+
+::endgroup::
+
+ 2 pass
+ 80 filtered out
+ 0 fail
+ 5 expect() calls
+Ran 2 tests across 1 file. [15.00ms]

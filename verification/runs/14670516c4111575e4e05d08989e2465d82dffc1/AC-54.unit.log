@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/fake-creator/src/stack.test.ts:
+(pass) stack contract > starts the same services from one compose file for every environment [1.20ms]
+(pass) stack contract > differing only in the env file starts the same stack [0.31ms]
+(pass) stack contract > implements the contract where traffic and TLS are the platform's job [0.72ms]
+
+::endgroup::
+
+ 3 pass
+ 22 filtered out
+ 0 fail
+ 106 expect() calls
+Ran 3 tests across 1 file. [19.00ms]

@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/offers.test.ts:
+(pass) offer use cases > refuses every selling write in an archived project and writes nothing [1.46ms]
+(pass) offer use cases > keeps offer reads working in an archived project [0.75ms]
+(pass) offer use cases > unarchives a project back to sandbox and records the transition [0.14ms]
+
+::endgroup::
+
+ 3 pass
+ 39 filtered out
+ 0 fail
+ 32 expect() calls
+Ran 3 tests across 1 file. [38.00ms]

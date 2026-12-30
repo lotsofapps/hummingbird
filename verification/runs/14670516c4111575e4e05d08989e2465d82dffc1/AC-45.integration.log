@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/offers.integration.test.ts:
+(pass) db offers integration > makes a new plan version current and supersedes exactly one [106.54ms]
+(pass) db offers integration > moves every offer on a plan to a new version and records the moved offers [108.55ms]
+
+::endgroup::
+
+ 2 pass
+ 40 filtered out
+ 0 fail
+ 19 expect() calls
+Ran 2 tests across 1 file. [477.00ms]

@@ -1,0 +1,41 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T05:19:51.031Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T05:19:51.032Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T05:19:51.032Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T05:19:51.032Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T05:19:51.050Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/healthz","status":200,"duration_ms":2,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-30T05:19:51.051Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/readyz","status":200,"duration_ms":0,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T05:19:51.053Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T05:19:51.054Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T05:19:51.054Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T05:19:51.054Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"error","service":"creator-api","req_id":"req-1","ts":"2026-12-30T05:19:51.058Z","event":"readiness.failed","cause":"database is down","msg":"readiness check failed"}
+{"level":"error","service":"creator-api","req_id":"req-1","ts":"2026-12-30T05:19:51.059Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/readyz","status":503,"duration_ms":1,"outcome":"failed"}
+{"level":"info","service":"usage-api","req_id":"req-1","ts":"2026-12-30T05:19:51.064Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/healthz","status":200,"duration_ms":0,"outcome":"ok"}
+{"level":"info","service":"usage-api","req_id":"req-2","ts":"2026-12-30T05:19:51.064Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/readyz","status":200,"duration_ms":0,"outcome":"ok"}
+{"level":"error","service":"usage-api","req_id":"req-1","ts":"2026-12-30T05:19:51.065Z","event":"readiness.failed","cause":"database is down","msg":"readiness check failed"}
+{"level":"error","service":"usage-api","req_id":"req-1","ts":"2026-12-30T05:19:51.065Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/readyz","status":503,"duration_ms":0,"outcome":"failed"}
+
+::group::apps/buyer/src/pagesFunction.test.ts:
+(pass) buyer Pages Function > answers health and version without caching [0.59ms]
+(pass) buyer Pages Function > answers 502 and 504 JSON when the upstream fails or times out [0.71ms]
+
+::endgroup::
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator API operational routes > reports liveness and readiness [57.75ms]
+(pass) creator API operational routes > fails readiness when the database is unreachable [7.34ms]
+
+::endgroup::
+
+::group::apps/usage-api/src/server.test.ts:
+(pass) usage API operational routes > reports liveness and readiness [2.85ms]
+(pass) usage API operational routes > fails readiness when the database is unreachable [1.35ms]
+
+::endgroup::
+
+ 6 pass
+ 200 filtered out
+ 0 fail
+ 25 expect() calls
+Ran 6 tests across 3 files. [180.00ms]

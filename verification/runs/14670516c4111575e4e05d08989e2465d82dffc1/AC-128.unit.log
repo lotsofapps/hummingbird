@@ -1,0 +1,16 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/commerce.test.ts:
+(pass) commerce use cases > hands the buyer to the creator checkout with a 30-minute payment window and reuses persisted results on retry [2.18ms]
+(pass) commerce use cases > uses the live mode checkout page for every offer and refuses when no path is chosen [0.44ms]
+(pass) commerce use cases > passes mode and offer detail in the handoff and refuses a mismatched paid notice mode [0.73ms]
+(pass) commerce use cases > puts the platform origin on the creator checkout handoff [0.23ms]
+(pass) commerce use cases > uses the same handoff parameter names for the buyer handoff and the console probe [0.78ms]
+
+::endgroup::
+
+ 5 pass
+ 77 filtered out
+ 0 fail
+ 36 expect() calls
+Ran 5 tests across 1 file. [17.00ms]

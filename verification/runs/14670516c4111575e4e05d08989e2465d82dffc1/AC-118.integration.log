@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/service-plan.integration.test.ts:
+(pass) db service plan integration > demotes a live project, frees live-service capacity, keeps configs and audits it [66.39ms]
+(pass) db service plan integration > refuses concurrent promotions beyond live-service capacity [56.51ms]
+
+::endgroup::
+
+ 2 pass
+ 12 filtered out
+ 0 fail
+ 12 expect() calls
+Ran 2 tests across 1 file. [363.00ms]

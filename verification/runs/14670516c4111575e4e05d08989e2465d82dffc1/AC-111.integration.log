@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/offers.integration.test.ts:
+(pass) creator-api combined offer integration > refuses selling writes in an archived project and restores them on unarchive [264.89ms]
+
+::endgroup::
+
+ 1 pass
+ 8 filtered out
+ 0 fail
+ 45 expect() calls
+Ran 1 test across 1 file. [577.00ms]

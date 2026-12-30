@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > shows per-item API use and manages one item-scoped integration link [1102.47ms]
+
+::endgroup::
+
+ 1 pass
+ 94 filtered out
+ 0 fail
+ 52 expect() calls
+Ran 1 test across 1 file. [1.85s]

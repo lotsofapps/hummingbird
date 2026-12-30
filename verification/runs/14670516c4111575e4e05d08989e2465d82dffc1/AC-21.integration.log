@@ -1,0 +1,18 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > queues one confirmation alert and marks its delivery [61.25ms]
+(pass) Postgres commerce store > alerts once at fifteen minutes after payment and keeps retrying without a claim [54.84ms]
+
+::endgroup::
+
+::group::packages/db/src/reads.integration.test.ts:
+(pass) Postgres reads integration > lists alerts newest first, scoped to the tenant, with delivery state [45.49ms]
+
+::endgroup::
+
+ 3 pass
+ 58 filtered out
+ 0 fail
+ 13 expect() calls
+Ran 3 tests across 2 files. [491.00ms]

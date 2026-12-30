@@ -1,0 +1,19 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > shows one project status badge, the status switch and the on-sale line on the Setup Project mode page [624.99ms]
+
+::endgroup::
+
+::group::apps/dashboard/src/console/ConsoleMessages.test.tsx:
+(pass) setup project mode page > shows the project status, mode switch, on-sale line and paused notice [5.23ms]
+(pass) setup project mode page > shows On sale for a selling project and no paused notice [0.70ms]
+(pass) setup project mode page > shows Go live for a sandbox project [0.72ms]
+
+::endgroup::
+
+ 4 pass
+ 97 filtered out
+ 0 fail
+ 37 expect() calls
+Ran 4 tests across 2 files. [1426.00ms]

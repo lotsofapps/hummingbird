@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > gives the item editor a wide sheet and drops the read-only provider row [1609.88ms]
+(pass) dashboard visual > adds one Back control that returns the offer at its old scroll position [1581.95ms]
+
+::endgroup::
+
+ 2 pass
+ 93 filtered out
+ 0 fail
+ 26 expect() calls
+Ran 2 tests across 1 file. [3.96s]

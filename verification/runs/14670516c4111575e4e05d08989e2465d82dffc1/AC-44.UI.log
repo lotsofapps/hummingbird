@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > fills the viewport at short, loading and long content, and never crops a sheet [2722.41ms]
+(pass) dashboard visual > opens a sale pane with its facts and reveals the code once [585.54ms]
+
+::endgroup::
+
+ 2 pass
+ 93 filtered out
+ 0 fail
+ 54 expect() calls
+Ran 2 tests across 1 file. [4.10s]

@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/service-plan.test.ts:
+(pass) service plan use cases > refuses checkout while the plan is restricted [0.53ms]
+(pass) service plan use cases > builds a 7-day grace window when a payment fails [0.91ms]
+(pass) service plan use cases > restricts services after past-due grace and reports them [0.45ms]
+
+::endgroup::
+
+ 3 pass
+ 19 filtered out
+ 0 fail
+ 4 expect() calls
+Ran 3 tests across 1 file. [14.00ms]
