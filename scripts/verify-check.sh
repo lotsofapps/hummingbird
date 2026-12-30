@@ -11,23 +11,80 @@ setup_key=$(printf '%s' "$ROOT" | cksum | awk '{print $1}')
 SETUP_LOCK="${TMPDIR:-/tmp}/hummingbird-verify-setup-${setup_key}.lock"
 SETUP_LOCK_DIR="${SETUP_LOCK}.d"
 SETUP_LOCK_HELD=false
+SETUP_LOCK_PIDLESS_STALE_SECONDS=1
+
+lock_dir_age_seconds() {
+  local dir="$1" now mtime
+  now=$(date +%s)
+  if ! mtime=$(stat -c %Y "$dir" 2>/dev/null); then
+    mtime=$(stat -f %m "$dir" 2>/dev/null) || return 1
+  fi
+  echo $((now - mtime))
+}
+
+lock_holder_alive() {
+  local pid="$1" command
+  [[ -n "$pid" ]] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  # A reused pid can belong to an unrelated live process. Only another
+  # verify-check run can hold this lock.
+  command=$(ps -p "$pid" -o command= 2>/dev/null || true)
+  [[ -z "$command" || "$command" == *verify-check.sh* ]]
+}
+
+reap_stale_lock() {
+  local observed_pid="$1" quarantine current_pid moved_pid
+  quarantine="${SETUP_LOCK_DIR}.stale.$$.${RANDOM}"
+  current_pid=$(cat "$SETUP_LOCK_DIR/pid" 2>/dev/null || true)
+  [[ "$current_pid" == "$observed_pid" ]] || return 1
+  mv "$SETUP_LOCK_DIR" "$quarantine" 2>/dev/null || return 1
+  moved_pid=$(cat "$quarantine/pid" 2>/dev/null || true)
+  if [[ -n "$moved_pid" && "$moved_pid" != "$observed_pid" ]] &&
+    lock_holder_alive "$moved_pid"; then
+    if [[ ! -e "$SETUP_LOCK_DIR" ]]; then
+      mv "$quarantine" "$SETUP_LOCK_DIR" 2>/dev/null || true
+    fi
+    return 1
+  fi
+  rm -rf "$quarantine"
+}
 
 setup_lock_acquire() {
   if command -v flock >/dev/null 2>&1; then
     exec 9>"$SETUP_LOCK"
     flock 9
   else
-    while ! mkdir "$SETUP_LOCK_DIR" 2>/dev/null; do
+    while true; do
+      if mkdir "$SETUP_LOCK_DIR" 2>/dev/null; then
+        if ! printf '%s\n' "$$" >"$SETUP_LOCK_DIR/pid" 2>/dev/null; then
+          continue
+        fi
+        # A waiter that saw the old lock just before we created this one may
+        # still be reaping it. Back off if our lock is no longer ours.
+        sleep 0.1
+        if [[ "$(cat "$SETUP_LOCK_DIR/pid" 2>/dev/null || true)" == "$$" ]]; then
+          break
+        fi
+        continue
+      fi
       if [[ -f "$SETUP_LOCK_DIR/pid" ]]; then
         holder=$(cat "$SETUP_LOCK_DIR/pid" 2>/dev/null || true)
-        if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
-          rm -rf "$SETUP_LOCK_DIR"
+        if [[ "$holder" == "$$" ]]; then
+          break
+        fi
+        if [[ -n "$holder" ]] && ! lock_holder_alive "$holder"; then
+          reap_stale_lock "$holder" || true
+          continue
+        fi
+      else
+        age=$(lock_dir_age_seconds "$SETUP_LOCK_DIR" 2>/dev/null || echo 0)
+        if [[ "$age" -ge "$SETUP_LOCK_PIDLESS_STALE_SECONDS" ]]; then
+          reap_stale_lock "" || true
           continue
         fi
       fi
       sleep 0.1
     done
-    echo "$$" >"$SETUP_LOCK_DIR/pid"
   fi
   SETUP_LOCK_HELD=true
 }
@@ -41,7 +98,12 @@ setup_lock_release() {
     flock -u 9 2>/dev/null || true
     exec 9>&-
   else
-    rm -rf "$SETUP_LOCK_DIR"
+    if [[ "$(cat "$SETUP_LOCK_DIR/pid" 2>/dev/null || true)" == "$$" ]]; then
+      quarantine="${SETUP_LOCK_DIR}.stale.$$.${RANDOM}"
+      if mv "$SETUP_LOCK_DIR" "$quarantine" 2>/dev/null; then
+        rm -rf "$quarantine"
+      fi
+    fi
   fi
 }
 
