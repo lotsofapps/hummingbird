@@ -434,6 +434,76 @@ describe('marketplace buy page', () => {
     expect(html).toContain('data-buy-form');
   });
 
+  it('keeps the preview coupon note when no live coupon state is passed', () => {
+    const html = renderBuyPage(item(), 'offerLink1234', {
+      idempotencyKey: key,
+    });
+    expect(html).toContain('<summary>Have a coupon?</summary>');
+    expect(html).toContain('<p>Coupon codes are entered at checkout.</p>');
+    expect(html).not.toContain('id="buyer-coupon"');
+    expect(html).not.toContain('data-buyer-coupon-apply');
+  });
+
+  it('renders the live coupon form and shows the discounted price for a valid code', () => {
+    const empty = renderBuyPage(item(), 'offerLink1234', {
+      idempotencyKey: key,
+      coupon: { code: '' },
+    });
+    expect(empty).toContain('<details class="disc buyer-coupon">');
+    expect(empty).toContain('for="buyer-coupon">Coupon code</label>');
+    expect(empty).toContain('id="buyer-coupon"');
+    expect(empty).toContain('autocomplete="off"');
+    expect(empty).toContain('maxlength="64"');
+    expect(empty).toContain('data-buyer-coupon-apply disabled>Apply</button>');
+    expect(empty).toContain('$20.00');
+
+    const checking = renderBuyPage(item(), 'offerLink1234', {
+      idempotencyKey: key,
+      coupon: { code: 'SAVE20', checking: true },
+    });
+    expect(checking).toContain('<details class="disc buyer-coupon" open>');
+    expect(checking).toContain('value="SAVE20"');
+    expect(checking).toContain(
+      'data-buyer-coupon-apply disabled>Checking…</button>',
+    );
+
+    const applied = renderBuyPage(
+      item({ price_minor: 2000 }),
+      'offerLink1234',
+      {
+        idempotencyKey: key,
+        coupon: {
+          code: 'SAVE20',
+          appliedCode: 'SAVE20',
+          discountMinor: 500,
+        },
+      },
+    );
+    expect(applied).toContain('<details class="disc buyer-coupon" open>');
+    expect(applied).toContain('value="SAVE20"');
+    expect(applied).toContain('Code SAVE20 applied · $5.00 off');
+    expect(applied).toContain('$15.00');
+    expect(applied).not.toContain('$20.00');
+  });
+
+  it('renders an invalid coupon error without changing the price', () => {
+    const html = renderBuyPage(item(), 'offerLink1234', {
+      idempotencyKey: key,
+      coupon: {
+        code: 'NOPE',
+        error: 'That code is not valid for this offer.',
+      },
+    });
+    expect(html).toContain('<details class="disc buyer-coupon" open>');
+    expect(html).toContain('value="NOPE"');
+    expect(html).toContain(
+      '<p class="buyer-coupon-error">That code is not valid for this offer.</p>',
+    );
+    expect(html).not.toContain('<p class="buyer-coupon-ok">');
+    expect(html).toContain('$20.00');
+    expect(html).toContain('>Apply</button>');
+  });
+
   it('shows the email error with the saved value and error accessibility attributes', () => {
     const html = renderBuyPage(item(), 'offerLink1234', {
       idempotencyKey: key,

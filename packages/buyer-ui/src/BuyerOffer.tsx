@@ -5,6 +5,7 @@ import { StorefrontPage } from './StorefrontView';
 import {
   buyPageDocument,
   isValidEmail,
+  type BuyPageCoupon,
   type BuyPageOptions,
 } from './storefront';
 
@@ -82,8 +83,11 @@ export function BuyerOffer({
 }) {
   const [item, setItem] = useState(initialItem);
   const [notice, setNotice] = useState<string | null>(null);
+  const [coupon, setCoupon] = useState<BuyPageCoupon>({ code: '' });
   const [idempotencyKey] = useState(freshIdempotencyKey);
   const emailRef = useRef('');
+  const couponInputRef = useRef('');
+  const couponBusyRef = useRef(false);
   const busyRef = useRef(false);
 
   useEffect(() => {
@@ -95,6 +99,7 @@ export function BuyerOffer({
     email: emailRef.current,
     idempotencyKey,
     notice,
+    coupon: { ...coupon, code: couponInputRef.current },
   };
   const document = buyPageDocument(item, identifier, options);
 
@@ -121,6 +126,45 @@ export function BuyerOffer({
     }
   }
 
+  async function applyCoupon(rawCode: string): Promise<void> {
+    const code = rawCode.trim();
+    if (!linkId || code === '' || couponBusyRef.current) return;
+    couponBusyRef.current = true;
+    setCoupon((current) => ({ ...current, checking: true, error: null }));
+    try {
+      const quote = await api.quoteCoupon({
+        sellable_item_link_id: linkId,
+        code,
+      });
+      const discountMinor = quote.discount_minor;
+      if (!quote.valid || discountMinor === undefined) {
+        setCoupon((current) => ({
+          ...current,
+          checking: false,
+          appliedCode: null,
+          discountMinor: null,
+          error: 'That code is not valid for this offer.',
+        }));
+        return;
+      }
+      setCoupon((current) => ({
+        ...current,
+        checking: false,
+        appliedCode: code,
+        discountMinor,
+        error: null,
+      }));
+    } catch (failure) {
+      setCoupon((current) => ({
+        ...current,
+        checking: false,
+        error: errorMessage(failure),
+      }));
+    } finally {
+      couponBusyRef.current = false;
+    }
+  }
+
   async function retryAvailability(form: HTMLFormElement): Promise<void> {
     if (!linkId || busyRef.current) return;
     busyRef.current = true;
@@ -143,10 +187,12 @@ export function BuyerOffer({
     busyRef.current = true;
     disableButton(form, true);
     try {
+      const appliedCode = coupon.appliedCode ?? undefined;
       const checkout = await api.beginCheckout({
         sellable_item_link_id: linkId,
         idempotency_key: idempotencyKey,
         ...(email ? { recovery_email: email } : {}),
+        ...(appliedCode ? { coupon_code: appliedCode } : {}),
       });
       if (typeof window !== 'undefined') {
         window.location.assign(checkout.checkout_url);
@@ -179,10 +225,35 @@ export function BuyerOffer({
     void startCheckout(form, email);
   }
 
+  function handleClick(event: SyntheticEvent<HTMLDivElement>) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const button = target.closest<HTMLButtonElement>(
+      'button[data-buyer-coupon-apply]',
+    );
+    if (!button) return;
+    event.preventDefault();
+    const form = button.closest('form[data-buy-form]');
+    const input = form?.querySelector<HTMLInputElement>('#buyer-coupon');
+    if (!input) return;
+    couponInputRef.current = input.value;
+    void applyCoupon(input.value);
+  }
+
   function handleInput(event: SyntheticEvent<HTMLDivElement>) {
     const target = event.target;
-    if (!(target instanceof HTMLInputElement) || target.name !== 'email')
+    if (!(target instanceof HTMLInputElement)) return;
+    if (target.id === 'buyer-coupon') {
+      couponInputRef.current = target.value;
+      const button = target
+        .closest('form')
+        ?.querySelector<HTMLButtonElement>('button[data-buyer-coupon-apply]');
+      if (button) {
+        button.disabled = couponBusyRef.current || target.value.trim() === '';
+      }
       return;
+    }
+    if (target.name !== 'email') return;
     emailRef.current = target.value;
     clearEmailError(target);
   }
@@ -192,6 +263,7 @@ export function BuyerOffer({
       document={document}
       onSubmit={handleSubmit}
       onInput={handleInput}
+      onClick={handleClick}
     />
   );
 }

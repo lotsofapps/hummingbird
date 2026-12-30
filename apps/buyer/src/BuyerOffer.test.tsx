@@ -53,6 +53,19 @@ describe('buyer offer', () => {
     expect(html).toContain('Buy now');
   });
 
+  it('renders the coupon disclosure with a code input and Apply button', () => {
+    const html = renderToStaticMarkup(
+      <BuyerOffer item={publicItem()} linkId="link-1" />,
+    );
+    expect(html).toContain('<details class="disc buyer-coupon">');
+    expect(html).toContain('for="buyer-coupon">Coupon code</label>');
+    expect(html).toContain('id="buyer-coupon"');
+    expect(html).toContain('autocomplete="off"');
+    expect(html).toContain('maxlength="64"');
+    expect(html).toContain('data-buyer-coupon-apply disabled>Apply</button>');
+    expect(html).not.toContain('Coupon codes are entered at checkout.');
+  });
+
   it('renders video and gallery media when links are set', () => {
     const html = renderToStaticMarkup(
       <BuyerOffer

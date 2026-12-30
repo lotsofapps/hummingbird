@@ -14,11 +14,20 @@ import {
 } from '@hummingbird/contracts';
 import { storefrontCss } from './storefront-css.js';
 
+export type BuyPageCoupon = {
+  code: string;
+  checking?: boolean;
+  appliedCode?: string | null;
+  discountMinor?: number | null;
+  error?: string | null;
+};
+
 export type BuyPageOptions = {
   email?: string;
   emailError?: boolean;
   idempotencyKey: string;
   notice?: string | null;
+  coupon?: BuyPageCoupon;
 };
 
 export type StorefrontDocument = {
@@ -640,6 +649,50 @@ function pausedNotice(item: PublicItem, buttonClass = 'btn'): string {
 <p class="fine">No account needed. By buying, you agree to the seller’s terms.</p>`;
 }
 
+function couponDiscount(options: BuyPageOptions): number | null {
+  const coupon = options.coupon;
+  if (!coupon?.appliedCode) return null;
+  return typeof coupon.discountMinor === 'number' ? coupon.discountMinor : null;
+}
+
+function couponAppliedNote(
+  item: PublicItem,
+  coupon: BuyPageCoupon,
+  discount: number | null,
+): string {
+  if (discount === null) return '';
+  const appliedCode = coupon.appliedCode ?? '';
+  return `\n    <p class="buyer-coupon-ok">Code ${escapeHtml(appliedCode)} applied · ${escapeHtml(formatMoney(discount, item.currency))} off</p>`;
+}
+
+function couponDisclosure(item: PublicItem, options: BuyPageOptions): string {
+  const coupon = options.coupon;
+  if (!coupon) {
+    return `<details class="disc">
+      <summary>Have a coupon?</summary>
+      <p>Coupon codes are entered at checkout.</p>
+    </details>`;
+  }
+  const checking = coupon.checking === true;
+  const discount = couponDiscount(options);
+  const error = coupon.error ?? '';
+  const open = checking || discount !== null || error !== '' ? ' open' : '';
+  const disabled = checking || coupon.code.trim() === '' ? ' disabled' : '';
+  const valueAttr = coupon.code ? ` value="${escapeHtml(coupon.code)}"` : '';
+  const applied = couponAppliedNote(item, coupon, discount);
+  const errorHtml = error
+    ? `\n    <p class="buyer-coupon-error">${escapeHtml(error)}</p>`
+    : '';
+  return `<details class="disc buyer-coupon"${open}>
+      <summary>Have a coupon?</summary>
+      <div class="buyer-coupon-row">
+        <label class="fieldlab" for="buyer-coupon">Coupon code</label>
+        <input id="buyer-coupon" class="mono" name="coupon_code" type="text" autocomplete="off" maxlength="64"${valueAttr}>
+        <button type="button" class="secondary" data-buyer-coupon-apply${disabled}>${checking ? 'Checking…' : 'Apply'}</button>
+      </div>${applied}${errorHtml}
+    </details>`;
+}
+
 function emailForm(
   item: PublicItem,
   linkId: string,
@@ -670,17 +723,22 @@ function emailForm(
       <summary>Why add an email?</summary>
       <p>We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.</p>
     </details>
-    <details class="disc">
-      <summary>Have a coupon?</summary>
-      <p>Coupon codes are entered at checkout.</p>
-    </details>${retryNote}
+    ${couponDisclosure(item, options)}${retryNote}
     <button class="btn" type="submit">${unknown ? 'Try again' : 'Buy now'}</button>
     <p class="fine">No account needed. By buying, you agree to the seller’s terms.</p>
   </form>`;
 }
 
-function priceBlock(item: PublicItem, theme: MarketplaceTheme): string {
-  const price = formatMoney(item.price_minor, item.currency);
+function priceBlock(
+  item: PublicItem,
+  theme: MarketplaceTheme,
+  options?: BuyPageOptions,
+): string {
+  const discount = options ? couponDiscount(options) : null;
+  const price = formatMoney(
+    discount === null ? item.price_minor : item.price_minor - discount,
+    item.currency,
+  );
   const meta = `${quotaMeta(item.quota, item.quota_unit, item.validity_seconds)} from claim`;
   if (theme === 'slip') {
     return `<div class="slip-row"><span class="plabel">Price</span><span class="price-lg">${escapeHtml(price)}</span></div>
@@ -711,7 +769,7 @@ function buyFormOrPaused(input: BuyContentInput): string {
 }
 
 function buyContentExhibit(input: BuyContentInput): string {
-  const { item, project, notice } = input;
+  const { item, project, options, notice } = input;
   const projectPath = `/p/${encodeURIComponent(project.public_id)}`;
   const position = offerPositionOf(item.offer_position, 1);
   const video = videoHtml({
@@ -746,7 +804,7 @@ function buyContentExhibit(input: BuyContentInput): string {
       ${includedListClass(item, 'get')}
     </div>
     <aside class="buybox" aria-label="Price and purchase">
-      ${priceBlock(item, 'exhibit')}
+      ${priceBlock(item, 'exhibit', options)}
       ${notice}
       ${buyFormOrPaused(input)}
     </aside>
@@ -759,7 +817,7 @@ function buyContentExhibit(input: BuyContentInput): string {
 }
 
 function buyContentIndex(input: BuyContentInput): string {
-  const { item, project, notice } = input;
+  const { item, project, options, notice } = input;
   const projectPath = `/p/${encodeURIComponent(project.public_id)}`;
   const position = offerPositionOf(item.offer_position, 1);
   const cover = offerCoverHtml({
@@ -785,7 +843,7 @@ function buyContentIndex(input: BuyContentInput): string {
       ${descriptionHtml(item.description)}
     </div>
     <aside class="buybox" aria-label="Price and purchase">
-      ${priceBlock(item, 'index')}
+      ${priceBlock(item, 'index', options)}
       ${notice}
       ${buyFormOrPaused(input)}
     </aside>
@@ -852,7 +910,7 @@ function buyContentStandard(
     ${descriptionHtml(item.description)}
     ${gallery}
     <section class="${boxClass}" aria-label="Price and purchase">
-      ${priceBlock(item, theme)}
+      ${priceBlock(item, theme, options)}
       ${notice}
       ${purchase}
     </section>

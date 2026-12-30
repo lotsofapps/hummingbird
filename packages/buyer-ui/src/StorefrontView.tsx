@@ -41,10 +41,12 @@ export function StorefrontPage({
   document,
   onSubmit,
   onInput,
+  onClick,
 }: {
   document: StorefrontDocument;
   onSubmit?: (event: SyntheticEvent<HTMLDivElement>) => void;
   onInput?: (event: SyntheticEvent<HTMLDivElement>) => void;
+  onClick?: (event: SyntheticEvent<HTMLDivElement>) => void;
 }) {
   useDocumentChrome(document.title, document.theme, document.accent);
   return (
@@ -56,6 +58,7 @@ export function StorefrontPage({
         data-buyer-theme={document.theme}
         onSubmit={onSubmit}
         onInput={onInput}
+        onClick={onClick}
         dangerouslySetInnerHTML={{ __html: document.content }}
       />
     </>
