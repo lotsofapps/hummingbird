@@ -50,7 +50,7 @@ jobs:
           set +e
           out="${RUNNER_TEMP}/spec-gate-run"
           nix run "${SPEC_GATE_REPO}/${SPEC_GATE_REV}" -- verify \
-            --base "origin/${BASE_REF}" --head "${HEAD_SHA}" --out "${out}" --jobs 1
+            --base "origin/${BASE_REF}" --head "${HEAD_SHA}" --out "${out}" --jobs 4
           verify_code=$?
           publish_code=0
           # Publish whenever a record exists, including when verify exited 1
