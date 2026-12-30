@@ -1016,3 +1016,63 @@ button, input, summary { color: inherit; }
 .t-pillow h1.title, .t-pillow h1.buy-title, .t-pillow .name, .t-pillow .bname, .t-pillow .desc, .t-pillow .included li, .t-pillow .back, .t-pillow .side, .t-pillow .foot span, .t-pillow .blocked h1,
 .t-prompt h1.title, .t-prompt h1.buy-title, .t-prompt .name, .t-prompt .bname, .t-prompt .desc, .t-prompt .included li, .t-prompt .back, .t-prompt .side, .t-prompt .foot span, .t-prompt .blocked h1,
 .t-stamp h1.title, .t-stamp h1.buy-title, .t-stamp .name, .t-stamp .bname, .t-stamp .desc, .t-stamp .included li, .t-stamp .back, .t-stamp .side, .t-stamp .foot span, .t-stamp .blocked h1 { overflow-wrap: anywhere; }
+
+
+/* Coupon entry: live buy page disclosure (reuses the .buyer-coupon classes). */
+.t-slip details.buyer-coupon,
+.t-exhibit .buybox details.buyer-coupon,
+.t-index .buybox details.buyer-coupon,
+.t-pillow details.buyer-coupon,
+.t-prompt details.buyer-coupon,
+.t-stamp details.buyer-coupon { margin: 10px 0 0; padding: 0; border: 0; }
+.t-pillow details.buyer-coupon, .t-prompt details.buyer-coupon { margin-top: 12px; }
+.t-stamp details.buyer-coupon { margin-top: 14px; }
+.t-slip .buyer-coupon-row, .t-exhibit .buyer-coupon-row, .t-index .buyer-coupon-row,
+.t-pillow .buyer-coupon-row, .t-prompt .buyer-coupon-row, .t-stamp .buyer-coupon-row {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 8px;
+}
+.t-slip .buyer-coupon-row label, .t-exhibit .buyer-coupon-row label, .t-index .buyer-coupon-row label,
+.t-pillow .buyer-coupon-row label, .t-prompt .buyer-coupon-row label, .t-stamp .buyer-coupon-row label {
+  flex: 1 1 100%; margin-bottom: 0;
+}
+.t-slip .buyer-coupon-row input, .t-exhibit .buyer-coupon-row input, .t-index .buyer-coupon-row input,
+.t-pillow .buyer-coupon-row input, .t-prompt .buyer-coupon-row input, .t-stamp .buyer-coupon-row input {
+  flex: 1 1 140px; min-width: 0; width: auto; height: 48px; padding: 0 12px;
+  color: var(--ink); font-family: var(--mono); font-size: 16px;
+  letter-spacing: normal; text-transform: none;
+}
+.t-slip .buyer-coupon-row button, .t-exhibit .buyer-coupon-row button, .t-index .buyer-coupon-row button,
+.t-pillow .buyer-coupon-row button, .t-prompt .buyer-coupon-row button, .t-stamp .buyer-coupon-row button {
+  flex: none; height: 48px; min-height: 44px; margin: 0; padding: 0 16px;
+  background: var(--surface-2); color: var(--ink); border: 1px solid var(--rule);
+  font-family: var(--ui); font-weight: 700; font-size: 13px; letter-spacing: .04em; cursor: pointer;
+}
+.t-slip .buyer-coupon-row input { background: var(--bg); border: 1px solid var(--ink); border-radius: 0; }
+.t-slip .buyer-coupon-row button { background: var(--surface); border: 1px solid var(--ink); border-radius: 0; font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.t-slip .buyer-coupon-row button:hover:not(:disabled) { background: var(--ink); color: var(--surface); }
+.t-exhibit .buyer-coupon-row input { background: var(--surface-2); border: 1px solid var(--muted); border-radius: 2px; }
+.t-exhibit .buyer-coupon-row button { border-radius: 2px; text-transform: uppercase; letter-spacing: .06em; }
+.t-exhibit .buyer-coupon-row button:hover:not(:disabled) { border-color: var(--ink); }
+.t-index .buyer-coupon-row input { background: var(--surface-2); border: 1px solid var(--muted); border-radius: 8px; }
+.t-index .buyer-coupon-row button { border-radius: 8px; font-weight: 600; letter-spacing: 0; }
+.t-index .buyer-coupon-row button:hover:not(:disabled) { border-color: var(--ink2); }
+.t-pillow .buyer-coupon-row input { height: 52px; padding: 0 16px; background: var(--surface-2); border: 1.5px solid var(--muted); border-radius: 16px; }
+.t-pillow .buyer-coupon-row button { height: 52px; padding: 0 20px; background: var(--surface); border: 1.5px solid var(--rule); border-radius: 999px; }
+.t-pillow .buyer-coupon-row button:hover:not(:disabled) { background: var(--surface-2); }
+.t-prompt .buyer-coupon-row input { height: 50px; padding: 0 14px; background: var(--surface-2); border: 1px solid var(--muted); border-radius: 0; }
+.t-prompt .buyer-coupon-row button { height: 50px; border-radius: 0; }
+.t-prompt .buyer-coupon-row button:hover:not(:disabled) { border-color: var(--accent); }
+.t-stamp .buyer-coupon-row input { height: 50px; padding: 0 14px; background: var(--surface-2); border: 2px solid var(--ink); border-radius: 0; }
+.t-stamp .buyer-coupon-row button { height: 50px; background: var(--surface); border: 2px solid var(--ink); border-radius: 0; box-shadow: 2px 2px 0 var(--ink); text-transform: uppercase; letter-spacing: .04em; }
+.t-slip .buyer-coupon-row button[disabled], .t-exhibit .buyer-coupon-row button[disabled], .t-index .buyer-coupon-row button[disabled],
+.t-pillow .buyer-coupon-row button[disabled], .t-prompt .buyer-coupon-row button[disabled], .t-stamp .buyer-coupon-row button[disabled] {
+  background: transparent; color: var(--muted); border: 1px dashed var(--rule); box-shadow: none; cursor: not-allowed; opacity: 1;
+}
+.t-slip details.disc p.buyer-coupon-ok, .t-exhibit .buybox details.disc p.buyer-coupon-ok, .t-index .buybox details.disc p.buyer-coupon-ok,
+.t-pillow details.disc p.buyer-coupon-ok, .t-prompt details.disc p.buyer-coupon-ok, .t-stamp details.disc p.buyer-coupon-ok {
+  margin: 8px 0 0; font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--ink2);
+}
+.t-slip details.disc p.buyer-coupon-error, .t-exhibit .buybox details.disc p.buyer-coupon-error, .t-index .buybox details.disc p.buyer-coupon-error,
+.t-pillow details.disc p.buyer-coupon-error, .t-prompt details.disc p.buyer-coupon-error, .t-stamp details.disc p.buyer-coupon-error {
+  margin: 8px 0 0; font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--error);
+}

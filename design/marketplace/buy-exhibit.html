@@ -50,9 +50,13 @@
             <summary>Why add an email?</summary>
             <p>We’ll use this email only to help you recover access to this purchase if you lose the purchase link. It is not a buyer account and we will not use it for marketing.</p>
           </details>
-          <details class="disc">
+          <details class="disc buyer-coupon">
             <summary>Have a coupon?</summary>
-            <p>Coupon codes are entered at checkout.</p>
+            <div class="buyer-coupon-row">
+              <label class="fieldlab" for="buyer-coupon">Coupon code</label>
+              <input id="buyer-coupon" class="mono" name="coupon_code" type="text" autocomplete="off" maxlength="64">
+              <button type="button" class="secondary" disabled>Apply</button>
+            </div>
           </details>
           <button class="btn" type="submit">Buy now</button>
           <p class="fine">No account needed. By buying, you agree to the seller’s terms.</p>

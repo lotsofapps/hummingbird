@@ -1167,6 +1167,151 @@ describe('buyer visual', () => {
   );
 
   it(
+    'applies coupon codes on the live buy page and sends only a valid code to checkout',
+    { timeout: 120_000 },
+    async () => {
+      const quoteRequests: unknown[] = [];
+      const checkoutBodies: Record<string, unknown>[] = [];
+      let releaseValidQuote = () => {};
+      const validQuoteGate = new Promise<void>((resolve) => {
+        releaseValidQuote = resolve;
+      });
+      const api = async (
+        route: Route,
+        pathname: string,
+        method: string,
+      ): Promise<boolean> => {
+        if (pathname === '/v1/public/coupons/quote' && method === 'POST') {
+          const body = route.request().postDataJSON() as {
+            sellable_item_link_id: string;
+            code: string;
+          };
+          quoteRequests.push(body);
+          if (body.code === 'SAVE20') await validQuoteGate;
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(
+              body.code === 'SAVE20'
+                ? { valid: true, discount_minor: 500, final_price_minor: 1500 }
+                : { valid: false },
+            ),
+          });
+          return true;
+        }
+        if (pathname === '/v1/public/checkouts' && method === 'POST') {
+          checkoutBodies.push(
+            route.request().postDataJSON() as Record<string, unknown>,
+          );
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ checkout_url: '/purchase' }),
+          });
+          return true;
+        }
+        return false;
+      };
+
+      const invalid = await openPage(
+        browser!,
+        390,
+        origin,
+        `/buy/${item.link_id}`,
+        { api },
+      );
+      try {
+        await visible(
+          invalid.page.getByRole('heading', { level: 1, name: 'Demo item' }),
+          'buy heading for invalid coupon',
+        );
+        await invalid.page.locator('details.buyer-coupon summary').click();
+        const input = invalid.page.getByLabel('Coupon code');
+        await visible(input, 'coupon code input');
+        expect(
+          await invalid.page.locator('#buyer-coupon').getAttribute('maxlength'),
+        ).toBe('64');
+        expect(
+          await invalid.page
+            .locator('#buyer-coupon')
+            .getAttribute('autocomplete'),
+        ).toBe('off');
+        const apply = invalid.page.getByRole('button', { name: 'Apply' });
+        expect(await apply.isDisabled()).toBe(true);
+        await input.fill('NOPE');
+        expect(await apply.isDisabled()).toBe(false);
+        await apply.click();
+        await visible(
+          invalid.page.getByText('That code is not valid for this offer.'),
+          'invalid coupon message',
+        );
+        expect(await invalid.page.locator('.buyer-coupon-ok').count()).toBe(0);
+        expect(
+          (await invalid.page.locator('.price-lg').innerText()).trim(),
+        ).toBe('$20.00');
+        expect(quoteRequests).toEqual([
+          { sellable_item_link_id: item.link_id, code: 'NOPE' },
+        ]);
+        await Promise.all([
+          invalid.page.waitForURL(`${origin}/purchase`),
+          invalid.page.getByRole('button', { name: 'Buy now' }).click(),
+        ]);
+        expect(checkoutBodies).toHaveLength(1);
+        expect(checkoutBodies[0]).not.toHaveProperty('coupon_code');
+        expect(invalid.failures).toEqual([]);
+      } finally {
+        await invalid.page.context().close();
+      }
+
+      const valid = await openPage(
+        browser!,
+        390,
+        origin,
+        `/buy/${item.link_id}`,
+        { api },
+      );
+      try {
+        await visible(
+          valid.page.getByRole('heading', { level: 1, name: 'Demo item' }),
+          'buy heading for valid coupon',
+        );
+        await valid.page.locator('details.buyer-coupon summary').click();
+        const input = valid.page.getByLabel('Coupon code');
+        await visible(input, 'coupon code input for valid code');
+        await input.fill('SAVE20');
+        await valid.page.getByRole('button', { name: 'Apply' }).click();
+        const checking = valid.page.getByRole('button', { name: 'Checking…' });
+        await visible(checking, 'coupon checking button');
+        expect(await checking.isDisabled()).toBe(true);
+        releaseValidQuote();
+        await visible(
+          valid.page.getByText('Code SAVE20 applied · $5.00 off'),
+          'valid coupon message',
+        );
+        expect((await valid.page.locator('.price-lg').innerText()).trim()).toBe(
+          '$15.00',
+        );
+        expect(quoteRequests).toContainEqual({
+          sellable_item_link_id: item.link_id,
+          code: 'SAVE20',
+        });
+        await Promise.all([
+          valid.page.waitForURL(`${origin}/purchase`),
+          valid.page.getByRole('button', { name: 'Buy now' }).click(),
+        ]);
+        expect(checkoutBodies).toHaveLength(2);
+        expect(checkoutBodies[1]).toMatchObject({
+          sellable_item_link_id: item.link_id,
+          coupon_code: 'SAVE20',
+        });
+        expect(valid.failures).toEqual([]);
+      } finally {
+        await valid.page.context().close();
+      }
+    },
+  );
+
+  it(
     're-checks availability on Try again without starting checkout',
     { timeout: 120_000 },
     async () => {

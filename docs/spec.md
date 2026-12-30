@@ -1,4 +1,4 @@
-<!-- specs:locked:2dc049e 2026-12-30 type=spec -->
+<!-- specs:locked:8a6675a7 2026-12-30 type=spec -->
 
 ## Link contract
 - **upstream** (this doc relies on): none
@@ -325,7 +325,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
-- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: design/marketplace/design-system.md#states @ sha256:1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-14
 - **Status**: current
 
@@ -397,7 +397,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: The scenario produces a different result, or a state the Rule forbids is accepted.
 - **Verify**: UI | oracle: assertion | double allowed: n/a
-- **Points to**: design/marketplace/design-system.md#behaviour-and-interaction @ sha256:3d9366a37c6aeb6629f46b60150f4370e80282855992ffe5f8b00515e927c371; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: design/marketplace/design-system.md#behaviour-and-interaction @ sha256:ada61e1589d399eef1ff9b0f5c4db5f563b4915bcf0ca1fa8f1420fccae3a421; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — ac-22
 - **Status**: current
 
@@ -1072,7 +1072,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, UI | oracle: assertion | double allowed: n/a
-- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:1f5af9546d374c0889c1d202049f41c60b0164f0b1b49e1c3c1371047519aad0; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: design/marketplace/design-system.md#states @ sha256:1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; architecture#cross-cutting-concerns @ sha256:1f5af9546d374c0889c1d202049f41c60b0164f0b1b49e1c3c1371047519aad0; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-103
 - **Status**: current
 
@@ -1108,7 +1108,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: UI | oracle: assertion | double allowed: n/a
-- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:1f5af9546d374c0889c1d202049f41c60b0164f0b1b49e1c3c1371047519aad0; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
+- **Points to**: design/marketplace/design-system.md#states @ sha256:1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; architecture#cross-cutting-concerns @ sha256:1f5af9546d374c0889c1d202049f41c60b0164f0b1b49e1c3c1371047519aad0; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#boundaries--interfaces @ sha256:e4688878f9995856bce06aab7ffb495cfe5813496a2dde8eb3e0669f779ebc5d
 - **From**: V1 spec v1.55 — ac-107
 - **Status**: current
 
@@ -1117,7 +1117,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
-- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
+- **Points to**: design/marketplace/design-system.md#states @ sha256:1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c; system-design#failure-modes @ sha256:5b8e053a5ed369ca5b0e6c48c5e4d02c950bae38cb5f7f031ddab49c8f4ca698
 - **From**: V1 spec v1.55 — ac-108
 - **Status**: current
 
@@ -1126,7 +1126,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
-- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; architecture#cross-cutting-concerns @ sha256:1f5af9546d374c0889c1d202049f41c60b0164f0b1b49e1c3c1371047519aad0; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: design/marketplace/design-system.md#states @ sha256:1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; architecture#cross-cutting-concerns @ sha256:1f5af9546d374c0889c1d202049f41c60b0164f0b1b49e1c3c1371047519aad0; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — ac-109
 - **Status**: current
 
@@ -1261,7 +1261,7 @@ Claim blocks replace the former acceptance criteria and verification plan. Each 
 - **Pass**: The scenario in Rule occurs and every stated outcome holds.
 - **Reject**: A case the Rule says is refused, denied, missing, or invalid succeeds or changes state, or a stated outcome does not hold.
 - **Verify**: unit, integration, UI | oracle: assertion | double allowed: no
-- **Points to**: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
+- **Points to**: design/marketplace/design-system.md#states @ sha256:1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; system-design#storage-contract @ sha256:1dbf13ac80f8092e3487cb51934a08bd54d886419977dfe1da358f6965cabf9d; system-design#data-model @ sha256:f44a92e8e8139a9f228de01a763cf698a5db9482699571aa19630b838df4068c
 - **From**: V1 spec v1.55 — ac-124
 - **Status**: current
 
@@ -2179,6 +2179,16 @@ Pointer hashes changed after the Render buyer server proxy (deploy to Render fir
 - claim_id: NFR-28; pointer_before: architecture#cross-cutting-concerns @ sha256:ea5af554479c383245f1b2d3cecd72b9c11e2f7e995c07b46b66cb385f0ecb75; pointer_after: architecture#cross-cutting-concerns; new_sha256: 1f5af9546d374c0889c1d202049f41c60b0164f0b1b49e1c3c1371047519aad0; meaning_unchanged: yes; owner_approval: coordinator merge task_6c138bc24310 (2026-12-30)
 - claim_id: NFR-19; pointer_before: architecture#load-bearing-structure @ sha256:935a176777bcf7aa87bedf5b1d7bb9a160f7bf5e0a8540eec0b78438af131d93; pointer_after: architecture#load-bearing-structure; new_sha256: 4395c4aeef384c315211b3ae116faae05477331ace82f161531a856b3e882958; meaning_unchanged: yes; owner_approval: coordinator merge task_6c138bc24310 (2026-12-30)
 - claim_id: NFR-27; pointer_before: architecture#load-bearing-structure @ sha256:935a176777bcf7aa87bedf5b1d7bb9a160f7bf5e0a8540eec0b78438af131d93; pointer_after: architecture#load-bearing-structure; new_sha256: 4395c4aeef384c315211b3ae116faae05477331ace82f161531a856b3e882958; meaning_unchanged: yes; owner_approval: coordinator merge task_6c138bc24310 (2026-12-30)
+
+Pointer hashes changed after restoring coupon code entry on the live buy page; target sections under design/marketplace/design-system.md changed. Rechecked against the new text; claim meanings are unchanged.
+
+- claim_id: AC-14; pointer_before: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; pointer_after: design/marketplace/design-system.md#states; new_sha256: 1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; meaning_unchanged: yes; owner_approval: owner instruction task_184c8e1ad5b4 (2026-12-30)
+- claim_id: AC-22; pointer_before: design/marketplace/design-system.md#behaviour-and-interaction @ sha256:3d9366a37c6aeb6629f46b60150f4370e80282855992ffe5f8b00515e927c371; pointer_after: design/marketplace/design-system.md#behaviour-and-interaction; new_sha256: ada61e1589d399eef1ff9b0f5c4db5f563b4915bcf0ca1fa8f1420fccae3a421; meaning_unchanged: yes; owner_approval: owner instruction task_184c8e1ad5b4 (2026-12-30)
+- claim_id: AC-103; pointer_before: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; pointer_after: design/marketplace/design-system.md#states; new_sha256: 1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; meaning_unchanged: yes; owner_approval: owner instruction task_184c8e1ad5b4 (2026-12-30)
+- claim_id: AC-107; pointer_before: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; pointer_after: design/marketplace/design-system.md#states; new_sha256: 1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; meaning_unchanged: yes; owner_approval: owner instruction task_184c8e1ad5b4 (2026-12-30)
+- claim_id: AC-108; pointer_before: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; pointer_after: design/marketplace/design-system.md#states; new_sha256: 1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; meaning_unchanged: yes; owner_approval: owner instruction task_184c8e1ad5b4 (2026-12-30)
+- claim_id: AC-109; pointer_before: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; pointer_after: design/marketplace/design-system.md#states; new_sha256: 1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; meaning_unchanged: yes; owner_approval: owner instruction task_184c8e1ad5b4 (2026-12-30)
+- claim_id: AC-124; pointer_before: design/marketplace/design-system.md#states @ sha256:88f0f9581105e594d2b46eee5a2f146f6818e6a701ee33fec6a20e3d8c5cb85d; pointer_after: design/marketplace/design-system.md#states; new_sha256: 1b3a2a4f2a5f9f6b1bc61d8bac79de6606fdcd331b99c933604c01abc53deb7a; meaning_unchanged: yes; owner_approval: owner instruction task_184c8e1ad5b4 (2026-12-30)
 
 ## 12 · Link contract
 
