@@ -1,0 +1,28 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T09:42:03.617Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T09:42:03.617Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T09:42:03.618Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T09:42:03.618Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T09:42:03.632Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/v1/plans","status":401,"duration_ms":2,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-30T09:42:03.634Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/metrics","status":200,"duration_ms":1,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T09:42:03.635Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T09:42:03.635Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T09:42:03.635Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T09:42:03.635Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T09:42:03.638Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/v1/plans","status":401,"duration_ms":0,"outcome":"refused"}
+{"level":"warn","service":"creator-api","req_id":"req-2","ts":"2026-12-30T09:42:03.638Z","event":"forwarded_for.ignored","metric":"hummingbird_forwarded_for_ignored_total","msg":"X-Forwarded-For arrived with no trusted proxy; the socket address is used. Set TRUST_PROXY to the proxy addresses."}
+{"level":"warn","service":"creator-api","req_id":"req-2","ts":"2026-12-30T09:42:03.638Z","event":"metrics.scrape.refused","msg":"metrics scrape refused: the request arrived with a forwarded client address"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-30T09:42:03.638Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/metrics","status":404,"duration_ms":0,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-3","ts":"2026-12-30T09:42:03.639Z","event":"request.completed","run_id":"req-3","method":"GET","route":"/metrics","status":200,"duration_ms":0,"outcome":"ok"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator API operational routes > renders request and business metrics [48.34ms]
+(pass) deployment contract > refuses a metrics scrape that arrived through the edge [4.68ms]
+
+::endgroup::
+
+ 2 pass
+ 179 filtered out
+ 0 fail
+ 9 expect() calls
+Ran 2 tests across 1 file. [140.00ms]

@@ -1,0 +1,24 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/buyer/src/pagesFunction.test.ts:
+(pass) buyer Pages Function > proxies public routes with cookies and x-forwarded headers intact [0.89ms]
+(pass) buyer Pages Function > forwards paid notices with method and body, and refuses other order routes [0.23ms]
+(pass) buyer Pages Function > preserves multiple Set-Cookie headers from the API [0.09ms]
+(pass) buyer Pages Function > answers 502 and 504 JSON when the upstream fails or times out [0.14ms]
+
+::endgroup::
+
+::group::packages/buyer-ui/src/storefront.test.ts:
+(pass) marketplace project page > renders Slip with its cover, offers, paused row, and no Exhibit media [1.27ms]
+(pass) marketplace project page > renders Exhibit hero, intro video, cards and paused card [0.48ms]
+(pass) marketplace project page > hides an intro video link that is not a direct video file [0.18ms]
+(pass) marketplace project page > renders Index banner, thumbs with offer art fallback, and paused row [0.36ms]
+(pass) marketplace project page > filters invalid media URLs and falls back on unknown theme or accent [0.25ms]
+
+::endgroup::
+
+ 9 pass
+ 35 filtered out
+ 0 fail
+ 64 expect() calls
+Ran 9 tests across 2 files. [33.00ms]

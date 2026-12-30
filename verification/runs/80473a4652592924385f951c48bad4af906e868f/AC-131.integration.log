@@ -1,0 +1,19 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/offers.integration.test.ts:
+(pass) creator-api combined offer integration > demotes a live project through the API, stopping sales and keeping configs [193.47ms]
+
+::endgroup::
+
+::group::packages/db/src/service-plan.integration.test.ts:
+(pass) db service plan integration > demotes a live project, frees live-service capacity, keeps configs and audits it [62.42ms]
+(pass) db service plan integration > refuses demotion when the sandbox project limit is full [48.56ms]
+(pass) db service plan integration > treats demoting a sandbox project as a no-op without an audit row [37.90ms]
+
+::endgroup::
+
+ 4 pass
+ 19 filtered out
+ 0 fail
+ 36 expect() calls
+Ran 4 tests across 2 files. [676.00ms]

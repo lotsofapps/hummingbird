@@ -1,0 +1,24 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > rejects cross-creator item references at the database boundary [41.54ms]
+
+::endgroup::
+
+::group::packages/db/src/reads.integration.test.ts:
+(pass) Postgres reads integration > finds one order only inside the tenant [43.15ms]
+(pass) Postgres reads integration > lists entitlements scoped to the creator [38.33ms]
+
+::endgroup::
+
+::group::packages/db/src/offers.integration.test.ts:
+(pass) db offers integration > scopes endpoints, plans and items to one project and hides another [85.29ms]
+(pass) db offers integration > refuses an item whose plan version or service belongs to another project [65.95ms]
+
+::endgroup::
+
+ 5 pass
+ 98 filtered out
+ 0 fail
+ 19 expect() calls
+Ran 5 tests across 3 files. [605.00ms]

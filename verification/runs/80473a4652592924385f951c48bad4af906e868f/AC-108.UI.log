@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > blocks an offer when the project has no services and links to Your service [645.96ms]
+(pass) dashboard visual > prompts for a service on an offer that has none and refuses publish [787.08ms]
+(pass) dashboard visual > requires a service in the offer edit sheet and saves the picked service [590.79ms]
+
+::endgroup::
+
+ 3 pass
+ 92 filtered out
+ 0 fail
+ 33 expect() calls
+Ran 3 tests across 1 file. [2.70s]

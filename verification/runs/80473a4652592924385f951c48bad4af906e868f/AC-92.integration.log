@@ -1,0 +1,16 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/tickets.integration.test.ts:
+(pass) Off-platform tickets > mints one direct sale and one link with no creator call; a repeated key returns the same ticket [54.37ms]
+(pass) Off-platform tickets > serializes a concurrent repeat mint to one ticket [56.09ms]
+(pass) Off-platform tickets > spends a ticket by direct redeem, returns the secret once, and leaves no code [58.05ms]
+(pass) Off-platform tickets > redeems a ticket with no creator call and keeps an unspent ticket active after a bad link [49.84ms]
+(pass) Off-platform tickets > expires an unopened ticket in the sweep and stops showing it active [52.54ms]
+
+::endgroup::
+
+ 5 pass
+ 18 filtered out
+ 0 fail
+ 55 expect() calls
+Ran 5 tests across 1 file. [497.00ms]

@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/offers.test.ts:
+(pass) offer use cases > lists, creates, updates and removes project services with audit [1.11ms]
+(pass) offer use cases > refuses invalid service paths and missing services [0.35ms]
+(pass) offer use cases > refuses service writes in an archived project but still lists them [0.17ms]
+
+::endgroup::
+
+ 3 pass
+ 39 filtered out
+ 0 fail
+ 29 expect() calls
+Ran 3 tests across 1 file. [31.00ms]
