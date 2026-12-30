@@ -1,0 +1,30 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:45.094Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:45.095Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:45.095Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:45.095Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T10:13:45.114Z","event":"claim.issued","run_id":"req-1","order_id":"44444444-4444-4444-8444-444444444444"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T10:13:45.116Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/orders/:id/paid-notice","status":200,"duration_ms":6,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-30T10:13:45.118Z","event":"request.completed","run_id":"req-2","method":"POST","route":"/v1/orders/:id/paid-notice","status":400,"duration_ms":1,"outcome":"refused"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator-api server > marks an order paid from a creator notice with the matching key [62.27ms]
+
+::endgroup::
+
+::group::packages/application/src/commerce.test.ts:
+(pass) support handle recovery > marks an order paid from a creator notice with its reported amount, currency and claim code [1.15ms]
+(pass) support handle recovery > answers duplicate when the paid notice was already recorded and sends no email [0.14ms]
+(pass) support handle recovery > refuses a paid notice for another tenant order [0.11ms]
+(pass) support handle recovery > refuses a paid notice from another tenant inside the store [0.10ms]
+(pass) support handle recovery > maps a key refusal to forbidden [0.12ms]
+(pass) support handle recovery > maps a late refusal to conflict [0.05ms]
+(pass) support handle recovery > maps a state refusal to conflict [0.04ms]
+
+::endgroup::
+
+ 8 pass
+ 255 filtered out
+ 0 fail
+ 16 expect() calls
+Ran 8 tests across 2 files. [168.00ms]

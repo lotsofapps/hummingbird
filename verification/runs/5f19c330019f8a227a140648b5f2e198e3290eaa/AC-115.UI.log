@@ -1,0 +1,16 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > picks the selected project service for the offer [625.32ms]
+(pass) dashboard visual > requires a service in the offer edit sheet and saves the picked service [741.15ms]
+(pass) dashboard visual > shows endpoint wording and manages project services on the Your service topics [854.71ms]
+(pass) dashboard visual > refuses to add or edit a project service without a Creator endpoint [435.68ms]
+(pass) dashboard visual > serves the public guide page and raw files without sign-in or API calls [684.71ms]
+
+::endgroup::
+
+ 5 pass
+ 90 filtered out
+ 0 fail
+ 76 expect() calls
+Ran 5 tests across 1 file. [4.07s]

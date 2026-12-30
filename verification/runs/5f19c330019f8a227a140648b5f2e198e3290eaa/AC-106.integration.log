@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/migrations-on-data.integration.test.ts:
+(pass) migrations against rows > moves old offer presentation into offer and project marketplace fields [238.68ms]
+(pass) migrations against rows > accepts six themes, accents and toggle columns in migration 0052 [242.83ms]
+
+::endgroup::
+
+ 2 pass
+ 10 filtered out
+ 0 fail
+ 28 expect() calls
+Ran 2 tests across 1 file. [515.00ms]

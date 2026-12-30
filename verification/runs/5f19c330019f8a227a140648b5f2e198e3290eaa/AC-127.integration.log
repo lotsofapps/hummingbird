@@ -1,0 +1,18 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/offers.integration.test.ts:
+(pass) creator-api combined offer integration > stores per-mode config on the project and returns it on project reads [120.24ms]
+
+::endgroup::
+
+::group::packages/db/src/offers.integration.test.ts:
+(pass) Postgres offer store > stores per-mode config with payment path and checkout URL [45.13ms]
+(pass) Postgres offer store > stores one HTTPS checkout page on the project [38.09ms]
+
+::endgroup::
+
+ 3 pass
+ 48 filtered out
+ 0 fail
+ 20 expect() calls
+Ran 3 tests across 2 files. [521.00ms]

@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/commerce.test.ts:
+(pass) support handle recovery > marks an order paid from a creator notice with its reported amount, currency and claim code [1.40ms]
+(pass) support handle recovery > answers duplicate when the paid notice was already recorded and sends no email [0.16ms]
+
+::endgroup::
+
+ 2 pass
+ 80 filtered out
+ 0 fail
+ 6 expect() calls
+Ran 2 tests across 1 file. [12.00ms]

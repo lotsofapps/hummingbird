@@ -1,0 +1,26 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/providers/src/creator-http.test.ts:
+(pass) creator HTTP client > tests availability with the stored secret and mode context, then checks checkout URLs with GET [2.29ms]
+(pass) creator HTTP client > reads bounded, cleaned service messages and hides secrets and query values [206.85ms]
+(pass) creator HTTP client > names known failure causes for availability and checkout [0.78ms]
+
+::endgroup::
+
+::group::packages/application/src/creator-endpoints.test.ts:
+(pass) creator endpoint guard > tests the stored endpoint with its secret, mode context and checkout URLs [1.59ms]
+(pass) endpoint test classifier > keeps the seller reason and names common status failures [0.29ms]
+(pass) endpoint test classifier > explains an invalid availability answer with the service words [0.06ms]
+(pass) endpoint test classifier > fails a checkout page that asks for the order details or handoff parameters [0.12ms]
+(pass) endpoint test classifier > passes a 404 that says the test order does not exist [0.14ms]
+(pass) endpoint test classifier > fails a login wall even when the body names the order [0.02ms]
+(pass) endpoint test classifier > keeps checkout 404 and 5xx as failures with a diagnosis [0.04ms]
+(pass) endpoint test classifier > names checkout not-answering causes [0.06ms]
+
+::endgroup::
+
+ 11 pass
+ 84 filtered out
+ 0 fail
+ 96 expect() calls
+Ran 11 tests across 2 files. [260.00ms]

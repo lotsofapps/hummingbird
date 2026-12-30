@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/offers.test.ts:
+(pass) offer use cases > renames a plan across its versions, trims the name and writes an audit row [0.86ms]
+(pass) offer use cases > refuses an empty, over-long, colliding or missing plan rename [0.24ms]
+(pass) offer use cases > deletes an unreferenced plan with an audit row [0.16ms]
+(pass) offer use cases > refuses to delete a missing or still-used plan [0.12ms]
+
+::endgroup::
+
+ 4 pass
+ 38 filtered out
+ 0 fail
+ 11 expect() calls
+Ran 4 tests across 1 file. [35.00ms]

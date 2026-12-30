@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/tickets.integration.test.ts:
+(pass) Off-platform tickets > refuses the link at exactly 30 days, creates nothing, and allows a fresh mint [71.14ms]
+(pass) Off-platform tickets > expires an unopened ticket in the sweep and stops showing it active [44.96ms]
+
+::endgroup::
+
+ 2 pass
+ 21 filtered out
+ 0 fail
+ 14 expect() calls
+Ran 2 tests across 1 file. [341.00ms]

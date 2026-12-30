@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/tickets.integration.test.ts:
+(pass) Off-platform tickets > issues a claim code, returns the same code for a repeated key, and redeems it once [58.33ms]
+(pass) Off-platform tickets > serializes a concurrent claim-code repeat to one code and one spend [46.17ms]
+(pass) Off-platform tickets > refuses an archived item and writes nothing [29.21ms]
+(pass) Off-platform tickets > issues a claim code without any creator call, even when the creator throws [38.19ms]
+
+::endgroup::
+
+ 4 pass
+ 19 filtered out
+ 0 fail
+ 36 expect() calls
+Ran 4 tests across 1 file. [395.00ms]

@@ -1,0 +1,36 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.006Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.007Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.007Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.007Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T10:13:46.026Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/v1/public/tickets/:token","status":404,"duration_ms":3,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-30T10:13:46.027Z","event":"request.completed","run_id":"req-2","method":"POST","route":"/v1/public/tickets/:token/redeem","status":404,"duration_ms":1,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-3","ts":"2026-12-30T10:13:46.027Z","event":"request.completed","run_id":"req-3","method":"POST","route":"/v1/public/tickets/:token/claim-code","status":404,"duration_ms":0,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.029Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.029Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.029Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.029Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T10:13:46.034Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/v1/public/tickets/:token","status":200,"duration_ms":0,"outcome":"ok"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.035Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.035Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.035Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:13:46.035Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T10:13:46.040Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/public/tickets/:token/redeem","status":200,"duration_ms":1,"outcome":"ok"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) off-platform ticket routes > answers every ticket route with one generic refusal and no cached copy [59.22ms]
+(pass) off-platform ticket routes > shows one active ticket without its link and never returns the token [6.01ms]
+(pass) off-platform ticket routes > spends a ticket once by direct redeem and answers no-store [6.58ms]
+
+::endgroup::
+
+::group::packages/application/src/commerce.test.ts:
+(pass) commerce key material > derives a deterministic ticket token from a nonce [0.16ms]
+
+::endgroup::
+
+ 4 pass
+ 259 filtered out
+ 0 fail
+ 33 expect() calls
+Ran 4 tests across 2 files. [181.00ms]
