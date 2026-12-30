@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/service-plan.integration.test.ts:
+(pass) db service plan integration > stores tier and add-on blocks on the creator account and no paid flag on projects [142.55ms]
+(pass) db service plan integration > stores the pending checkout choice and audits checkout start [59.58ms]
+(pass) db service plan integration > deduplicates webhook event pairs and ignores stale subscription events [89.97ms]
+(pass) db service plan integration > ignores out-of-order extra-block webhook events [78.56ms]
+
+::endgroup::
+
+ 4 pass
+ 10 filtered out
+ 0 fail
+ 27 expect() calls
+Ran 4 tests across 1 file. [986.00ms]

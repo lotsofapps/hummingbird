@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+error (ignored): error: SQLite database '/home/runner/.cache/nix/eval-cache-v5/9e442b7ef6ff65dfbd89584d61a3041a495250d2cb00454243478cad84a609e0.sqlite' is busy
+
+::group::packages/providers/src/creator-contract-check.test.ts:
+(pass) creator endpoint contract check (AC-15) > passes an endpoint that answers availability and its probe [49.96ms]
+(pass) creator endpoint contract check (AC-15) > fails an endpoint that breaks the availability contract [29.30ms]
+
+::endgroup::
+
+ 2 pass
+ 0 fail
+ 9 expect() calls
+Ran 2 tests across 1 file. [100.00ms]

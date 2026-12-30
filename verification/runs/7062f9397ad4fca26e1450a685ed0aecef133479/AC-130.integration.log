@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/migrations-on-data.integration.test.ts:
+(pass) migrations against rows > backfills project status, live config paths, offer stages and order modes [392.91ms]
+
+::endgroup::
+
+ 1 pass
+ 11 filtered out
+ 0 fail
+ 6 expect() calls
+Ran 1 test across 1 file. [456.00ms]

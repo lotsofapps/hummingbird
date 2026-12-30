@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > keeps one option for the current plan using the offer version [1793.30ms]
+(pass) dashboard visual > lists another plan in the item editor and saves the switch [2084.36ms]
+
+::endgroup::
+
+ 2 pass
+ 93 filtered out
+ 0 fail
+ 24 expect() calls
+Ran 2 tests across 1 file. [5.61s]

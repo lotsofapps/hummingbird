@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > starts checkout and refuses a stale plan version [85.34ms]
+
+::endgroup::
+
+ 1 pass
+ 46 filtered out
+ 0 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [803.00ms]

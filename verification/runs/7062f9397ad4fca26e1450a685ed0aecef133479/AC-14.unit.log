@@ -1,0 +1,16 @@
+bun test v1.5.0 (9749a871a)
+error (ignored): error: SQLite database '/home/runner/.cache/nix/eval-cache-v5/9e442b7ef6ff65dfbd89584d61a3041a495250d2cb00454243478cad84a609e0.sqlite' is busy
+
+::group::packages/application/src/commerce.test.ts:
+(pass) commerce use cases > serves saved display metadata and checks creator availability on each offer load [2.75ms]
+(pass) commerce use cases > shows the reason the creator returned when availability is false [0.25ms]
+(pass) commerce use cases > uses the not-answering reason when availability has no reason [0.24ms]
+(pass) commerce use cases > treats an availability transport failure as unknown and still allows checkout [2.48ms]
+
+::endgroup::
+
+ 4 pass
+ 78 filtered out
+ 0 fail
+ 11 expect() calls
+Ran 4 tests across 1 file. [35.00ms]

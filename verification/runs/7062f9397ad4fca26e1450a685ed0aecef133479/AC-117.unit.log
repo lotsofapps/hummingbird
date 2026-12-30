@@ -1,0 +1,27 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/service-plan.test.ts:
+(pass) service plan use cases > starts checkout for a paid plan and records the pending choice [0.97ms]
+(pass) service plan use cases > applies a signed webhook to capacity and audits service restrictions [2.63ms]
+(pass) service plan use cases > treats duplicate and stale Waffo webhooks as idempotent no-ops [0.48ms]
+(pass) service plan use cases > rejects a bad webhook signature or payload [0.29ms]
+(pass) service plan use cases > adds one Studio extra block through a hosted checkout [0.59ms]
+(pass) service plan use cases > removes one Studio extra block at period end and applies the canceling webhook [0.84ms]
+(pass) service plan use cases > gives Studio blocks their live-service and sandbox capacity [0.22ms]
+
+::endgroup::
+
+::group::packages/providers/src/waffo.test.ts:
+(pass) Waffo webhook signature verification > accepts a matching RSA signature within tolerance [5.49ms]
+(pass) Waffo webhook signature verification > rejects missing, malformed, stale and mismatched signatures [3.49ms]
+(pass) Waffo service plan webhook parsing > maps an activation to creator, tier, period and order ids [0.42ms]
+(pass) Waffo service plan webhook parsing > maps every subscription event kind and ignores unrelated events [0.47ms]
+(pass) Waffo service plan billing client > verifies webhook signatures and parses events with its environment [10.29ms]
+
+::endgroup::
+
+ 12 pass
+ 24 filtered out
+ 0 fail
+ 51 expect() calls
+Ran 12 tests across 2 files. [241.00ms]

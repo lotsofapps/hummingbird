@@ -1,0 +1,24 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T12:16:29.273Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T12:16:29.275Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T12:16:29.275Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T12:16:29.275Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T12:16:29.317Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/claims/:id/reveal","status":200,"duration_ms":8,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-30T12:16:29.320Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/v1/claims","status":200,"duration_ms":1,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-3","ts":"2026-12-30T12:16:29.320Z","event":"request.completed","run_id":"req-3","method":"POST","route":"/v1/claims/:id/reveal","status":404,"duration_ms":0,"outcome":"refused"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator-api server > reveals the code once, writes one audit row, and the list never contains it [124.50ms]
+
+::endgroup::
+
+::group::packages/application/src/reads.test.ts:
+(pass) creator read use cases > reveals one claim and records exactly one audit row [0.53ms]
+
+::endgroup::
+
+ 2 pass
+ 192 filtered out
+ 0 fail
+ 10 expect() calls
+Ran 2 tests across 2 files. [421.00ms]

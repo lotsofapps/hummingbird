@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > stores the recovery email encrypted and finds unpaid-free orders by hash [85.14ms]
+(pass) Postgres commerce store > consumes a recovery code once and limits wrong attempts [55.24ms]
+(pass) Postgres commerce store > expires a recovery code after fifteen minutes [50.71ms]
+(pass) Postgres commerce store > binds a recovery session to the captured orders and issues a fresh handle [140.89ms]
+
+::endgroup::
+
+ 4 pass
+ 43 filtered out
+ 0 fail
+ 24 expect() calls
+Ran 4 tests across 1 file. [886.00ms]

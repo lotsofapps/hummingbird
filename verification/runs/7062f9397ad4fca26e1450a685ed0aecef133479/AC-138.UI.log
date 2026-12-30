@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > lines up the quiet help marks on the offer edit sheet and shows a field message for a bad Name [1895.59ms]
+(pass) dashboard visual > edits the offer name slug and shows the slug when display name is blank [1807.36ms]
+
+::endgroup::
+
+ 2 pass
+ 93 filtered out
+ 0 fail
+ 84 expect() calls
+Ran 2 tests across 1 file. [6.47s]

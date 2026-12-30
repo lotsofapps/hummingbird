@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/publish.integration.test.ts:
+(pass) creator-api publish integration > keeps secrets and buyer email out of the run log [270.48ms]
+
+::endgroup::
+
+ 1 pass
+ 6 filtered out
+ 0 fail
+ 50 expect() calls
+Ran 1 test across 1 file. [877.00ms]

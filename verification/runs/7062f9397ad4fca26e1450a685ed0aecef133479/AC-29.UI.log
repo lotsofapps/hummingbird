@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > every place and Setup page renders at 390 and 1280 px without console error or 5xx [60079.64ms]
+
+::endgroup::
+
+ 1 pass
+ 94 filtered out
+ 0 fail
+ 660 expect() calls
+Ran 1 test across 1 file. [71.64s]

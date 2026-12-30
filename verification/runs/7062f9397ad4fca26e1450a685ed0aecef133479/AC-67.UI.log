@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > switches projects and reloads on the new project without old content [8861.90ms]
+(pass) dashboard visual > creates a new project, shows it, and keeps it after reload [2263.80ms]
+(pass) dashboard visual > folds archived projects and confirms unarchive from the project list [2057.27ms]
+
+::endgroup::
+
+ 3 pass
+ 92 filtered out
+ 0 fail
+ 45 expect() calls
+Ran 3 tests across 1 file. [15.59s]
