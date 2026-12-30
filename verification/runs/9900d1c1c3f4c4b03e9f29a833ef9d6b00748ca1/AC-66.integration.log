@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres offer store > refuses checkout for an archived project's item and keeps its history readable [65.60ms]
+
+::endgroup::
+
+ 1 pass
+ 46 filtered out
+ 0 fail
+ 5 expect() calls
+Ran 1 test across 1 file. [426.00ms]

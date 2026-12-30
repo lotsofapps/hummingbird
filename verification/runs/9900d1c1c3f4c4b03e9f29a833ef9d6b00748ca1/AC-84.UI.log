@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > has three places in one rail, and the same three in a fixed bar at 390 [1225.77ms]
+
+::endgroup::
+
+ 1 pass
+ 94 filtered out
+ 0 fail
+ 10 expect() calls
+Ran 1 test across 1 file. [2.11s]

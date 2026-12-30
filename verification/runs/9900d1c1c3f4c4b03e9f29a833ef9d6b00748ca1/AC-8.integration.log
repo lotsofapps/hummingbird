@@ -1,0 +1,21 @@
+bun test v1.5.0 (9749a871a)
+{"level":"info","service":"usage-api","req_id":"req-1","ts":"2026-12-30T07:28:49.716Z","event":"request.completed","run_id":"req-1","method":"POST","route":"/v1/usage/hold","status":400,"duration_ms":6,"outcome":"refused"}
+
+::group::apps/usage-api/src/server.test.ts:
+(pass) usage API authentication boundary > rejects a hold without the access secret [62.10ms]
+
+::endgroup::
+
+::group::packages/db/src/ledger.integration.test.ts:
+(pass) Postgres ledger > denies authorization for expired and revoked entitlements [50.71ms]
+(pass) Postgres ledger > denies an authorize whose access secret does not match [42.30ms]
+(pass) Postgres ledger > refuses a mismatched secret before it reports a missing plan [48.52ms]
+(pass) Postgres ledger > revokes an entitlement, purges the secret and leaves open holds settlable [51.93ms]
+
+::endgroup::
+
+ 5 pass
+ 39 filtered out
+ 0 fail
+ 22 expect() calls
+Ran 5 tests across 2 files. [691.00ms]

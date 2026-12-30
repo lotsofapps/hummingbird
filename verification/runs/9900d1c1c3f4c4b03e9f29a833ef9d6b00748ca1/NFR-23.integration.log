@@ -1,0 +1,18 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/publish.integration.test.ts:
+(pass) creator-api publish integration > issues the claim at once and joins the buyer run [200.63ms]
+(pass) creator-api publish integration > keeps secrets and buyer email out of the run log [150.34ms]
+
+::endgroup::
+
+::group::packages/db/src/run-events.integration.test.ts:
+(pass) db run events integration > keeps one durable row per checkout step under the run id [65.81ms]
+
+::endgroup::
+
+ 3 pass
+ 6 filtered out
+ 0 fail
+ 69 expect() calls
+Ran 3 tests across 2 files. [826.00ms]

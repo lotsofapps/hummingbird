@@ -1,0 +1,16 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > refuses a paid notice at or after payment_due_at without changing the order [79.14ms]
+(pass) Postgres commerce store > records one paid notice and issues one claim atomically [107.59ms]
+(pass) Postgres commerce store > issues one claim when the same paid notice arrives three times [72.73ms]
+(pass) Postgres commerce store > refuses a forged, other-tenant or expired paid notice and keeps one claim [94.59ms]
+(pass) Postgres commerce store > answers duplicate for a repeated paid notice and keeps the first claim [59.89ms]
+
+::endgroup::
+
+ 5 pass
+ 42 filtered out
+ 0 fail
+ 29 expect() calls
+Ran 5 tests across 1 file. [728.00ms]

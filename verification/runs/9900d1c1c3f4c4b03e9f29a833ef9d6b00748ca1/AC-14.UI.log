@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/buyer/src/BuyerOffer.test.tsx:
+(pass) buyer offer > keeps the form and offers Try again when availability is unknown [6.72ms]
+(pass) buyer offer > shows the paused state with the creator reason when unavailable [1.73ms]
+
+::endgroup::
+
+ 2 pass
+ 5 filtered out
+ 0 fail
+ 14 expect() calls
+Ran 2 tests across 1 file. [83.00ms]

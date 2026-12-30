@@ -1,0 +1,17 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T07:28:18.626Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T07:28:18.626Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T07:28:18.626Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T07:28:18.627Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T07:28:18.654Z","event":"request.completed","run_id":"req-1","method":"PATCH","route":"/v1/items/:id","status":404,"duration_ms":7,"outcome":"refused"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator-api server > another creator's item cannot be edited [75.97ms]
+
+::endgroup::
+
+ 1 pass
+ 180 filtered out
+ 0 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [199.00ms]

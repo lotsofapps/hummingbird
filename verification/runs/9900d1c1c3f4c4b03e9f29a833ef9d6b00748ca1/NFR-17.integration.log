@@ -1,0 +1,20 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/ledger.integration.test.ts:
+(pass) Postgres ledger > rolls back ledger state when the audit insert fails [47.23ms]
+(pass) Postgres ledger > rejects deletes from the append-only audit log [42.63ms]
+(pass) Postgres ledger > records audit actor and state values and rejects mutation [58.16ms]
+(pass) Postgres ledger > rejects mutation of ledger entries [65.50ms]
+
+::endgroup::
+
+::group::packages/db/src/offers.integration.test.ts:
+(pass) Postgres offer store > appends audit rows for plan, item and key writes [68.57ms]
+
+::endgroup::
+
+ 5 pass
+ 62 filtered out
+ 0 fail
+ 9 expect() calls
+Ran 5 tests across 2 files. [643.00ms]

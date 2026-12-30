@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/reads.integration.test.ts:
+(pass) Postgres reads integration > lists alerts newest first, scoped to the tenant, with delivery state [54.29ms]
+
+::endgroup::
+
+ 1 pass
+ 13 filtered out
+ 0 fail
+ 4 expect() calls
+Ran 1 test across 1 file. [358.00ms]
