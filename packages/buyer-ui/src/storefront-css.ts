@@ -1044,7 +1044,7 @@ button, input, summary { color: inherit; }
 .t-slip .home .foot, .t-index .foot, .t-exhibit .foot { margin-top: 0; }
 .t-exhibit .foot { margin-top: 44px; }
 
-/* Wrapper blocks around server-rendered video and gallery slots. */
+/* Wrapper blocks around video and gallery slots. */
 .t-slip .vblock, .t-slip .gblock, .t-exhibit .vblock, .t-exhibit .gblock,
 .t-index .vblock, .t-index .gblock, .t-pillow .vblock, .t-pillow .gblock,
 .t-prompt .vblock, .t-prompt .gblock, .t-stamp .vblock, .t-stamp .gblock { min-width: 0; }

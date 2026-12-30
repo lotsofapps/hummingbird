@@ -1,6 +1,8 @@
 const ENTRY_POINTS =
   'apps/[^/]+/src/(?:index\\.ts|main\\.tsx|server\\/index\\.ts|provision-connection\\.ts)' +
+  '|apps/buyer/functions/[^/]+\\.ts' +
   '|packages/[^/]+/src/index\\.ts' +
+  '|packages/buyer-ui/src/(?:BuyerOffer|StorefrontPages|StorefrontView)\\.tsx' +
   '|packages/application/src/(?:creator-endpoints|commerce|offers|operator|reads|notifications|run-events|session|service-plan)\\.ts' +
   '|packages/contracts/src/commerce\\.ts' +
   '|packages/db/src/(?:commerce|connections|migrate|expire-holds|purge-run-events)\\.ts' +

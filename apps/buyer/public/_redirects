@@ -1,0 +1,7 @@
+/p/* /index.html 200
+/buy/* /index.html 200
+/purchase /index.html 200
+/purchases /index.html 200
+/recover /index.html 200
+/redeem /index.html 200
+/ticket/* /index.html 200

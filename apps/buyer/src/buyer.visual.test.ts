@@ -12,7 +12,6 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, normalize, sep } from 'node:path';
@@ -24,7 +23,7 @@ import {
   type Page,
   type Route,
 } from 'playwright-core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { build } from 'vite';
 import { createBuyerServer } from './server/server.js';
 
@@ -189,31 +188,6 @@ const stubs: Record<string, unknown> = {
 
 let activeOverrides: Record<string, unknown> = {};
 
-function upstreamServer(): Promise<{ server: Server; url: string }> {
-  const server = createServer((request, response) => {
-    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
-    const body = activeOverrides[pathname] ?? stubs[pathname];
-    if (body === undefined) {
-      response.writeHead(404, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ code: 'not_found', message: 'missing' }));
-      return;
-    }
-    response.writeHead(200, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(body));
-  });
-  return new Promise((ok, fail) => {
-    server.once('error', fail);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      if (!address || typeof address === 'string') {
-        fail(new Error('upstream server did not get a port'));
-        return;
-      }
-      ok({ server, url: `http://127.0.0.1:${address.port}` });
-    });
-  });
-}
-
 function chromiumExecutable(): string {
   const candidates = [
     process.env.BUYER_TEST_CHROMIUM,
@@ -260,8 +234,6 @@ type PageOptions = {
   cookies?: Parameters<BrowserContext['addCookies']>[0];
   /** Handles a public API request before the default stubs; true if handled. */
   api?: ApiHandler;
-  /** Loads pages with browser JavaScript disabled. Defaults to true. */
-  javaScript?: boolean;
 };
 
 async function openPage(
@@ -274,7 +246,6 @@ async function openPage(
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 844 : 900 },
     reducedMotion: 'no-preference',
-    javaScriptEnabled: options.javaScript !== false,
   });
   const apiRequests: string[] = [];
   activeOverrides = options.overrides ?? {};
@@ -396,7 +367,6 @@ async function captureViewport(page: Page, name: string): Promise<void> {
 describe('buyer visual', () => {
   let browser: Browser | undefined;
   let buyer: ReturnType<typeof createBuyerServer> | undefined;
-  let upstream: Server | undefined;
   let origin = '';
   let output = '';
 
@@ -407,12 +377,7 @@ describe('buyer visual', () => {
       logLevel: 'silent',
       build: { outDir: output, emptyOutDir: true },
     });
-    const upstreamStub = await upstreamServer();
-    upstream = upstreamStub.server;
-    buyer = createBuyerServer({
-      clientDir: output,
-      creatorApiUpstream: upstreamStub.url,
-    });
+    buyer = createBuyerServer({ clientDir: output });
     ({ url: origin } = await buyer.listen(0, '127.0.0.1'));
     await rm(screenshotDir, { recursive: true, force: true });
     mkdirSync(screenshotDir, { recursive: true });
@@ -425,13 +390,6 @@ describe('buyer visual', () => {
   afterAll(async () => {
     await browser?.close();
     await buyer?.close();
-    await new Promise<void>((closed) => {
-      if (!upstream) {
-        closed();
-        return;
-      }
-      upstream.close(() => closed());
-    });
     if (output) await rm(output, { recursive: true, force: true });
   }, 60_000);
 
@@ -1147,7 +1105,7 @@ describe('buyer visual', () => {
   );
 
   it(
-    'renders and buys with JavaScript disabled',
+    'renders client pages and buys after validating the recovery email',
     { timeout: 120_000 },
     async () => {
       const home = await openPage(
@@ -1155,15 +1113,14 @@ describe('buyer visual', () => {
         390,
         origin,
         `/p/${project.public_id}`,
-        { javaScript: false },
       );
       try {
         await visible(
           home.page.getByRole('heading', { level: 1, name: 'Willow Labs' }),
-          'JavaScript-off project page heading',
+          'client-rendered project page heading',
         );
         const offerLink = home.page.getByRole('link', { name: /Demo item/ });
-        await visible(offerLink, 'JavaScript-off offer link');
+        await visible(offerLink, 'client-rendered offer link');
         expect(await offerLink.getAttribute('href')).toBe(
           `/buy/${item.link_id}`,
         );
@@ -1172,28 +1129,15 @@ describe('buyer visual', () => {
         await home.page.context().close();
       }
 
-      const buy = await openPage(
-        browser!,
-        390,
-        origin,
-        `/buy/${item.link_id}`,
-        { javaScript: false },
-      );
+      const buy = await openPage(browser!, 390, origin, `/buy/${item.link_id}`);
       try {
         await visible(
           buy.page.getByRole('heading', { level: 1, name: 'Demo item' }),
-          'JavaScript-off buy heading',
+          'client-rendered buy heading',
         );
         await buy.page.locator('#email').fill('not-an-email');
-        const [badEmail] = await Promise.all([
-          buy.page.waitForResponse(
-            (response) =>
-              response.request().method() === 'POST' &&
-              response.url() === `${origin}/buy/${item.link_id}`,
-          ),
-          buy.page.getByRole('button', { name: 'Buy now' }).click(),
-        ]);
-        expect(badEmail.status()).toBe(400);
+        await buy.page.getByRole('button', { name: 'Buy now' }).click();
+        await visible(buy.page.locator('.errmsg'), 'client email error');
         expect(await buy.page.locator('.errmsg').textContent()).toBe(
           'Check that email address.',
         );
@@ -1206,16 +1150,68 @@ describe('buyer visual', () => {
         expect(
           await buy.page.locator('#email').getAttribute('aria-describedby'),
         ).toBe('email-error');
-
+        expect(buy.page.url()).toBe(`${origin}/buy/${item.link_id}`);
+        await buy.page.locator('#email').pressSequentially('x');
+        await expect.poll(() => buy.page.locator('.errmsg').count()).toBe(0);
         await buy.page.locator('#email').fill('');
         await Promise.all([
           buy.page.waitForURL(`${origin}/purchase`),
           buy.page.getByRole('button', { name: 'Buy now' }).click(),
         ]);
         expect(buy.page.url()).toBe(`${origin}/purchase`);
+        expect(buy.failures).toEqual([]);
+      } finally {
+        await buy.page.context().close();
+      }
+    },
+  );
+
+  it(
+    're-checks availability on Try again without starting checkout',
+    { timeout: 120_000 },
+    async () => {
+      const itemPath = `/v1/public/items/${item.link_id}`;
+      const checkout = vi.fn();
+      const buy = await openPage(
+        browser!,
+        390,
+        origin,
+        `/buy/${item.link_id}`,
+        {
+          overrides: {
+            [itemPath]: {
+              ...publicItem,
+              availability: 'unknown',
+              available: false,
+              purchasable: false,
+            },
+          },
+          api: async (route, pathname, method) => {
+            if (pathname === '/v1/public/checkouts' && method === 'POST') {
+              checkout();
+            }
+            return false;
+          },
+        },
+      );
+      try {
+        await visible(
+          buy.page.getByRole('button', { name: 'Try again' }),
+          'Try again button',
+        );
         expect(
-          buy.failures.filter((line) => !line.includes('status of 400')),
-        ).toEqual([]);
+          await buy.page
+            .getByText('The seller’s service could not be reached. Try again.')
+            .isVisible(),
+        ).toBe(true);
+        activeOverrides[itemPath] = publicItem;
+        await buy.page.getByRole('button', { name: 'Try again' }).click();
+        await visible(
+          buy.page.getByRole('button', { name: 'Buy now' }),
+          'Buy now after retry',
+        );
+        expect(checkout).not.toHaveBeenCalled();
+        expect(buy.failures).toEqual([]);
       } finally {
         await buy.page.context().close();
       }
@@ -1344,16 +1340,8 @@ describe('buyer visual', () => {
       );
       try {
         await form.page.locator('#email').fill('not-an-email');
-        const [badEmail] = await Promise.all([
-          form.page.waitForResponse(
-            (response) =>
-              response.request().method() === 'POST' &&
-              response.url() === `${origin}/buy/${item.link_id}`,
-          ),
-          form.page.getByRole('button', { name: 'Buy now' }).click(),
-        ]);
-        expect(badEmail.status()).toBe(400);
-        await visible(form.page.locator('.errmsg'), 'server email error');
+        await form.page.getByRole('button', { name: 'Buy now' }).click();
+        await visible(form.page.locator('.errmsg'), 'client email error');
         expect(
           await form.page.locator('#email').getAttribute('aria-invalid'),
         ).toBe('true');
@@ -1362,7 +1350,7 @@ describe('buyer visual', () => {
           await form.page
             .locator('#email')
             .evaluate((element) => element === document.activeElement),
-        ).toBe(false);
+        ).toBe(true);
         await form.page.locator('#email').pressSequentially('x');
         await expect.poll(() => form.page.locator('.errmsg').count()).toBe(0);
         expect(
@@ -1371,9 +1359,7 @@ describe('buyer visual', () => {
         expect(
           await form.page.locator('#email').getAttribute('aria-describedby'),
         ).toBeNull();
-        expect(
-          form.failures.filter((line) => !line.includes('status of 400')),
-        ).toEqual([]);
+        expect(form.failures).toEqual([]);
       } finally {
         await form.page.context().close();
       }

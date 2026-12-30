@@ -5,6 +5,7 @@ import type {
   PublicItem,
   PurchaseList,
   PurchaseStatus,
+  PublicProject,
   RecoveryHandleResponse,
   RecoveryOrders,
   RecoveryVerified,
@@ -110,6 +111,11 @@ export const api = {
     request<PublicItem>(
       'GET',
       `/v1/public/items/${encodeURIComponent(linkId)}`,
+    ),
+  publicProject: (publicId: string) =>
+    request<PublicProject>(
+      'GET',
+      `/v1/public/projects/${encodeURIComponent(publicId)}`,
     ),
   beginCheckout: (input: {
     sellable_item_link_id: string;

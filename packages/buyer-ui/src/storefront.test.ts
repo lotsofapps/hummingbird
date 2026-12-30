@@ -449,7 +449,7 @@ describe('marketplace buy page', () => {
     );
   });
 
-  it('keeps the inline media handlers and form script as progressive enhancement', () => {
+  it('keeps media fallback handlers and renders no inline script', () => {
     const html = renderBuyPage(item(), 'offerLink1234', {
       idempotencyKey: key,
     });
@@ -457,17 +457,8 @@ describe('marketplace buy page', () => {
       'onerror="this.onerror=null;this.src=\'/media/defaults/slip-offer-1.svg\'"',
     );
     expect(html).toContain("p.closest('.gblock').remove()");
-    expect(html).toContain('<script>');
-    expect(html).toContain("email.addEventListener('input',clear)");
-    expect(html).not.toContain("form.addEventListener('submit'");
-    expect(html).not.toContain('.focus()');
-    const preview = renderBuyPage(item(), 'offerLink1234', {
-      idempotencyKey: key,
-      preview: true,
-    });
-    expect(preview).not.toContain('<script');
-    expect(preview).toContain('class="buyform"');
-    expect(preview).toContain("this.src='/media/defaults/slip-offer-1.svg'");
+    expect(html).not.toContain('<script');
+    expect(html).toContain('class="buyform"');
   });
 
   it('shows a checkout notice and escapes it', () => {
@@ -476,7 +467,7 @@ describe('marketplace buy page', () => {
       notice: 'Payment <refused> & "closed"',
     });
     expect(html).toContain(
-      '<div class="paused"><b>Checkout did not start</b>Payment &lt;refused&gt; &amp; &quot;closed&quot;</div>',
+      '<div class="paused" data-buyer-notice><b>Checkout did not start</b>Payment &lt;refused&gt; &amp; &quot;closed&quot;</div>',
     );
   });
 
