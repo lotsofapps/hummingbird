@@ -10962,7 +10962,25 @@ describe('dashboard visual', () => {
         try {
           await visible(page.locator('.sale').first(), `${width}px sale`);
           const chip = page.locator('a.f-who');
+          const chipColors = () =>
+            chip.evaluate((node) => {
+              const style = getComputedStyle(node);
+              return { color: style.color, background: style.backgroundColor };
+            });
           expect(await chip.getAttribute('href')).toBe('/account');
+          expect(await chipColors(), `${width}px account chip colors`).toEqual({
+            color: 'rgb(233, 225, 205)',
+            background: 'rgb(36, 39, 40)',
+          });
+          await chip.hover();
+          expect(
+            await chipColors(),
+            `${width}px account chip hover colors`,
+          ).toEqual({
+            color: 'rgb(233, 225, 205)',
+            background: 'rgb(27, 29, 30)',
+          });
+          await page.mouse.move(0, 0);
           await chip.click();
           await visible(
             page.getByRole('heading', {
@@ -10972,8 +10990,16 @@ describe('dashboard visual', () => {
             }),
             `${width}px account index`,
           );
+          await page.mouse.move(0, 0);
           expect(new URL(page.url()).pathname).toBe('/account');
           expect(await chip.getAttribute('aria-current')).toBe('page');
+          expect(
+            await chipColors(),
+            `${width}px current account chip colors`,
+          ).toEqual({
+            color: 'rgb(25, 26, 27)',
+            background: 'rgb(242, 107, 33)',
+          });
           expect(
             await page.locator('.f-rail .on, .f-rail [aria-current]').count(),
           ).toBe(0);
@@ -10986,8 +11012,16 @@ describe('dashboard visual', () => {
             }),
             `${width}px plan page`,
           );
+          await page.mouse.move(0, 0);
           expect(new URL(page.url()).pathname).toBe('/account/plan');
           expect(await chip.getAttribute('aria-current')).toBe('true');
+          expect(
+            await chipColors(),
+            `${width}px current account topic chip colors`,
+          ).toEqual({
+            color: 'rgb(25, 26, 27)',
+            background: 'rgb(242, 107, 33)',
+          });
           expect(
             (await page.locator('.trail').innerText())
               .replace(/\s+/g, ' ')

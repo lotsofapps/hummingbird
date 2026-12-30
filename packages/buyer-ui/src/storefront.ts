@@ -716,7 +716,7 @@ function emailForm(
     : '';
   return `<form class="buyform" action="/buy/${encodeURIComponent(linkId)}" method="post" novalidate data-buy-form>
     <input type="hidden" name="idempotency_key" value="${escapeHtml(options.idempotencyKey)}">${retryInput}
-    <label class="fieldlab" for="email">Email · for recovery only</label>
+    <label class="fieldlab" for="email">Email · optional, for recovery only</label>
     <input class="email" id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email"${valueAttr}${invalidAttrs}>
     ${errorHtml}
     <details class="disc">

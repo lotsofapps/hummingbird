@@ -318,7 +318,7 @@ describe('marketplace buy page', () => {
       'class="buyform" action="/buy/offerLink1234" method="post" novalidate data-buy-form',
     );
     expect(html).toContain('name="idempotency_key" value="' + key + '"');
-    expect(html).toContain('Email · for recovery only');
+    expect(html).toContain('Email · optional, for recovery only');
     expect(html).toContain(
       'No account needed. By buying, you agree to the seller’s terms.',
     );
