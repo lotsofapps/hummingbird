@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/tickets.integration.test.ts:
+(pass) Off-platform tickets > creates a revocable integration link for one item, stores only its hash, and issues one bound claim code [202.51ms]
+(pass) Off-platform tickets > scopes integration links to one live, ready item and refuses another tenant [177.62ms]
+
+::endgroup::
+
+ 2 pass
+ 21 filtered out
+ 0 fail
+ 37 expect() calls
+Ran 2 tests across 1 file. [1118.00ms]

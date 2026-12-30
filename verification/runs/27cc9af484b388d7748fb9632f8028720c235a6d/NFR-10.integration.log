@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/service-plan.integration.test.ts:
+(pass) db service plan integration > persists grace, restriction state and service restriction across restart [157.28ms]
+(pass) db service plan integration > derives service-level restriction from live order and restores in reverse [186.26ms]
+(pass) db service plan integration > demotes a live project, frees live-service capacity, keeps configs and audits it [137.45ms]
+(pass) db service plan integration > preserves grace when a past-due subscription is canceled during the grace window [116.06ms]
+
+::endgroup::
+
+ 4 pass
+ 10 filtered out
+ 0 fail
+ 26 expect() calls
+Ran 4 tests across 1 file. [1350.00ms]

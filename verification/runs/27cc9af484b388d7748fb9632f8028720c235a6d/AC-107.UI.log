@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/console/MarketplacePage.test.tsx:
+(pass) marketplace page > shows the project link, theme cards, accents and media fields [42.30ms]
+(pass) marketplace page > offers each theme its own three accents and default list layout [16.93ms]
+(pass) marketplace helpers > builds the project link, validates media URLs and trims empty slots [0.23ms]
+
+::endgroup::
+
+ 3 pass
+ 1 filtered out
+ 0 fail
+ 59 expect() calls
+Ran 3 tests across 1 file. [217.00ms]

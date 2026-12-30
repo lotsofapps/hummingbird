@@ -1,0 +1,24 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > stores only hashed purchase handles and encrypted provider URLs [127.32ms]
+
+::endgroup::
+
+::group::packages/db/src/reads.integration.test.ts:
+(pass) Postgres reads integration > stores the notification email encrypted and clears it with an audit row [130.46ms]
+
+::endgroup::
+
+::group::packages/db/src/connections.integration.test.ts:
+(pass) db connection store > records the creator as the actor of a creator-initiated change [119.47ms]
+(pass) db connection store > creates an endpoint only with a generated service secret [141.10ms]
+(pass) db connection store > regenerates the stored service secret in place and audits it [86.62ms]
+
+::endgroup::
+
+ 5 pass
+ 66 filtered out
+ 0 fail
+ 23 expect() calls
+Ran 5 tests across 3 files. [1.60s]

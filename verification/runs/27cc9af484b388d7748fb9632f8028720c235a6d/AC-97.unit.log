@@ -1,0 +1,18 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/application/src/commerce.test.ts:
+(pass) commerce use cases > uses the live mode checkout page for every offer and refuses when no path is chosen [4.15ms]
+(pass) commerce use cases > allows both payment paths in one mode and refuses on-site checkout for direct sale alone [1.30ms]
+
+::endgroup::
+
+::group::packages/application/src/offers.test.ts:
+(pass) offer use cases > saves sandbox and live configs independently and never copies a payment path between modes [2.00ms]
+
+::endgroup::
+
+ 3 pass
+ 121 filtered out
+ 0 fail
+ 17 expect() calls
+Ran 3 tests across 2 files. [143.00ms]

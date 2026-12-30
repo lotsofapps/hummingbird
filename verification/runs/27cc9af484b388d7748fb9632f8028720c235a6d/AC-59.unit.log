@@ -1,0 +1,34 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:12.972Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:12.973Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:12.973Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:12.973Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T10:18:13.027Z","event":"request.completed","run_id":"req-1","method":"PUT","route":"/v1/connections/:id","status":422,"duration_ms":13,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:13.034Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:13.034Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:13.034Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:13.034Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T10:18:13.052Z","event":"request.completed","run_id":"req-1","method":"PUT","route":"/v1/connections/:id","status":422,"duration_ms":1,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:13.058Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:13.058Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:13.058Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:18:13.059Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T10:18:13.077Z","event":"request.completed","run_id":"req-1","method":"PUT","route":"/v1/connections/:id","status":422,"duration_ms":1,"outcome":"refused"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator-api server > refuses a save whose endpoint times out and keeps the old one [152.58ms]
+(pass) creator-api server > refuses a save whose endpoint rejects the service secret and keeps the old one [46.22ms]
+
+::endgroup::
+
+::group::packages/application/src/creator-endpoints.test.ts:
+(pass) creator endpoint guard > stores nothing when the candidate is unreachable [0.75ms]
+(pass) creator endpoint guard > refuses a save whose candidate rejects the service secret and writes nothing [0.48ms]
+
+::endgroup::
+
+ 4 pass
+ 231 filtered out
+ 0 fail
+ 27 expect() calls
+Ran 4 tests across 2 files. [504.00ms]

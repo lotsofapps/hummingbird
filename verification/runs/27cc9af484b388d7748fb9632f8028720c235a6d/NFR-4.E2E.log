@@ -1,0 +1,37 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:21:42.074Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:21:42.080Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:21:42.082Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T10:21:42.083Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T10:21:42.146Z","event":"request.completed","run_id":"req-1","method":"PUT","route":"/v1/connections/:id","status":422,"duration_ms":13,"outcome":"refused"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator-api server > refuses a save whose endpoint times out and keeps the old one [257.95ms]
+
+::endgroup::
+
+::group::packages/application/src/index.test.ts:
+(pass) ledger use cases > passes the operation check and holds the requested units [1.00ms]
+
+::endgroup::
+
+::group::packages/application/src/creator-endpoints.test.ts:
+(pass) creator endpoint guard > stores nothing when the candidate is unreachable [0.59ms]
+
+::endgroup::
+
+::group::packages/providers/src/creator-http.test.ts:
+(pass) providers creator http > aborts a Creator request when the shared deadline expires [3.44ms]
+
+::endgroup::
+
+::group::packages/db/src/ledger.integration.test.ts:
+(pass) Postgres ledger > settles partial usage and replays the result [146.13ms]
+
+::endgroup::
+
+ 5 pass
+ 305 filtered out
+ 0 fail
+ 16 expect() calls
+Ran 5 tests across 5 files. [1.89s]

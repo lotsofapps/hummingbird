@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > snapshots mode and resolved handoff on the order and keeps it after config change [186.02ms]
+(pass) Postgres commerce store > stores mode on orders, claims and tickets at creation [150.62ms]
+
+::endgroup::
+
+ 2 pass
+ 45 filtered out
+ 0 fail
+ 8 expect() calls
+Ran 2 tests across 1 file. [1143.00ms]

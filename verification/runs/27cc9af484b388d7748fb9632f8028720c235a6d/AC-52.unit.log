@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/providers/src/creator-http.test.ts:
+(pass) providers creator http > sends the run id to the creator service and logs it with the answer [31.13ms]
+
+::endgroup::
+
+ 1 pass
+ 40 filtered out
+ 0 fail
+ 4 expect() calls
+Ran 1 test across 1 file. [142.00ms]

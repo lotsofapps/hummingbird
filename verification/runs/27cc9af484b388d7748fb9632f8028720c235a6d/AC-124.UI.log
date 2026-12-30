@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/buyer/src/buyer.visual.test.ts:
+(pass) buyer visual > previews a claim code, claims it, and shows the live use link receipt [1420.90ms]
+(pass) buyer visual > keeps a buyer on the claim code form when the code is not found [895.79ms]
+
+::endgroup::
+
+ 2 pass
+ 15 filtered out
+ 0 fail
+ 14 expect() calls
+Ran 2 tests across 1 file. [5.09s]

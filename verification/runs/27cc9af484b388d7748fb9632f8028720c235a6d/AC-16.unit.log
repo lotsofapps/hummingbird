@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+error (ignored): error: SQLite database '/home/runner/.cache/nix/eval-cache-v5/c9f739de33d8c3eee7da7772334b03c822ab57a6697c4cdeda7e63c2df51d796.sqlite' is busy
+
+::group::packages/application/src/commerce.test.ts:
+(pass) support handle recovery > marks an order paid from a creator notice with its reported amount, currency and claim code [2.69ms]
+(pass) support handle recovery > answers duplicate when the paid notice was already recorded and sends no email [0.35ms]
+
+::endgroup::
+
+ 2 pass
+ 80 filtered out
+ 0 fail
+ 6 expect() calls
+Ran 2 tests across 1 file. [32.00ms]

@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > shows an offer rename refusal from the API in the edit sheet save alert [1993.30ms]
+(pass) dashboard visual > shows a failed save as a loud alert at the top of the offer sheet [2404.76ms]
+
+::endgroup::
+
+ 2 pass
+ 93 filtered out
+ 0 fail
+ 12 expect() calls
+Ran 2 tests across 1 file. [7.40s]

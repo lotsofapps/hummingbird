@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > shows endpoint wording and manages project services on the Your service topics [6109.48ms]
+(pass) dashboard visual > replaces the endpoint URL, keeps the stored secret, and regenerates it once [3820.48ms]
+(pass) dashboard visual > tests every platform call and shows each check as passed or failed [4602.30ms]
+(pass) dashboard visual > adds an endpoint, generates the service secret once and never shows it again [3562.90ms]
+
+::endgroup::
+
+ 4 pass
+ 91 filtered out
+ 0 fail
+ 102 expect() calls
+Ran 4 tests across 1 file. [28.54s]

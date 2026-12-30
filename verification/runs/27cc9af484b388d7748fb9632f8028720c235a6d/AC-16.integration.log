@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/commerce.integration.test.ts:
+(pass) Postgres commerce store > records one paid notice and issues one claim atomically [209.48ms]
+(pass) Postgres commerce store > issues one claim when the same paid notice arrives three times [123.01ms]
+(pass) Postgres commerce store > answers duplicate for a repeated paid notice and keeps the first claim [104.19ms]
+
+::endgroup::
+
+ 3 pass
+ 44 filtered out
+ 0 fail
+ 13 expect() calls
+Ran 3 tests across 1 file. [1235.00ms]
