@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/tickets.integration.test.ts:
+(pass) Off-platform tickets > refuses another tenant's or project's item and an archived project, and writes nothing [57.85ms]
+(pass) Off-platform tickets > keeps a minted ticket spendable after its project is archived [56.97ms]
+
+::endgroup::
+
+ 2 pass
+ 21 filtered out
+ 0 fail
+ 8 expect() calls
+Ran 2 tests across 1 file. [436.00ms]

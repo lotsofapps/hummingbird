@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/service-plan.integration.test.ts:
+(pass) db service plan integration > enforces the sandbox limit when unarchiving a sandbox project [65.16ms]
+(pass) db service plan integration > refuses demotion when the sandbox project limit is full [54.79ms]
+
+::endgroup::
+
+ 2 pass
+ 12 filtered out
+ 0 fail
+ 6 expect() calls
+Ran 2 tests across 1 file. [438.00ms]

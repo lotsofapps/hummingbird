@@ -1,0 +1,32 @@
+bun test v1.5.0 (9749a871a)
+{"level":"warn","service":"creator-api","ts":"2026-12-30T04:35:27.184Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T04:35:27.185Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T04:35:27.185Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T04:35:27.185Z","event":"config.disabled","capability":"signin","msg":"No dashboard sign-in provider is complete; dashboard sign-in is disabled"}
+{"level":"info","service":"creator-api","req_id":"req-1","ts":"2026-12-30T04:35:27.214Z","event":"request.completed","run_id":"req-1","method":"GET","route":"/v1/orders/:id","status":200,"duration_ms":5,"outcome":"ok"}
+{"level":"info","service":"creator-api","req_id":"req-2","ts":"2026-12-30T04:35:27.215Z","event":"request.completed","run_id":"req-2","method":"GET","route":"/v1/orders/:id","status":404,"duration_ms":0,"outcome":"refused"}
+{"level":"info","service":"creator-api","req_id":"req-3","ts":"2026-12-30T04:35:27.216Z","event":"request.completed","run_id":"req-3","method":"GET","route":"/v1/orders/:id","status":404,"duration_ms":0,"outcome":"refused"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T04:35:27.218Z","event":"config.disabled","capability":"alerts","msg":"ALERT_WEBHOOK_URL is not set; alerts are recorded but not delivered"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T04:35:27.218Z","event":"config.disabled","capability":"email","msg":"SMTP_URL is not set; email delivery is disabled"}
+{"level":"warn","service":"creator-api","ts":"2026-12-30T04:35:27.218Z","event":"config.disabled","capability":"operator","msg":"OPERATOR_TOKEN is not set; operator routes are disabled"}
+{"level":"warn","service":"creator-api","req_id":"req-1","ts":"2026-12-30T04:35:27.225Z","event":"signin.refused","issuer":"https://issuer.example","subject":"subject-1","provider":"oidc","msg":"dashboard sign-in refused: the verified identity is not provisioned"}
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) creator-api server > returns one order and hides another tenant order [107.39ms]
+(pass) dashboard sign-in routes > denies a user without a provisioned creator tenant [9.80ms]
+(pass) creator-api server > records the issuer and subject of an unprovisioned sign-in [9.75ms]
+
+::endgroup::
+
+::group::packages/application/src/session.test.ts:
+(pass) session use cases > reports a verified identity without a provisioned tenant [0.60ms]
+(pass) session use cases > refuses a sign-in with an unverified or missing email [0.25ms]
+(pass) session use cases > re-checks the mapping on every session read [0.16ms]
+
+::endgroup::
+
+ 6 pass
+ 184 filtered out
+ 0 fail
+ 23 expect() calls
+Ran 6 tests across 2 files. [390.00ms]

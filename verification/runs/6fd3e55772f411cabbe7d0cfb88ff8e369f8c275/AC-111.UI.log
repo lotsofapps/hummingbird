@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/console/ArchivedProject.test.tsx:
+(pass) archived project console > shows Archived on the project Setup page and offers Unarchive [8.65ms]
+(pass) archived project console > shows archived instead of live in the offer list and disables New offer [2.20ms]
+
+::endgroup::
+
+ 2 pass
+ 4 filtered out
+ 0 fail
+ 12 expect() calls
+Ran 2 tests across 1 file. [84.00ms]

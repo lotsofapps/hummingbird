@@ -1,0 +1,14 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/offers.integration.test.ts:
+(pass) db offers integration > stores project services per project with unique paths and audit [136.80ms]
+(pass) db offers integration > blocks removing a service while a non-archived offer uses it [75.06ms]
+(pass) db offers integration > resolves service and item URLs against the moved Creator endpoint [60.98ms]
+
+::endgroup::
+
+ 3 pass
+ 39 filtered out
+ 0 fail
+ 26 expect() calls
+Ran 3 tests across 1 file. [676.00ms]

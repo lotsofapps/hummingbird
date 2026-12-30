@@ -1,0 +1,15 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/creator-api/src/server.test.ts:
+(pass) deployment contract > refuses to start in production without TRUST_PROXY [0.19ms]
+(pass) deployment contract > accepts TRUST_PROXY=none as the explicit no-proxy contract [0.03ms]
+(pass) deployment contract > refuses TRUST_PROXY=true in every environment [0.05ms]
+(pass) deployment contract > trusts only the proxy addresses it is given [0.04ms]
+
+::endgroup::
+
+ 4 pass
+ 177 filtered out
+ 0 fail
+ 8 expect() calls
+Ran 4 tests across 1 file. [139.00ms]

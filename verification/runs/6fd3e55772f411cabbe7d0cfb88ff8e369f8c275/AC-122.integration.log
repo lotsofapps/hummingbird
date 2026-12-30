@@ -1,0 +1,12 @@
+bun test v1.5.0 (9749a871a)
+
+::group::packages/db/src/service-plan.integration.test.ts:
+(pass) db service plan integration > derives service-level restriction from live order and restores in reverse [81.91ms]
+
+::endgroup::
+
+ 1 pass
+ 13 filtered out
+ 0 fail
+ 10 expect() calls
+Ran 1 test across 1 file. [400.00ms]

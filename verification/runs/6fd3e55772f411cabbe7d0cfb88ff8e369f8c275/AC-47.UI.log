@@ -1,0 +1,13 @@
+bun test v1.5.0 (9749a871a)
+
+::group::apps/dashboard/src/dashboard.visual.test.ts:
+(pass) dashboard visual > shows each plan once and rolls back to an older version after a confirm [723.77ms]
+(pass) dashboard visual > adds a plan version after a confirm naming the offers that move [745.62ms]
+
+::endgroup::
+
+ 2 pass
+ 93 filtered out
+ 0 fail
+ 27 expect() calls
+Ran 2 tests across 1 file. [2.42s]
